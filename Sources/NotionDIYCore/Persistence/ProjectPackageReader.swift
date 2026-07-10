@@ -84,7 +84,7 @@ public enum ProjectPackageReader {
         do {
             let data = try Data(contentsOf: fileURL)
             var document = try JSONDecoder.projectDecoder.decode(PageDocument.self, from: data)
-            let needsSchemaMigration = document.schemaVersion == 1
+            let needsSchemaMigration = document.schemaVersion < PageDocument.currentSchemaVersion
             try ProjectPackageValidator.validatePageDocument(
                 document,
                 expectedPageID: pageID,

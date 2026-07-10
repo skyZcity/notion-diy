@@ -15,6 +15,7 @@ func runPersistenceChecks() async throws {
     try checkProjectPackageTrashAndRestoreMoves()
     try checkIsValidPackageDetectsStructure()
     try checkPageSchemaV1MigratesToV2OnLoad()
+    try checkPageSchemaV2MigratesToV3OnLoad()
     try await checkPageSchemaMigrationMarksSessionDirty()
 }
 
@@ -559,6 +560,64 @@ func checkPageSchemaV1MigratesToV2OnLoad() throws {
     try check(
         loaded.pageDocuments[homeID]?.blocks[0].content.plainString == "Legacy page body",
         "Legacy paragraph text should survive schema migration"
+    )
+}
+
+func checkPageSchemaV2MigratesToV3OnLoad() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_730)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000731")
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Schema V2 Migrate",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000730"),
+        homePageID: homeID
+    )
+
+    let v2PageJSON = """
+    {
+      "schemaVersion": 2,
+      "pageID": "\(homeID.uuidString)",
+      "contentVersion": 1,
+      "blocks": [
+        {
+          "id": "\(fixedUUID("00000000-0000-0000-0000-000000000732").uuidString)",
+          "content": {
+            "paragraph": {
+              "text": {
+                "plain": "Rich text v2 body",
+                "marks": []
+              }
+            }
+          },
+          "children": [],
+          "createdAt": "2024-11-14T22:13:20Z",
+          "updatedAt": "2024-11-14T22:13:20Z"
+        }
+      ],
+      "undoStack": []
+    }
+    """
+    try AtomicFileWriter.write(
+        Data(v2PageJSON.utf8),
+        to: ProjectPackagePaths.pageURL(pageID: homeID, in: packageURL, isTrashed: false)
+    )
+
+    let loaded = try ProjectPackageReader.load(from: packageURL)
+    try check(
+        loaded.pageDocuments[homeID]?.schemaVersion == PageDocument.currentSchemaVersion,
+        "Loaded v2 page should be bumped to current schema in memory"
+    )
+    try check(
+        loaded.schemaMigratedPageIDs.contains(homeID),
+        "Reader should record v2 schema-migrated page IDs"
+    )
+    try check(
+        loaded.pageDocuments[homeID]?.blocks[0].content.plainString == "Rich text v2 body",
+        "V2 rich text body should survive schema migration"
     )
 }
 

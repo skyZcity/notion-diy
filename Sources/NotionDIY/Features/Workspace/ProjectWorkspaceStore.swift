@@ -11,6 +11,7 @@ final class ProjectWorkspaceStore: ObservableObject {
     @Published var expandedPageIDs: Set<UUID> = []
     @Published private(set) var saveStatus: ProjectSession.SaveStatus = .saved
     @Published private(set) var lastCommandError: ProjectDomainError?
+    @Published private(set) var backlinksByTarget: [UUID: [BacklinkRef]] = [:]
 
     private let autosave: ProjectAutosaveController
     private var saveStatusMonitor: Task<Void, Never>?
@@ -38,6 +39,11 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.pageIssues[selectedPageID]
     }
 
+    var backlinksForSelectedPage: [BacklinkRef] {
+        guard let id = selectedPageID else { return [] }
+        return backlinksByTarget[id] ?? []
+    }
+
     init(
         session: ProjectSession,
         debounceNanoseconds: UInt64 = ProjectAutosaveController.defaultDebounceNanoseconds
@@ -52,6 +58,26 @@ final class ProjectWorkspaceStore: ObservableObject {
         self.expandedPageIDs = Set(
             session.state.manifest.pages.compactMap(\.parentID)
         )
+        rebuildBacklinkIndex()
+    }
+
+    func pageTitle(for id: UUID) -> String? {
+        session.state.manifest.pages.first { $0.id == id }?.title
+            ?? session.state.manifest.trash.first { $0.page.id == id }?.page.title
+    }
+
+    func isActivePage(_ id: UUID) -> Bool {
+        session.state.manifest.pages.contains { $0.id == id }
+    }
+
+    func rebuildBacklinkIndex() {
+        let active = session.state.manifest.pages
+        let activeIDs = Set(active.map(\.id))
+        let pages: [(id: UUID, title: String, blocks: [Block])] = active.compactMap { record in
+            guard let document = session.state.pageDocuments[record.id] else { return nil }
+            return (record.id, record.title, document.blocks)
+        }
+        backlinksByTarget = BacklinkIndex.build(pages: pages, activePageIDs: activeIDs)
     }
 
     func selectPage(_ id: UUID?) {
@@ -325,6 +351,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
         lastCommandError = nil
         session.markDirty(from: result)
+        rebuildBacklinkIndex()
         objectWillChange.send()
         autosave.scheduleSave()
         beginMonitoringSaveStatus()
