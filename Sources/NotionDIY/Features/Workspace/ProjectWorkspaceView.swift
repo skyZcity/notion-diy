@@ -39,10 +39,15 @@ private struct OpenedProjectWorkspaceView: View {
 
                 Divider()
 
-                previewPlaceholder
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(18)
-                    .background(workspaceBackground)
+                BlockStructurePreview(
+                    pageID: store.selectedPageID,
+                    pageTitle: store.selectedPageTitle,
+                    document: store.selectedPageDocument,
+                    issue: store.selectedPageIssue
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(18)
+                .background(workspaceBackground)
 
                 Divider()
 
@@ -76,22 +81,6 @@ private struct OpenedProjectWorkspaceView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .background(.bar)
-    }
-
-    private var previewPlaceholder: some View {
-        GlassPanel {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("预览")
-                    .font(.title3.weight(.semibold))
-                Text("块结构预览将在后续任务接入。")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("块预览占位")
     }
 
     private var aiPanelPlaceholder: some View {

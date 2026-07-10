@@ -25,6 +25,19 @@ final class ProjectWorkspaceStore: ObservableObject {
             ?? session.state.manifest.trash.first(where: { $0.id == selectedPageID })?.page.title
     }
 
+    var selectedPageDocument: PageDocument? {
+        guard let selectedPageID else { return nil }
+        if session.state.pageIssues[selectedPageID] != nil {
+            return nil
+        }
+        return session.state.pageDocuments[selectedPageID]
+    }
+
+    var selectedPageIssue: ProjectIssue? {
+        guard let selectedPageID else { return nil }
+        return session.state.pageIssues[selectedPageID]
+    }
+
     init(
         session: ProjectSession,
         debounceNanoseconds: UInt64 = ProjectAutosaveController.defaultDebounceNanoseconds
