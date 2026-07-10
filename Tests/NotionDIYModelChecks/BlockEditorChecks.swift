@@ -13,6 +13,7 @@ func runBlockEditorChecks() throws {
     checkSlashCatalogFilteredByQuery()
     checkMergeWithPreviousBlockIsAtomicForUndo()
     checkConvertBlockTypePreservesChildrenAndText()
+    checkFlushBeforeStructureKeepsDraftText()
 }
 
 func checkSlashCatalogContainsAllBlockKinds() {
@@ -182,6 +183,49 @@ func checkConvertBlockTypePreservesChildrenAndText() {
     precondition(document.blocks[0].children.count == 1)
     precondition(document.blocks[0].children[0].id == childID)
     precondition(document.blocks[0].children[0].content == .quote(text: "Child"))
+}
+
+func checkFlushBeforeStructureKeepsDraftText() {
+    // Documents the editor contract: commit draft text before a structure command
+    // so convert/indent/merge see the latest characters, not the stale stored content.
+    let now = Date(timeIntervalSince1970: 1_700_000_520)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000521")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000522")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Draft")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: blockID,
+                content: .paragraph(text: "Stale"),
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    let draftText = "Fresh draft"
+    let flush = BlockCommands.updateBlockContent(
+        pageID: pageID,
+        blockID: blockID,
+        content: .paragraph(text: draftText),
+        now: now,
+        in: &state
+    )
+    precondition(flush.succeeded)
+
+    let convert = BlockCommands.convertBlockType(
+        pageID: pageID,
+        blockID: blockID,
+        kind: .heading1,
+        preservedText: draftText,
+        now: now,
+        in: &state
+    )
+    precondition(convert.succeeded)
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .heading(level: .one, text: draftText))
+    precondition(state.pageDocuments[pageID]!.undoStack.count == 2)
 }
 
 private extension ProjectState {
