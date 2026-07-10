@@ -47,7 +47,7 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000016"),
-            content: .code(language: "swift", source: "let value = 1"),
+            content: .code(language: nil, text: "let value = 1"),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -59,7 +59,7 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000018"),
-            content: .prototypeReference(pageID),
+            content: .prototypeReference(designDocumentID: pageID),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -72,7 +72,7 @@ func runProjectModelChecks() throws {
     ]
 
     let undoStack: [BlockHistoryEntry] = [
-        .inserted(blocks[0]),
+        .inserted(blockID: blocks[0].id),
         .deleted(block: blocks[1], parentID: blocks[0].id, position: 0),
         .moved(blockID: blocks[2].id, previousParentID: nil, previousPosition: 1),
         .updated(blockID: blocks[3].id, previousContent: .numberedListItem("Earlier"))
@@ -95,6 +95,19 @@ func runProjectModelChecks() throws {
     let flattenedIDs = document.flattenedBlocks.map(\.id)
     try check(Set(flattenedIDs).count == flattenedIDs.count, "Fixture block IDs should be unique")
     try check(decodedDocument.undoStack == undoStack, "Undo history should survive a JSON round trip")
+    guard case let .code(language: language, text: text) = decodedDocument.blocks[5].content else {
+        throw CheckFailure(description: "Code content should retain its labeled associated values")
+    }
+    try check(language == nil, "Code content should round trip a nil language")
+    try check(text == "let value = 1", "Code content should round trip its text")
+    guard case let .prototypeReference(designDocumentID: designDocumentID) = decodedDocument.blocks[7].content else {
+        throw CheckFailure(description: "Prototype reference should retain its designDocumentID label")
+    }
+    try check(designDocumentID == pageID, "Prototype reference should round trip its document ID")
+    guard case let .inserted(blockID: insertedBlockID) = decodedDocument.undoStack[0] else {
+        throw CheckFailure(description: "Inserted history should retain its blockID label")
+    }
+    try check(insertedBlockID == blocks[0].id, "Inserted history should round trip its block ID")
 
     let page = PageRecord(
         id: pageID,

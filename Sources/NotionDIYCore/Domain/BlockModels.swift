@@ -13,16 +13,16 @@ public enum BlockContent: Codable, Equatable, Sendable {
     case numberedListItem(String)
     case task(text: String, isCompleted: Bool)
     case quote(String)
-    case code(language: String, source: String)
+    case code(language: String?, text: String)
     case designTask(String)
-    case prototypeReference(UUID)
+    case prototypeReference(designDocumentID: UUID)
 }
 
 public struct Block: Identifiable, Codable, Equatable, Sendable {
-    public var id: UUID
+    public let id: UUID
     public var content: BlockContent
     public var children: [Block]
-    public var createdAt: Date
+    public let createdAt: Date
     public var updatedAt: Date
 
     public init(
@@ -41,7 +41,7 @@ public struct Block: Identifiable, Codable, Equatable, Sendable {
 }
 
 public enum BlockHistoryEntry: Codable, Equatable, Sendable {
-    case inserted(Block)
+    case inserted(blockID: UUID)
     case deleted(block: Block, parentID: UUID?, position: Int)
     case moved(blockID: UUID, previousParentID: UUID?, previousPosition: Int)
     case updated(blockID: UUID, previousContent: BlockContent)
@@ -51,7 +51,7 @@ public struct PageDocument: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
     public var schemaVersion: Int
-    public var pageID: UUID
+    public let pageID: UUID
     public var contentVersion: Int
     public var blocks: [Block]
     public var undoStack: [BlockHistoryEntry]

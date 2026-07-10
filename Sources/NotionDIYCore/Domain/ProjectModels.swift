@@ -4,9 +4,9 @@ public struct ProjectManifest: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
     public var schemaVersion: Int
-    public var id: UUID
+    public let id: UUID
     public var title: String
-    public var createdAt: Date
+    public let createdAt: Date
     public var updatedAt: Date
     public var pages: [PageRecord]
     public var trash: [TrashedPageRecord]
@@ -31,11 +31,11 @@ public struct ProjectManifest: Codable, Equatable, Sendable {
 }
 
 public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
-    public var id: UUID
+    public let id: UUID
     public var title: String
     public var parentID: UUID?
     public var position: Int
-    public var createdAt: Date
+    public let createdAt: Date
     public var updatedAt: Date
 
     public init(
@@ -59,7 +59,7 @@ public struct TrashedPageRecord: Identifiable, Codable, Equatable, Sendable {
     public var page: PageRecord
     public var originalParentID: UUID?
     public var originalPosition: Int
-    public var deletedAt: Date
+    public let deletedAt: Date
 
     public var id: UUID {
         page.id
