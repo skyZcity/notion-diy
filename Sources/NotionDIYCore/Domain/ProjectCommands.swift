@@ -229,7 +229,12 @@ public enum ProjectCommands {
     ) {
         let indices = pages.indices
             .filter { pages[$0].parentID == parentID }
-            .sorted { pages[$0].position < pages[$1].position }
+            .sorted {
+                if pages[$0].position != pages[$1].position {
+                    return pages[$0].position < pages[$1].position
+                }
+                return pages[$0].id.uuidString < pages[$1].id.uuidString
+            }
 
         for (offset, index) in indices.enumerated() {
             if pages[index].position != offset {

@@ -159,6 +159,11 @@ func runProjectModelChecks() throws {
     try checkPageMoveKeepsSiblingPositionsContiguous()
     try checkTrashPagePreservesSubtreeRelationships()
     try checkRestorePageFallsBackToRootWhenParentMissing()
+    try checkValidatePageTreeReportsDuplicateIDWithoutCrashing()
+    try checkRestorePageBringsBackEntireTrashedSubtree()
+    try checkCreatePageRejectsEmptyTitle()
+    try checkRenamePageRejectsMissingTarget()
+    try checkNormalizePositionsBreaksTiesByUUID()
 }
 
 func checkPageMoveRejectsCycles() throws {
@@ -257,6 +262,115 @@ func checkRestorePageFallsBackToRootWhenParentMissing() throws {
     let restored = state.manifest.pages.first { $0.id == orphan }
     try check(restored?.parentID == nil, "Missing original parent should restore to root")
     try check(restored?.position == 1, "Missing original parent should append at the root end")
+}
+
+func checkValidatePageTreeReportsDuplicateIDWithoutCrashing() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let duplicateID = UUID(uuidString: "00000000-0000-0000-0000-000000000241")!
+    let pages = [
+        PageRecord(id: duplicateID, title: "A", parentID: nil, position: 0, createdAt: now, updatedAt: now),
+        PageRecord(id: duplicateID, title: "B", parentID: nil, position: 1, createdAt: now, updatedAt: now)
+    ]
+    let manifest = ProjectManifest(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000240")!,
+        title: "Dupes",
+        createdAt: now,
+        updatedAt: now,
+        pages: pages,
+        trash: []
+    )
+
+    let errors = ProjectValidation.validatePageTree(manifest)
+    try check(errors.contains(.duplicateID), "Duplicate page IDs should report duplicateID without crashing")
+}
+
+func checkRestorePageBringsBackEntireTrashedSubtree() throws {
+    let root = UUID(uuidString: "00000000-0000-0000-0000-000000000251")!
+    let child = UUID(uuidString: "00000000-0000-0000-0000-000000000252")!
+    let grandchild = UUID(uuidString: "00000000-0000-0000-0000-000000000253")!
+    var state = ProjectState.sample(pages: [
+        (root, nil, "Root"),
+        (child, root, "Child"),
+        (grandchild, child, "Grandchild")
+    ])
+
+    let trashResult = ProjectCommands.trashPage(id: root, in: &state)
+    try check(trashResult.succeeded, "Trashing the parent subtree should succeed before restore")
+
+    let restoreResult = ProjectCommands.restorePage(id: root, in: &state)
+    try check(restoreResult.succeeded, "Restoring a trashed parent should succeed")
+    try check(
+        restoreResult.restoredFromTrash == Set([root, child, grandchild]),
+        "restoredFromTrash should include the full descendant subtree"
+    )
+    try check(state.manifest.trash.isEmpty, "Trash should be empty after restoring the subtree root")
+    try check(Set(state.manifest.pages.map(\.id)) == Set([root, child, grandchild]), "All subtree pages should return to active pages")
+
+    let restoredChild = state.manifest.pages.first { $0.id == child }
+    let restoredGrandchild = state.manifest.pages.first { $0.id == grandchild }
+    try check(restoredChild?.parentID == root, "Restored child parentID should still point within the subtree")
+    try check(restoredGrandchild?.parentID == child, "Restored grandchild parentID should still point within the subtree")
+}
+
+func checkCreatePageRejectsEmptyTitle() throws {
+    var state = ProjectState.sample(pages: [
+        (UUID(uuidString: "00000000-0000-0000-0000-000000000261")!, nil, "Root")
+    ])
+    let result = ProjectCommands.createPage(title: "   ", parentID: nil, in: &state)
+    try check(result.isFailure, "Creating a page with a blank title must fail")
+    try check(result.error == .emptyTitle, "Blank titles should report emptyTitle")
+}
+
+func checkRenamePageRejectsMissingTarget() throws {
+    var state = ProjectState.sample(pages: [
+        (UUID(uuidString: "00000000-0000-0000-0000-000000000271")!, nil, "Root")
+    ])
+    let missing = UUID(uuidString: "00000000-0000-0000-0000-000000000272")!
+    let result = ProjectCommands.renamePage(id: missing, newTitle: "Nope", in: &state)
+    try check(result.isFailure, "Renaming a missing page must fail")
+    try check(result.error == .targetNotFound, "Missing rename targets should report targetNotFound")
+}
+
+func checkNormalizePositionsBreaksTiesByUUID() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let lower = UUID(uuidString: "00000000-0000-0000-0000-000000000281")!
+    let higher = UUID(uuidString: "00000000-0000-0000-0000-000000000282")!
+    let anchor = UUID(uuidString: "00000000-0000-0000-0000-000000000283")!
+    var state = ProjectState(
+        manifest: ProjectManifest(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000280")!,
+            title: "Ties",
+            createdAt: now,
+            updatedAt: now,
+            pages: [
+                PageRecord(id: higher, title: "Higher", parentID: nil, position: 0, createdAt: now, updatedAt: now),
+                PageRecord(id: lower, title: "Lower", parentID: nil, position: 0, createdAt: now, updatedAt: now)
+            ],
+            trash: []
+        ),
+        pageDocuments: [
+            higher: PageDocument(pageID: higher, contentVersion: 1, blocks: []),
+            lower: PageDocument(pageID: lower, contentVersion: 1, blocks: [])
+        ]
+    )
+
+    let result = ProjectCommands.createPage(
+        title: "Anchor",
+        parentID: nil,
+        position: 2,
+        now: now,
+        id: anchor,
+        in: &state
+    )
+    try check(result.succeeded, "Creating a sibling should succeed and normalize positions")
+
+    let roots = state.manifest.pages
+        .filter { $0.parentID == nil }
+        .sorted { $0.position < $1.position }
+    try check(
+        roots.map(\.id) == [lower, higher, anchor],
+        "Equal positions should break ties by ascending UUID during normalizePositions"
+    )
 }
 
 private func checkJSONText(_ data: Data) throws -> String {

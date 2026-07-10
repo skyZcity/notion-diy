@@ -17,7 +17,8 @@ public enum ProjectValidation {
         let allIDs = activeIDs + trashIDs
 
         if Set(allIDs).count != allIDs.count {
-            errors.append(.duplicateID)
+            // Duplicate keys make parent-chain walks unsafe; report and stop.
+            return [.duplicateID]
         }
 
         let activeIDSet = Set(activeIDs)
@@ -81,7 +82,7 @@ public enum ProjectValidation {
         of ancestorID: UUID,
         in pages: [PageRecord]
     ) -> Bool {
-        let byID = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
+        let byID = pageLookup(pages)
         var current: UUID? = candidateID
         var visited = Set<UUID>()
         while let id = current {
@@ -124,7 +125,7 @@ public enum ProjectValidation {
     }
 
     private static func hasPageCycle(in pages: [PageRecord]) -> Bool {
-        let byID = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
+        let byID = pageLookup(pages)
         for page in pages {
             var current: UUID? = page.id
             var visited = Set<UUID>()
@@ -136,5 +137,10 @@ public enum ProjectValidation {
             }
         }
         return false
+    }
+
+    /// Safe lookup that tolerates duplicate IDs instead of trapping.
+    private static func pageLookup(_ pages: [PageRecord]) -> [UUID: PageRecord] {
+        Dictionary(pages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 }
