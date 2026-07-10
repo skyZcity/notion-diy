@@ -71,11 +71,10 @@ func runProjectModelChecks() throws {
         )
     ]
 
-    let undoStack: [BlockHistoryEntry] = [
-        .inserted(blockID: blocks[0].id),
-        .deleted(block: blocks[1], parentID: blocks[0].id, position: 0),
-        .moved(blockID: blocks[2].id, previousParentID: nil, previousPosition: 1),
-        .updated(blockID: blocks[3].id, previousContent: .numberedListItem(text: "Earlier"))
+    let undoStack: [PageUndoEntry] = [
+        PageUndoEntry(blocks: [blocks[0]]),
+        PageUndoEntry(blocks: Array(blocks.prefix(2))),
+        PageUndoEntry(blocks: Array(blocks.prefix(3)))
     ]
     let document = PageDocument(
         pageID: pageID,
@@ -105,10 +104,10 @@ func runProjectModelChecks() throws {
     }
     try check(designDocumentID == pageID, "Prototype reference should round trip its document ID")
     try check(isResolved == false, "Unresolved prototype reference should remain unresolved after a JSON round trip")
-    guard case let .inserted(blockID: insertedBlockID) = decodedDocument.undoStack[0] else {
-        throw CheckFailure(description: "Inserted history should retain its blockID label")
-    }
-    try check(insertedBlockID == blocks[0].id, "Inserted history should round trip its block ID")
+    try check(
+        decodedDocument.undoStack[0].blocks.map(\.id) == [blocks[0].id],
+        "Page undo snapshots should round trip their block IDs"
+    )
 
     let page = PageRecord(
         id: pageID,
@@ -164,6 +163,9 @@ func runProjectModelChecks() throws {
     try checkCreatePageRejectsEmptyTitle()
     try checkRenamePageRejectsMissingTarget()
     try checkNormalizePositionsBreaksTiesByUUID()
+    try checkBlockDeleteAndRestorePreservesSubtree()
+    try checkInsertBlockRejectsDuplicateNestedIDs()
+    try checkUnresolvedPrototypeReferenceStaysUnresolved()
 }
 
 func checkPageMoveRejectsCycles() throws {
@@ -371,6 +373,136 @@ func checkNormalizePositionsBreaksTiesByUUID() throws {
         roots.map(\.id) == [lower, higher, anchor],
         "Equal positions should break ties by ascending UUID during normalizePositions"
     )
+}
+
+func checkBlockDeleteAndRestorePreservesSubtree() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_300)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000301")!
+    let parentBlockID = UUID(uuidString: "00000000-0000-0000-0000-000000000302")!
+    let childBlockID = UUID(uuidString: "00000000-0000-0000-0000-000000000303")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Blocks")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: parentBlockID,
+                content: .paragraph(text: "Parent"),
+                children: [
+                    Block(
+                        id: childBlockID,
+                        content: .quote(text: "Child"),
+                        createdAt: now,
+                        updatedAt: now
+                    )
+                ],
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    let deleteResult = BlockCommands.deleteBlock(pageID: pageID, blockID: parentBlockID, in: &state)
+    try check(deleteResult.succeeded, "Delete block should succeed")
+    try check(deleteResult.dirtyPageIDs == [pageID], "Delete should mark the page dirty")
+    try check(state.pageDocuments[pageID]?.blocks.isEmpty == true, "Deleted parent should remove the whole subtree from the page")
+    try check(state.pageDocuments[pageID]?.contentVersion == 2, "Delete should bump contentVersion")
+
+    let restoreResult = BlockCommands.restoreLastBlockChange(pageID: pageID, in: &state)
+    try check(restoreResult.succeeded, "Restore block should succeed")
+    try check(restoreResult.dirtyPageIDs == [pageID], "Restore should mark the page dirty")
+
+    let restored = state.pageDocuments[pageID]
+    try check(restored?.blocks.count == 1, "Restored page should contain the parent block")
+    try check(restored?.blocks[0].id == parentBlockID, "Restored parent block ID should match")
+    try check(restored?.blocks[0].children.count == 1, "Restored block should keep its subtree")
+    try check(restored?.blocks[0].children[0].id == childBlockID, "Restored child block ID should match")
+    try check(restored?.contentVersion == 3, "Restore should bump contentVersion")
+}
+
+func checkInsertBlockRejectsDuplicateNestedIDs() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_310)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000311")!
+    let existingID = UUID(uuidString: "00000000-0000-0000-0000-000000000312")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Dupes")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: existingID,
+                content: .paragraph(text: "Existing"),
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    let duplicateNested = Block(
+        id: UUID(uuidString: "00000000-0000-0000-0000-000000000313")!,
+        content: .paragraph(text: "Outer"),
+        children: [
+            Block(
+                id: existingID,
+                content: .quote(text: "Duplicate nested ID"),
+                createdAt: now,
+                updatedAt: now
+            )
+        ],
+        createdAt: now,
+        updatedAt: now
+    )
+
+    let result = BlockCommands.insertBlock(
+        pageID: pageID,
+        block: duplicateNested,
+        parentID: nil,
+        position: 1,
+        now: now,
+        in: &state
+    )
+    try check(result.isFailure, "Inserting a nested duplicate block ID must fail")
+    try check(result.error == .duplicateID, "Nested duplicate IDs should report duplicateID")
+    try check(state.pageDocuments[pageID]?.blocks.count == 1, "Failed insert must not mutate blocks")
+    try check(state.pageDocuments[pageID]?.contentVersion == 1, "Failed insert must not bump contentVersion")
+}
+
+func checkUnresolvedPrototypeReferenceStaysUnresolved() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_320)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000321")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000322")!
+    let designID = UUID(uuidString: "00000000-0000-0000-0000-000000000323")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Prototype")])
+    state.pageDocuments[pageID] = PageDocument(pageID: pageID, contentVersion: 1, blocks: [])
+
+    let insertResult = BlockCommands.insertBlock(
+        pageID: pageID,
+        block: Block(
+            id: blockID,
+            content: .prototypeReference(designDocumentID: designID, isResolved: false),
+            createdAt: now,
+            updatedAt: now
+        ),
+        parentID: nil,
+        position: 0,
+        now: now,
+        in: &state
+    )
+    try check(insertResult.succeeded, "Inserting an unresolved prototype reference should succeed")
+
+    let updateResult = BlockCommands.updateBlockContent(
+        pageID: pageID,
+        blockID: blockID,
+        content: .prototypeReference(designDocumentID: designID, isResolved: false),
+        now: now,
+        in: &state
+    )
+    try check(updateResult.succeeded, "Updating an unresolved prototype reference should succeed")
+
+    guard case let .prototypeReference(_, isResolved) = state.pageDocuments[pageID]?.blocks[0].content else {
+        throw CheckFailure(description: "Block content should remain a prototype reference")
+    }
+    try check(isResolved == false, "Unresolved prototype references must stay unresolved after insert/update")
 }
 
 private func checkJSONText(_ data: Data) throws -> String {

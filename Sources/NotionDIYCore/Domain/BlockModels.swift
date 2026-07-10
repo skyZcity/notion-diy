@@ -40,28 +40,31 @@ public struct Block: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public enum BlockHistoryEntry: Codable, Equatable, Sendable {
-    case inserted(blockID: UUID)
-    case deleted(block: Block, parentID: UUID?, position: Int)
-    case moved(blockID: UUID, previousParentID: UUID?, previousPosition: Int)
-    case updated(blockID: UUID, previousContent: BlockContent)
+/// Full-page blocks snapshot used by the compact page-level undo stack.
+public struct PageUndoEntry: Codable, Equatable, Sendable {
+    public var blocks: [Block]
+
+    public init(blocks: [Block]) {
+        self.blocks = blocks
+    }
 }
 
 public struct PageDocument: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
+    public static let maxUndoEntries = 20
 
     public var schemaVersion: Int
     public let pageID: UUID
     public var contentVersion: Int
     public var blocks: [Block]
-    public var undoStack: [BlockHistoryEntry]
+    public var undoStack: [PageUndoEntry]
 
     public init(
         schemaVersion: Int = PageDocument.currentSchemaVersion,
         pageID: UUID,
         contentVersion: Int,
         blocks: [Block],
-        undoStack: [BlockHistoryEntry] = []
+        undoStack: [PageUndoEntry] = []
     ) {
         self.schemaVersion = schemaVersion
         self.pageID = pageID
@@ -73,9 +76,16 @@ public struct PageDocument: Codable, Equatable, Sendable {
     public var flattenedBlocks: [Block] {
         blocks.flatMap(\.depthFirstBlocks)
     }
+
+    mutating func pushUndoSnapshot() {
+        undoStack.append(PageUndoEntry(blocks: blocks))
+        if undoStack.count > Self.maxUndoEntries {
+            undoStack.removeFirst(undoStack.count - Self.maxUndoEntries)
+        }
+    }
 }
 
-private extension Block {
+extension Block {
     var depthFirstBlocks: [Block] {
         [self] + children.flatMap(\.depthFirstBlocks)
     }
