@@ -1,0 +1,220 @@
+import NotionDIYCore
+import SwiftUI
+
+/// Focused undo/redo actions so the app Edit menu can target the block editor.
+struct BlockEditorCommandActions {
+    var undo: () -> Void
+    var redo: () -> Void
+}
+
+private struct BlockEditorCommandActionsKey: FocusedValueKey {
+    typealias Value = BlockEditorCommandActions
+}
+
+extension FocusedValues {
+    var blockEditorCommands: BlockEditorCommandActions? {
+        get { self[BlockEditorCommandActionsKey.self] }
+        set { self[BlockEditorCommandActionsKey.self] = newValue }
+    }
+}
+
+/// Central editable block list for the selected page, with slash menu overlay.
+struct BlockEditorView: View {
+    @ObservedObject var store: ProjectWorkspaceStore
+    @StateObject private var controller = BlockEditorController()
+
+    var body: some View {
+        Group {
+            if let pageID = store.selectedPageID, let issue = store.selectedPageIssue {
+                BlockStructurePreview(
+                    pageID: pageID,
+                    pageTitle: store.selectedPageTitle,
+                    document: nil,
+                    issue: issue
+                )
+            } else {
+                GlassPanel {
+                    Group {
+                        if let document = store.selectedPageDocument {
+                            editorContent(for: document)
+                        } else if store.selectedPageID != nil {
+                            emptyHint(L10n.tr("editor.noDocument"))
+                        } else {
+                            emptyHint(L10n.tr("editor.selectPage"))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+        }
+        .focusedSceneValue(
+            \.blockEditorCommands,
+            BlockEditorCommandActions(
+                undo: { controller.undo() },
+                redo: { store.redoBlockChange() }
+            )
+        )
+        .onAppear {
+            controller.store = store
+        }
+        .onChange(of: store.selectedPageID) { _, _ in
+            controller.flushDraft(for: controller.focusedBlockID)
+            controller.cancelSlash()
+            controller.focusedBlockID = nil
+            controller.draftText = [:]
+            controller.store = store
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        if store.selectedPageIssue != nil {
+            return "问题页面诊断"
+        }
+        if let title = store.selectedPageTitle {
+            return "块编辑器：\(title)"
+        }
+        return "块编辑器"
+    }
+
+    @ViewBuilder
+    private func editorContent(for document: PageDocument) -> some View {
+        let rows = Self.flattenedRows(from: document.blocks)
+
+        ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+
+                if rows.isEmpty {
+                    emptyPageState
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(rows) { row in
+                                BlockEditorRow(
+                                    block: row.block,
+                                    depth: row.depth,
+                                    controller: controller,
+                                    store: store
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 80)
+                    }
+                }
+            }
+
+            if let slash = controller.slash {
+                slashOverlay(anchorBlockID: slash.blockID, rows: rows)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(store.selectedPageTitle ?? "页面")
+                .font(.title3.weight(.semibold))
+                .lineLimit(1)
+            Text(L10n.tr("editor.subtitle"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var emptyPageState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("editor.empty"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            Button(L10n.tr("editor.createFirst")) {
+                createFirstParagraph()
+            }
+            .buttonStyle(.borderedProminent)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            createFirstParagraph()
+        }
+    }
+
+    private func emptyHint(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("editor.subtitle"))
+                .font(.title3.weight(.semibold))
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private func slashOverlay(anchorBlockID: UUID, rows: [FlattenedEditorBlock]) -> some View {
+        let items = controller.filteredSlashItems
+        let selectedIndex = controller.slash?.selectedIndex ?? 0
+        let anchorIndex = rows.firstIndex(where: { $0.id == anchorBlockID }) ?? 0
+        let topOffset = CGFloat(anchorIndex) * 52 + 64
+
+        SlashCommandMenu(
+            items: items,
+            selectedIndex: selectedIndex,
+            onSelect: { index in
+                if var slash = controller.slash {
+                    slash.selectedIndex = index
+                    controller.slash = slash
+                }
+                controller.confirmSlashSelection()
+            }
+        )
+        .padding(.leading, 96)
+        .padding(.top, topOffset)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+        .zIndex(10)
+    }
+
+    private func createFirstParagraph() {
+        guard let pageID = store.selectedPageID else { return }
+        let newID = UUID()
+        let now = Date()
+        let block = Block(
+            id: newID,
+            content: .paragraph(text: ""),
+            createdAt: now,
+            updatedAt: now
+        )
+        let result = store.applyBlockCommand { state in
+            BlockCommands.insertBlock(
+                pageID: pageID,
+                block: block,
+                parentID: nil,
+                position: 0,
+                now: now,
+                in: &state
+            )
+        }
+        if result.succeeded {
+            controller.focusedBlockID = newID
+            controller.draftText[newID] = ""
+        }
+    }
+
+    private static func flattenedRows(from blocks: [Block], depth: Int = 0) -> [FlattenedEditorBlock] {
+        blocks.flatMap { block in
+            [FlattenedEditorBlock(block: block, depth: depth)]
+                + flattenedRows(from: block.children, depth: depth + 1)
+        }
+    }
+}
+
+private struct FlattenedEditorBlock: Identifiable {
+    let block: Block
+    let depth: Int
+    var id: UUID { block.id }
+}

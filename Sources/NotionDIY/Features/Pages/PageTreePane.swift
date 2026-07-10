@@ -1,0 +1,319 @@
+import NotionDIYCore
+import SwiftUI
+
+/// Focused actions so app-level commands can create pages while a project is open.
+struct PageTreeCommandActions {
+    var createSibling: () -> Void
+    var createChild: () -> Void
+    var beginRename: () -> Void
+    var trashSelection: () -> Void
+}
+
+private struct PageTreeCommandActionsKey: FocusedValueKey {
+    typealias Value = PageTreeCommandActions
+}
+
+extension FocusedValues {
+    var pageTreeCommands: PageTreeCommandActions? {
+        get { self[PageTreeCommandActionsKey.self] }
+        set { self[PageTreeCommandActionsKey.self] = newValue }
+    }
+}
+
+@MainActor
+private final class PageTreePaneModel: ObservableObject {
+    @Published var isTrashExpanded = true
+    @Published var renameTargetID: UUID?
+    @Published var renameDraft = ""
+    @Published var isRenamePresented = false
+}
+
+struct PageTreePane: View {
+    @ObservedObject var store: ProjectWorkspaceStore
+    @StateObject private var ui = PageTreePaneModel()
+
+    private var activeRoots: [PageTreeNode] {
+        PageTreeNode.activeRoots(from: store.session.state)
+    }
+
+    private var trashRoots: [PageTreeNode] {
+        PageTreeNode.trashRoots(from: store.session.state)
+    }
+
+    private var selectionBinding: Binding<UUID?> {
+        Binding(
+            get: { store.selectedPageID },
+            set: { store.selectPage($0) }
+        )
+    }
+
+    private var trashExpandedBinding: Binding<Bool> {
+        Binding(
+            get: { ui.isTrashExpanded },
+            set: { ui.isTrashExpanded = $0 }
+        )
+    }
+
+    private var renamePresentedBinding: Binding<Bool> {
+        Binding(
+            get: { ui.isRenamePresented },
+            set: { ui.isRenamePresented = $0 }
+        )
+    }
+
+    private var renameDraftBinding: Binding<String> {
+        Binding(
+            get: { ui.renameDraft },
+            set: { ui.renameDraft = $0 }
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            pageList
+        }
+        .focusedSceneValue(
+            \.pageTreeCommands,
+            PageTreeCommandActions(
+                createSibling: { store.createSiblingPage() },
+                createChild: { store.createChildPage() },
+                beginRename: beginRenameSelection,
+                trashSelection: trashSelection
+            )
+        )
+        .alert("重命名页面", isPresented: renamePresentedBinding) {
+            TextField("页面标题", text: renameDraftBinding)
+            Button("取消", role: .cancel) {
+                ui.renameTargetID = nil
+            }
+            Button("存储") {
+                commitRename()
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("输入新的页面标题。")
+        }
+        .onKeyPress(.return) {
+            guard ui.renameTargetID == nil else { return .ignored }
+            beginRenameSelection()
+            return .handled
+        }
+        .onKeyPress(.delete) {
+            trashSelection()
+            return .handled
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text("页面")
+                .font(.headline)
+            Spacer(minLength: 0)
+            Button {
+                store.createSiblingPage()
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+            .help("\(L10n.tr("menu.newSiblingPage")) (⇧⌘N)")
+            .accessibilityLabel(L10n.tr("menu.newSiblingPage"))
+
+            Button {
+                store.createChildPage()
+            } label: {
+                Image(systemName: "plus.square.on.square")
+            }
+            .buttonStyle(.borderless)
+            .help("\(L10n.tr("menu.newChildPage")) (⌥⌘N)")
+            .accessibilityLabel(L10n.tr("menu.newChildPage"))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var pageList: some View {
+        List(selection: selectionBinding) {
+            OutlineGroup(activeRoots, children: \.children) { node in
+                activeRow(node)
+                    .tag(node.id)
+            }
+
+            Section {
+                DisclosureGroup(isExpanded: trashExpandedBinding) {
+                    if trashRoots.isEmpty {
+                        Text("回收站为空")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        OutlineGroup(trashRoots, children: \.children) { node in
+                            trashRow(node)
+                                .tag(node.id)
+                        }
+                    }
+                } label: {
+                    Label("回收站", systemImage: "trash")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    @ViewBuilder
+    private func activeRow(_ node: PageTreeNode) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.text")
+                .foregroundStyle(.secondary)
+            Text(node.title)
+                .lineLimit(1)
+            if node.hasIssue {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help("此页面存在问题")
+                    .accessibilityLabel("问题页面")
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("新建子页面") {
+                store.selectPage(node.id)
+                store.createChildPage()
+            }
+            Button("重命名…") {
+                presentRename(for: node.id, title: node.title)
+            }
+            Divider()
+            Button("上移") { moveUp(node.id) }
+            Button("下移") { moveDown(node.id) }
+            Button("升级（减少缩进）") { outdent(node.id) }
+            Button("降级（增加缩进）") { indent(node.id) }
+            Divider()
+            Button("移入回收站", role: .destructive) {
+                store.trashPage(id: node.id)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trashRow(_ node: PageTreeNode) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.text")
+                .foregroundStyle(.secondary)
+            Text(node.title)
+                .lineLimit(1)
+                .foregroundStyle(.secondary)
+            if node.hasIssue {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("问题页面")
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("恢复") {
+                store.restorePage(id: node.id)
+            }
+        }
+    }
+
+    private func beginRenameSelection() {
+        guard let id = store.selectedPageID,
+              let page = store.session.state.manifest.pages.first(where: { $0.id == id })
+        else {
+            return
+        }
+        presentRename(for: id, title: page.title)
+    }
+
+    private func presentRename(for id: UUID, title: String) {
+        ui.renameTargetID = id
+        ui.renameDraft = title
+        ui.isRenamePresented = true
+    }
+
+    private func commitRename() {
+        guard let id = ui.renameTargetID else { return }
+        store.renamePage(id: id, newTitle: ui.renameDraft)
+        ui.renameTargetID = nil
+    }
+
+    private func trashSelection() {
+        guard let id = store.selectedPageID,
+              store.session.state.manifest.pages.contains(where: { $0.id == id })
+        else {
+            return
+        }
+        store.trashPage(id: id)
+    }
+
+    private func moveUp(_ id: UUID) {
+        guard let page = activePage(id),
+              let index = siblingIndex(of: page),
+              index > 0
+        else {
+            return
+        }
+        store.movePage(id: id, newParentID: page.parentID, newPosition: index - 1)
+    }
+
+    private func moveDown(_ id: UUID) {
+        guard let page = activePage(id) else { return }
+        let siblings = activeSiblings(of: page)
+        guard let index = siblings.firstIndex(where: { $0.id == id }),
+              index < siblings.count - 1
+        else {
+            return
+        }
+        store.movePage(id: id, newParentID: page.parentID, newPosition: index + 1)
+    }
+
+    private func indent(_ id: UUID) {
+        guard let page = activePage(id) else { return }
+        let siblings = activeSiblings(of: page)
+        guard let index = siblings.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let newParent = siblings[index - 1]
+        let childCount = store.session.state.manifest.pages.filter { $0.parentID == newParent.id }.count
+        store.expandedPageIDs.insert(newParent.id)
+        store.movePage(id: id, newParentID: newParent.id, newPosition: childCount)
+    }
+
+    private func outdent(_ id: UUID) {
+        guard let page = activePage(id),
+              let parentID = page.parentID,
+              let parent = activePage(parentID)
+        else {
+            return
+        }
+        let parentSiblings = store.session.state.manifest.pages
+            .filter { $0.parentID == parent.parentID }
+            .sorted(by: Self.pageSort)
+        guard let parentIndex = parentSiblings.firstIndex(where: { $0.id == parentID }) else { return }
+        store.movePage(id: id, newParentID: parent.parentID, newPosition: parentIndex + 1)
+    }
+
+    private func activePage(_ id: UUID) -> PageRecord? {
+        store.session.state.manifest.pages.first(where: { $0.id == id })
+    }
+
+    private func activeSiblings(of page: PageRecord) -> [PageRecord] {
+        store.session.state.manifest.pages
+            .filter { $0.parentID == page.parentID }
+            .sorted(by: Self.pageSort)
+    }
+
+    private func siblingIndex(of page: PageRecord) -> Int? {
+        activeSiblings(of: page).firstIndex(where: { $0.id == page.id })
+    }
+
+    private static func pageSort(_ lhs: PageRecord, _ rhs: PageRecord) -> Bool {
+        if lhs.position != rhs.position {
+            return lhs.position < rhs.position
+        }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+}

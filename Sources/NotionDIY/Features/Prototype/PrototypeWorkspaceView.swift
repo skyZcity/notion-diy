@@ -3,10 +3,11 @@ import SwiftUI
 
 struct PrototypeWorkspaceView: View {
     private let workspace = PrototypeWorkspace.sample
+    @StateObject private var chatStore = AIChatStore()
 
     var body: some View {
         HStack(spacing: 0) {
-            AIChatPanel(messages: workspace.messages)
+            AIChatPanel(store: chatStore, pageTitle: workspace.title)
                 .frame(width: 340)
                 .background(.bar)
 
