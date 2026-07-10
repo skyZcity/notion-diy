@@ -1,0 +1,59 @@
+#!/bin/zsh
+
+set -euo pipefail
+
+script_dir="${0:A:h}"
+project_root="${script_dir:h}"
+cd "$project_root"
+
+swift build
+bin_path="$(swift build --show-bin-path)"
+executable="${bin_path}/NotionDIY"
+log_path="${TMPDIR:-/tmp}/notion-diy-launch-check.log"
+
+"$executable" >"$log_path" 2>&1 &
+app_pid=$!
+
+cleanup() {
+    if kill -0 "$app_pid" 2>/dev/null; then
+        kill "$app_pid" 2>/dev/null || true
+    fi
+    wait "$app_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+for _ in {1..50}; do
+    if ! kill -0 "$app_pid" 2>/dev/null; then
+        print -u2 "FAIL: NotionDIY exited before showing a window."
+        exit 1
+    fi
+
+    readiness="$(
+        osascript - "$app_pid" <<'APPLESCRIPT'
+on run argv
+    set targetPID to item 1 of argv as integer
+    tell application "System Events"
+        set matchingProcesses to every process whose unix id is targetPID
+        if (count of matchingProcesses) is 0 then return "not-ready"
+
+        set targetProcess to item 1 of matchingProcesses
+        if (visible of targetProcess is true) and (frontmost of targetProcess is true) then
+            return "ready"
+        end if
+    end tell
+    return "not-ready"
+end run
+APPLESCRIPT
+    )" || readiness="not-ready"
+
+    if [[ "$readiness" == "ready" ]]; then
+        print "PASS: NotionDIY is visible and frontmost."
+        exit 0
+    fi
+
+    sleep 0.1
+done
+
+print -u2 "FAIL: NotionDIY stayed hidden or never became frontmost."
+print -u2 "Log: $log_path"
+exit 1
