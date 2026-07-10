@@ -148,7 +148,142 @@ public enum BlockCommands {
         return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
     }
 
+    public static func mergeWithPreviousBlock(
+        pageID: UUID,
+        blockID: UUID,
+        now: Date = Date(),
+        in state: inout ProjectState
+    ) -> CommandResult {
+        guard var document = state.pageDocuments[pageID] else {
+            return .failure(.targetNotFound)
+        }
+        guard let location = locate(blockID, in: document.blocks),
+              location.index > 0
+        else {
+            return .failure(.targetNotFound)
+        }
+
+        let previous = location.siblings[location.index - 1]
+        let current = location.siblings[location.index]
+        let mergedText = BlockEditorActions.mergeText(
+            plainText(from: previous.content),
+            with: plainText(from: current.content)
+        )
+        let mergedContent = replacingText(in: previous.content, with: mergedText)
+        let mergedChildren = previous.children + current.children
+
+        var workingBlocks = document.blocks
+        guard removeBlock(id: blockID, from: &workingBlocks) != nil else {
+            return .failure(.targetNotFound)
+        }
+        guard mutateBlock(id: previous.id, in: &workingBlocks, { block in
+            block.content = mergedContent
+            block.children = mergedChildren
+            block.updatedAt = now
+            return true
+        }) else {
+            return .failure(.targetNotFound)
+        }
+
+        document.pushUndoSnapshot()
+        document.blocks = workingBlocks
+        document.contentVersion += 1
+        state.pageDocuments[pageID] = document
+        return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
+    }
+
+    public static func convertBlockType(
+        pageID: UUID,
+        blockID: UUID,
+        kind: SlashBlockKind,
+        preservedText: String,
+        now: Date = Date(),
+        in state: inout ProjectState
+    ) -> CommandResult {
+        guard var document = state.pageDocuments[pageID] else {
+            return .failure(.targetNotFound)
+        }
+        guard findBlock(id: blockID, in: document.blocks) != nil else {
+            return .failure(.targetNotFound)
+        }
+
+        let content = BlockEditorActions.content(for: kind, text: preservedText)
+        document.pushUndoSnapshot()
+        guard updateContent(of: blockID, to: content, now: now, in: &document.blocks) else {
+            return .failure(.targetNotFound)
+        }
+        document.contentVersion += 1
+        state.pageDocuments[pageID] = document
+        return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
+    }
+
     // MARK: - Tree helpers
+
+    private struct BlockLocation {
+        var parentID: UUID?
+        var siblings: [Block]
+        var index: Int
+    }
+
+    private static func locate(_ blockID: UUID, in blocks: [Block]) -> BlockLocation? {
+        locate(blockID, parentID: nil, in: blocks)
+    }
+
+    private static func locate(
+        _ blockID: UUID,
+        parentID: UUID?,
+        in blocks: [Block]
+    ) -> BlockLocation? {
+        if let index = blocks.firstIndex(where: { $0.id == blockID }) {
+            return BlockLocation(parentID: parentID, siblings: blocks, index: index)
+        }
+        for block in blocks {
+            if let nested = locate(blockID, parentID: block.id, in: block.children) {
+                return nested
+            }
+        }
+        return nil
+    }
+
+    private static func plainText(from content: BlockContent) -> String {
+        switch content {
+        case .paragraph(let text),
+             .heading(_, let text),
+             .bulletedListItem(let text),
+             .numberedListItem(let text),
+             .task(let text, _),
+             .quote(let text),
+             .code(_, let text):
+            return text
+        case .designTask(let prompt):
+            return prompt
+        case .prototypeReference:
+            return ""
+        }
+    }
+
+    private static func replacingText(in content: BlockContent, with text: String) -> BlockContent {
+        switch content {
+        case .paragraph:
+            return .paragraph(text: text)
+        case .heading(let level, _):
+            return .heading(level: level, text: text)
+        case .bulletedListItem:
+            return .bulletedListItem(text: text)
+        case .numberedListItem:
+            return .numberedListItem(text: text)
+        case .task(_, let isCompleted):
+            return .task(text: text, isCompleted: isCompleted)
+        case .quote:
+            return .quote(text: text)
+        case .code(let language, _):
+            return .code(language: language, text: text)
+        case .designTask:
+            return .designTask(prompt: text)
+        case .prototypeReference(let designDocumentID, let isResolved):
+            return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
+        }
+    }
 
     private static func siblingCount(parentID: UUID?, in blocks: [Block]) -> Int {
         if let parentID {

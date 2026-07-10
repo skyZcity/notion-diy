@@ -11,6 +11,8 @@ func runBlockEditorChecks() throws {
     checkContentForPrototypeReferenceIsUnresolved()
     checkContentForCommonKindsPreservesText()
     checkSlashCatalogFilteredByQuery()
+    checkMergeWithPreviousBlockIsAtomicForUndo()
+    checkConvertBlockTypePreservesChildrenAndText()
 }
 
 func checkSlashCatalogContainsAllBlockKinds() {
@@ -119,4 +121,88 @@ func checkSlashCatalogFilteredByQuery() {
 
     let emptyQuery = SlashCatalog.filtered(query: "", languageCode: "en")
     precondition(emptyQuery.count == SlashCatalog.all.count)
+}
+
+func checkMergeWithPreviousBlockIsAtomicForUndo() {
+    var state = ProjectState.sampleWithTwoParagraphs()
+    let pageID = state.homePageIDForChecks
+    let secondID = state.pageDocuments[pageID]!.blocks[1].id
+
+    let merge = BlockCommands.mergeWithPreviousBlock(pageID: pageID, blockID: secondID, in: &state)
+    precondition(merge.succeeded)
+    precondition(state.pageDocuments[pageID]!.blocks.count == 1)
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .paragraph(text: "HelloWorld"))
+    precondition(state.pageDocuments[pageID]!.undoStack.count == 1)
+
+    let undo = BlockCommands.undoLastBlockChange(pageID: pageID, in: &state)
+    precondition(undo.succeeded)
+    precondition(state.pageDocuments[pageID]!.blocks.count == 2)
+}
+
+func checkConvertBlockTypePreservesChildrenAndText() {
+    let now = Date(timeIntervalSince1970: 1_700_000_510)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000511")!
+    let parentID = UUID(uuidString: "00000000-0000-0000-0000-000000000512")!
+    let childID = UUID(uuidString: "00000000-0000-0000-0000-000000000513")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Convert")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: parentID,
+                content: .paragraph(text: "Keep me"),
+                children: [
+                    Block(
+                        id: childID,
+                        content: .quote(text: "Child"),
+                        createdAt: now,
+                        updatedAt: now
+                    )
+                ],
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    let convert = BlockCommands.convertBlockType(
+        pageID: pageID,
+        blockID: parentID,
+        kind: .heading1,
+        preservedText: "Keep me",
+        now: now,
+        in: &state
+    )
+    precondition(convert.succeeded)
+    let document = state.pageDocuments[pageID]!
+    precondition(document.undoStack.count == 1)
+    precondition(document.blocks.count == 1)
+    precondition(document.blocks[0].content == .heading(level: .one, text: "Keep me"))
+    precondition(document.blocks[0].children.count == 1)
+    precondition(document.blocks[0].children[0].id == childID)
+    precondition(document.blocks[0].children[0].content == .quote(text: "Child"))
+}
+
+private extension ProjectState {
+    var homePageIDForChecks: UUID {
+        manifest.pages[0].id
+    }
+
+    static func sampleWithTwoParagraphs() -> ProjectState {
+        let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000501")!
+        let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000502")!
+        let secondID = UUID(uuidString: "00000000-0000-0000-0000-000000000503")!
+        let now = Date(timeIntervalSince1970: 1_700_000_500)
+        var state = ProjectState.sample(pages: [(pageID, nil, "Home")])
+        state.pageDocuments[pageID] = PageDocument(
+            pageID: pageID,
+            contentVersion: 1,
+            blocks: [
+                Block(id: firstID, content: .paragraph(text: "Hello"), createdAt: now, updatedAt: now),
+                Block(id: secondID, content: .paragraph(text: "World"), createdAt: now, updatedAt: now)
+            ]
+        )
+        return state
+    }
 }
