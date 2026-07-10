@@ -79,6 +79,9 @@ struct BlockEditorRow: View {
                     BlockTextInput(
                         text: textBinding,
                         richText: supportsInlineRichText ? controller.richText(for: block) : nil,
+                        mentionLiveTitles: supportsInlineRichText
+                            ? mentionLiveTitles(for: controller.richText(for: block))
+                            : [:],
                         isRichText: supportsInlineRichText,
                         isMultiline: usesMultilineEditor,
                         usesMonospacedFont: usesMonospacedFont,
@@ -229,6 +232,15 @@ struct BlockEditorRow: View {
         }
     }
 
+    private func mentionLiveTitles(for rich: RichText) -> [UUID: String] {
+        var titles: [UUID: String] = [:]
+        for mark in rich.marks where mark.type == .mention {
+            guard let pageID = mark.pageID, let title = store.pageTitle(for: pageID) else { continue }
+            titles[pageID] = title
+        }
+        return titles
+    }
+
     private var typeLabel: String {
         switch block.content {
         case .paragraph:
@@ -336,6 +348,7 @@ private final class BlockTextView: NSTextView {
 private struct BlockTextInput: NSViewRepresentable {
     @Binding var text: String
     var richText: RichText?
+    var mentionLiveTitles: [UUID: String] = [:]
     var isRichText: Bool
     var isMultiline: Bool
     var usesMonospacedFont: Bool
@@ -402,12 +415,15 @@ private struct BlockTextInput: NSViewRepresentable {
 
         if isRichText {
             guard let richText else { return }
-            let current = RichTextCodec.richText(from: textView.attributedString())
-            if current != richText {
+            let current = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
+            let expected = RichTextCodec.attributedString(
+                from: richText,
+                baseFont: preferredFont(),
+                liveTitles: mentionLiveTitles
+            )
+            if current != richText || textView.attributedString().string != expected.string {
                 let selected = textView.selectedRanges
-                textView.textStorage?.setAttributedString(
-                    RichTextCodec.attributedString(from: richText, baseFont: preferredFont())
-                )
+                textView.textStorage?.setAttributedString(expected)
                 textView.selectedRanges = selected
             }
             applyTypingAttributes(to: textView)
@@ -432,7 +448,11 @@ private struct BlockTextInput: NSViewRepresentable {
     private func applyContent(to textView: NSTextView) {
         if isRichText, let richText {
             textView.textStorage?.setAttributedString(
-                RichTextCodec.attributedString(from: richText, baseFont: preferredFont())
+                RichTextCodec.attributedString(
+                    from: richText,
+                    baseFont: preferredFont(),
+                    liveTitles: mentionLiveTitles
+                )
             )
         } else {
             textView.string = text

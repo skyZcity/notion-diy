@@ -98,6 +98,20 @@ public enum RichTextEditing {
         return normalize(RichText(plain: newPlain as String, marks: shiftedMarks))
     }
 
+    public static func mentionDisplayTitle(
+        snapshot: String,
+        liveTitle: String?,
+        brokenPlaceholder: String = "未知页面"
+    ) -> String {
+        if let liveTitle, !liveTitle.isEmpty {
+            return liveTitle
+        }
+        if !snapshot.isEmpty {
+            return snapshot
+        }
+        return brokenPlaceholder
+    }
+
     public static func setLink(_ rich: RichText, start: Int, end: Int, href: String) -> RichText {
         guard start < end, isValidLinkHref(href) else { return normalize(rich) }
 

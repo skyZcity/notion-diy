@@ -4,6 +4,7 @@ import NotionDIYCore
 func runMentionChecks() throws {
     checkMentionNormalizeDropsMissingPageID()
     checkInsertMentionWritesMarkAndPlainTitle()
+    checkMentionDisplayTitlePrefersLiveAndFallbacks()
     checkBacklinkIndexIncludesSourceOmitsSelfAndInactive()
     try checkPageSchemaAcceptsV3()
 }
@@ -25,6 +26,15 @@ func checkInsertMentionWritesMarkAndPlainTitle() {
     let rich = RichTextEditing.insertMention(base, at: 4, pageID: pageID, title: "Specs")
     precondition(rich.plain == "Say Specs")
     precondition(rich.marks.contains { $0.type == .mention && $0.pageID == pageID && $0.start == 4 && $0.end == 9 })
+}
+
+func checkMentionDisplayTitlePrefersLiveAndFallbacks() {
+    precondition(RichTextEditing.mentionDisplayTitle(snapshot: "Old", liveTitle: "Live") == "Live")
+    precondition(RichTextEditing.mentionDisplayTitle(snapshot: "Snapshot", liveTitle: nil) == "Snapshot")
+    precondition(RichTextEditing.mentionDisplayTitle(snapshot: "", liveTitle: nil) == "未知页面")
+    precondition(
+        RichTextEditing.mentionDisplayTitle(snapshot: "", liveTitle: nil, brokenPlaceholder: "Missing") == "Missing"
+    )
 }
 
 func checkBacklinkIndexIncludesSourceOmitsSelfAndInactive() {
