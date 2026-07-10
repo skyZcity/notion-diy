@@ -2,36 +2,46 @@ import AppKit
 import Foundation
 import NotionDIYCore
 
-extension NSAttributedString.Key {
+public extension NSAttributedString.Key {
     static let notionDIYMentionPageID = NSAttributedString.Key("NotionDIYMentionPageID")
     static let notionDIYMentionSnapshotTitle = NSAttributedString.Key("NotionDIYMentionSnapshotTitle")
 }
 
-enum RichTextCodec {
+public enum RichTextCodec {
     private static let codeBackgroundColor = NSColor.quaternaryLabelColor
     private static let mentionBackgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.14)
     private static let mentionForegroundColor = NSColor.controlAccentColor
     private static let mentionBrokenBackgroundColor = NSColor.quaternaryLabelColor
     private static let mentionBrokenForegroundColor = NSColor.secondaryLabelColor
 
-    static func displayTitle(for mark: TextMark, in plain: String, liveTitle: String?) -> String {
+    public static func displayTitle(
+        for mark: TextMark,
+        in plain: String,
+        liveTitle: String?,
+        brokenMentionPlaceholder: String
+    ) -> String {
         guard mark.type == .mention else { return "" }
         let snapshot = substring(from: plain, mark: mark)
         return RichTextEditing.mentionDisplayTitle(
             snapshot: snapshot,
             liveTitle: liveTitle,
-            brokenPlaceholder: L10n.tr("editor.mentionBroken")
+            brokenPlaceholder: brokenMentionPlaceholder
         )
     }
 
-    static func attributedString(
+    public static func attributedString(
         from rich: RichText,
         baseFont: NSFont,
-        liveTitles: [UUID: String] = [:]
+        liveTitles: [UUID: String] = [:],
+        brokenMentionPlaceholder: String
     ) -> NSAttributedString {
         let normalized = RichTextEditing.normalize(rich)
         let snapshots = mentionSnapshots(from: normalized)
-        let display = displayRichText(from: normalized, liveTitles: liveTitles)
+        let display = displayRichText(
+            from: normalized,
+            liveTitles: liveTitles,
+            brokenMentionPlaceholder: brokenMentionPlaceholder
+        )
         let result = NSMutableAttributedString(
             string: display.plain,
             attributes: [.font: baseFont]
@@ -80,7 +90,7 @@ enum RichTextCodec {
         return result
     }
 
-    static func richText(from attributed: NSAttributedString, preferSnapshots: Bool = false) -> RichText {
+    public static func richText(from attributed: NSAttributedString, preferSnapshots: Bool = false) -> RichText {
         let plain = attributed.string
         let length = (plain as NSString).length
         guard length > 0 else {
@@ -128,8 +138,15 @@ enum RichTextCodec {
             }
         }
 
-        let resolvedPlain = preferSnapshots ? plainWithSnapshotTitles(from: attributed) : plain
-        return RichTextEditing.normalize(RichText(plain: resolvedPlain, marks: marks))
+        let resolvedPlain: String
+        let resolvedMarks: [TextMark]
+        if preferSnapshots {
+            (resolvedPlain, resolvedMarks) = plainAndMarksWithSnapshotTitles(from: attributed, marks: marks)
+        } else {
+            resolvedPlain = plain
+            resolvedMarks = marks
+        }
+        return RichTextEditing.normalize(RichText(plain: resolvedPlain, marks: resolvedMarks))
     }
 
     private static func mentionSnapshots(from rich: RichText) -> [UUID: [String]] {
@@ -152,7 +169,11 @@ enum RichTextCodec {
         return titles[nextIndex]
     }
 
-    private static func displayRichText(from rich: RichText, liveTitles: [UUID: String]) -> RichText {
+    private static func displayRichText(
+        from rich: RichText,
+        liveTitles: [UUID: String],
+        brokenMentionPlaceholder: String
+    ) -> RichText {
         let mentionMarks = rich.marks
             .filter { $0.type == .mention && $0.pageID != nil }
             .sorted { $0.start > $1.start }
@@ -165,9 +186,11 @@ enum RichTextCodec {
         for mark in mentionMarks {
             guard let pageID = mark.pageID else { continue }
             let snapshot = substring(from: rich.plain, mark: mark)
-            let visibleTitle = RichTextEditing.mentionDisplayTitle(
-                snapshot: snapshot,
-                liveTitle: liveTitles[pageID]
+            let visibleTitle = displayTitle(
+                for: mark,
+                in: rich.plain,
+                liveTitle: liveTitles[pageID],
+                brokenMentionPlaceholder: brokenMentionPlaceholder
             )
             guard visibleTitle != snapshot else { continue }
 
@@ -184,24 +207,50 @@ enum RichTextCodec {
         return RichTextEditing.normalize(RichText(plain: plain, marks: marks))
     }
 
-    private static func plainWithSnapshotTitles(from attributed: NSAttributedString) -> String {
+    private static func plainAndMarksWithSnapshotTitles(
+        from attributed: NSAttributedString,
+        marks: [TextMark]
+    ) -> (plain: String, marks: [TextMark]) {
         var plain = attributed.string
-        var mentionRanges: [(range: NSRange, snapshot: String)] = []
+        struct Replacement {
+            let location: Int
+            let displayLength: Int
+            let snapshot: String
+        }
 
-        attributed.enumerateAttribute(.notionDIYMentionPageID, in: NSRange(location: 0, length: attributed.length)) { value, range, _ in
+        var replacements: [Replacement] = []
+        attributed.enumerateAttribute(
+            .notionDIYMentionPageID,
+            in: NSRange(location: 0, length: attributed.length)
+        ) { value, range, _ in
             guard value != nil else { return }
-            let snapshot = attributed.attribute(.notionDIYMentionSnapshotTitle, at: range.location, effectiveRange: nil) as? String
-                ?? (plain as NSString).substring(with: range)
-            mentionRanges.append((range, snapshot))
+            let visible = (plain as NSString).substring(with: range)
+            let snapshot = attributed.attribute(
+                .notionDIYMentionSnapshotTitle,
+                at: range.location,
+                effectiveRange: nil
+            ) as? String ?? visible
+            guard snapshot != visible else { return }
+            replacements.append(
+                Replacement(location: range.location, displayLength: range.length, snapshot: snapshot)
+            )
         }
 
-        for entry in mentionRanges.sorted(by: { $0.range.location > $1.range.location }) {
+        guard !replacements.isEmpty else { return (plain, marks) }
+
+        var updatedMarks = marks
+        for replacement in replacements.sorted(by: { $0.location > $1.location }) {
+            let range = NSRange(location: replacement.location, length: replacement.displayLength)
             let nsPlain = plain as NSString
-            guard NSMaxRange(entry.range) <= nsPlain.length else { continue }
-            plain = nsPlain.replacingCharacters(in: entry.range, with: entry.snapshot)
+            guard NSMaxRange(range) <= nsPlain.length else { continue }
+            plain = nsPlain.replacingCharacters(in: range, with: replacement.snapshot)
+            let newLength = (replacement.snapshot as NSString).length
+            updatedMarks = updatedMarks.map {
+                shiftMark($0, at: replacement.location, oldLength: replacement.displayLength, newLength: newLength)
+            }
         }
 
-        return plain
+        return (plain, updatedMarks)
     }
 
     private static func shiftMark(
@@ -255,7 +304,7 @@ enum RichTextCodec {
         return font.fontDescriptor.symbolicTraits.contains(.monoSpace)
     }
 
-    static func typingAttributes(for marks: Set<TextMarkType>, baseFont: NSFont) -> [NSAttributedString.Key: Any] {
+    public static func typingAttributes(for marks: Set<TextMarkType>, baseFont: NSFont) -> [NSAttributedString.Key: Any] {
         var font = baseFont
         if marks.contains(.bold) {
             font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)

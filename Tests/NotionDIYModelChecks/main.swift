@@ -1,4 +1,5 @@
 import NotionDIYCore
+import NotionDIYEditor
 
 let fileTree = PrototypeFile(name: "Root", kind: .folder, children: [
     PrototypeFile(name: "Screen", kind: .screen),
@@ -23,5 +24,6 @@ try runBlockEditorChecks()
 try runBlockDropChecks()
 try runRichTextChecks()
 try runMentionChecks()
+runRichTextCodecChecks()
 
 print("Model checks passed")

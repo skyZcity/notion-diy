@@ -16,14 +16,19 @@ let package = Package(
             name: "NotionDIYCore",
             path: "Sources/NotionDIYCore"
         ),
+        .target(
+            name: "NotionDIYEditor",
+            dependencies: ["NotionDIYCore"],
+            path: "Sources/NotionDIYEditor"
+        ),
         .executableTarget(
             name: "NotionDIY",
-            dependencies: ["NotionDIYCore"],
+            dependencies: ["NotionDIYCore", "NotionDIYEditor"],
             path: "Sources/NotionDIY"
         ),
         .executableTarget(
             name: "NotionDIYModelChecks",
-            dependencies: ["NotionDIYCore"],
+            dependencies: ["NotionDIYCore", "NotionDIYEditor"],
             path: "Tests/NotionDIYModelChecks"
         )
     ]

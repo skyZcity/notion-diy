@@ -1,5 +1,6 @@
 import AppKit
 import NotionDIYCore
+import NotionDIYEditor
 import SwiftUI
 
 /// Single editable block row with type badge, optional task checkbox, and key handling.
@@ -235,7 +236,10 @@ struct BlockEditorRow: View {
     private func mentionLiveTitles(for rich: RichText) -> [UUID: String] {
         var titles: [UUID: String] = [:]
         for mark in rich.marks where mark.type == .mention {
-            guard let pageID = mark.pageID, let title = store.pageTitle(for: pageID) else { continue }
+            guard let pageID = mark.pageID,
+                  store.isActivePage(pageID),
+                  let title = store.pageTitle(for: pageID)
+            else { continue }
             titles[pageID] = title
         }
         return titles
@@ -514,7 +518,7 @@ private struct BlockTextInput: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
             if parent.isRichText {
-                let rich = RichTextCodec.richText(from: textView.attributedString())
+                let rich = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
                 parent.onRichTextChange?(rich)
             } else {
                 parent.text = textView.string
