@@ -113,6 +113,7 @@ struct BlockEditorRow: View {
                             : nil,
                         onMentionClick: supportsInlineRichText
                             ? { pageID in
+                                guard store.isActivePage(pageID) else { return }
                                 store.selectPage(pageID)
                             }
                             : nil,

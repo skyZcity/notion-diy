@@ -4,6 +4,7 @@ import NotionDIYCore
 func runMentionChecks() throws {
     checkMentionNormalizeDropsMissingPageID()
     checkInsertMentionWritesMarkAndPlainTitle()
+    checkInsertMentionUndoRestoresPriorRichText()
     checkMentionDisplayTitlePrefersLiveAndFallbacks()
     checkBacklinkIndexIncludesSourceOmitsSelfAndInactive()
     try checkPageSchemaAcceptsV3()
@@ -26,6 +27,40 @@ func checkInsertMentionWritesMarkAndPlainTitle() {
     let rich = RichTextEditing.insertMention(base, at: 4, pageID: pageID, title: "Specs")
     precondition(rich.plain == "Say Specs")
     precondition(rich.marks.contains { $0.type == .mention && $0.pageID == pageID && $0.start == 4 && $0.end == 9 })
+}
+
+func checkInsertMentionUndoRestoresPriorRichText() {
+    let now = Date(timeIntervalSince1970: 1_700_000_840)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000803")!
+    let targetPageID = UUID(uuidString: "00000000-0000-0000-0000-000000000804")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000805")!
+    let original = RichText.plain("Say ")
+    var state = ProjectState.sample(pages: [(pageID, nil, "Mentions")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(id: blockID, content: .paragraph(text: original), createdAt: now, updatedAt: now)
+        ]
+    )
+
+    let mentioned = RichTextEditing.insertMention(original, at: 4, pageID: targetPageID, title: "Specs")
+    let update = BlockCommands.updateBlockContent(
+        pageID: pageID,
+        blockID: blockID,
+        content: .paragraph(text: mentioned),
+        now: now,
+        in: &state
+    )
+    precondition(update.succeeded)
+    precondition(state.pageDocuments[pageID]!.undoStack.count == 1)
+
+    let undo = BlockCommands.undoLastBlockChange(pageID: pageID, in: &state)
+    precondition(undo.succeeded)
+    guard case .paragraph(let restored) = state.pageDocuments[pageID]!.blocks[0].content else {
+        preconditionFailure("Expected paragraph content after undo")
+    }
+    precondition(restored == original)
 }
 
 func checkMentionDisplayTitlePrefersLiveAndFallbacks() {

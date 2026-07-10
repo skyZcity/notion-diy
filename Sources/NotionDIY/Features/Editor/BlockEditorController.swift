@@ -478,7 +478,6 @@ final class BlockEditorController: ObservableObject {
         guard let mention, store != nil else { return }
         let pages = filteredMentionPages
         guard pages.indices.contains(mention.selectedIndex) else {
-            cancelMention()
             return
         }
 
