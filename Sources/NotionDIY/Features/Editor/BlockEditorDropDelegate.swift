@@ -6,7 +6,6 @@ struct BlockEditorDropDelegate: DropDelegate {
     let rows: [FlattenedEditorBlock]
     let documentBlocks: [Block]
     let controller: BlockEditorController
-    let coordinateSpaceName: String
 
     func validateDrop(info: DropInfo) -> Bool {
         info.hasItemsConforming(to: [.text, .plainText, .utf8PlainText])
@@ -14,11 +13,13 @@ struct BlockEditorDropDelegate: DropDelegate {
     }
 
     func dropEntered(info: DropInfo) {
+        controller.cancelPendingDragAbandon()
         ensureDragging(from: info)
         updateProposal(info: info)
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal {
+        controller.cancelPendingDragAbandon()
         ensureDragging(from: info)
         updateProposal(info: info)
         return DropProposal(operation: controller.dropProposal == nil ? .cancel : .move)
@@ -26,9 +27,11 @@ struct BlockEditorDropDelegate: DropDelegate {
 
     func dropExited(info: DropInfo) {
         controller.updateDropProposal(nil)
+        controller.scheduleDragCancelIfAbandoned()
     }
 
     func performDrop(info: DropInfo) -> Bool {
+        controller.cancelPendingDragAbandon()
         ensureDragging(from: info)
         updateProposal(info: info)
         return controller.completeDrag()
@@ -58,8 +61,7 @@ struct BlockEditorDropDelegate: DropDelegate {
         }
 
         let vertical: BlockDropVerticalSlot = hit.relativeY < 0.5 ? .upperHalf : .lowerHalf
-        let indent = CGFloat(hit.depth) * CGFloat(BlockDropResolver.indentWidthPoints)
-        let contentOriginX = (controller.rowFrames[hit.blockID]?.minX ?? 0) + indent + 16
+        let contentOriginX = (controller.rowFrames[hit.blockID]?.minX ?? 0) + 16
         let delta = BlockDropResolver.horizontalLevelDelta(offsetX: Double(point.x - contentOriginX))
 
         let proposal = BlockDropResolver.resolve(

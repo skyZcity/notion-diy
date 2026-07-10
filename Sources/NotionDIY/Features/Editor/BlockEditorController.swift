@@ -23,6 +23,7 @@ final class BlockEditorController: ObservableObject {
 
     weak var store: ProjectWorkspaceStore?
     private var textCommitTask: Task<Void, Never>?
+    private var abandonDragTask: Task<Void, Never>?
 
     var filteredSlashItems: [SlashCatalogItem] {
         guard let slash else { return [] }
@@ -236,7 +237,24 @@ final class BlockEditorController: ObservableObject {
         return true
     }
 
+    func scheduleDragCancelIfAbandoned() {
+        abandonDragTask?.cancel()
+        abandonDragTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            if draggingBlockID != nil {
+                cancelDrag()
+            }
+        }
+    }
+
+    func cancelPendingDragAbandon() {
+        abandonDragTask?.cancel()
+        abandonDragTask = nil
+    }
+
     func cancelDrag() {
+        cancelPendingDragAbandon()
         draggingBlockID = nil
         dropProposal = nil
         rowFrames = [:]

@@ -271,8 +271,7 @@ private struct BlockEditorBlockList: View {
                 delegate: BlockEditorDropDelegate(
                     rows: rows,
                     documentBlocks: documentBlocks,
-                    controller: controller,
-                    coordinateSpaceName: "blockEditor"
+                    controller: controller
                 )
             )
             .frame(maxWidth: .infinity, alignment: .leading)
