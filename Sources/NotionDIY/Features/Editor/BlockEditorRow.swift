@@ -111,6 +111,11 @@ struct BlockEditorRow: View {
                                 return true
                             }
                             : nil,
+                        onMentionClick: supportsInlineRichText
+                            ? { pageID in
+                                store.selectPage(pageID)
+                            }
+                            : nil,
                         onReturn: {
                             controller.handleReturn(blockID: block.id)
                             return true
@@ -134,11 +139,19 @@ struct BlockEditorRow: View {
                                 controller.cancelLinkEditor()
                                 return true
                             }
+                            if controller.mention != nil {
+                                controller.cancelMention()
+                                return true
+                            }
                             guard controller.slash != nil else { return false }
                             controller.cancelSlash()
                             return true
                         },
-                        onMoveSlash: { delta in
+                        onMoveMenu: { delta in
+                            if controller.mention != nil {
+                                moveMentionSelection(by: delta)
+                                return true
+                            }
                             guard controller.slash != nil else { return false }
                             moveSlashSelection(by: delta)
                             return true
@@ -281,10 +294,66 @@ struct BlockEditorRow: View {
     private func handleRichTextEdit(_ rich: RichText) {
         let previous = controller.text(for: block)
         controller.setRichText(rich, for: block.id)
+        handleMentionAfterEdit(rich: rich)
         handleSlashAfterEdit(previous: previous, newText: rich.plain)
     }
 
+    private func handleMentionAfterEdit(rich: RichText) {
+        guard supportsInlineRichText else { return }
+
+        let cursor = controller.selectionRange(for: block.id).location
+        let nsPlain = rich.plain as NSString
+        let atScalar = UInt16("@".utf16.first!)
+
+        if let mention = controller.mention, mention.blockID == block.id {
+            let atLocation = mention.atUTF16Location
+            if atLocation >= nsPlain.length || nsPlain.character(at: atLocation) != atScalar {
+                controller.cancelMention()
+                return
+            }
+            if cursor <= atLocation {
+                controller.cancelMention()
+                return
+            }
+            let filterStart = atLocation + 1
+            let filterLength = cursor - filterStart
+            guard filterLength >= 0 else {
+                controller.cancelMention()
+                return
+            }
+            let filter = nsPlain.substring(with: NSRange(location: filterStart, length: filterLength))
+            if filter.contains(where: { $0.isWhitespace || $0 == "@" }) {
+                controller.cancelMention()
+                return
+            }
+            controller.updateMentionFilter(filter)
+            return
+        }
+
+        guard cursor > 0 else { return }
+        let atIndex = cursor - 1
+        guard nsPlain.character(at: atIndex) == atScalar else { return }
+        guard !isInsideMentionMark(in: rich, at: atIndex) else { return }
+        controller.beginMention(blockID: block.id, atUTF16Location: atIndex)
+        if cursor > atIndex + 1 {
+            let filter = nsPlain.substring(
+                with: NSRange(location: atIndex + 1, length: cursor - atIndex - 1)
+            )
+            controller.updateMentionFilter(filter)
+        }
+    }
+
+    private func isInsideMentionMark(in rich: RichText, at location: Int) -> Bool {
+        rich.marks.contains { mark in
+            mark.type == .mention && location >= mark.start && location < mark.end
+        }
+    }
+
     private func handleSlashAfterEdit(previous: String, newText: String) {
+        if controller.mention?.blockID == block.id {
+            return
+        }
+
         if controller.slash?.blockID == block.id {
             if newText.hasPrefix("/") {
                 controller.updateSlashFilter(String(newText.dropFirst()))
@@ -313,6 +382,15 @@ struct BlockEditorRow: View {
         slash.selectedIndex = next
         controller.slash = slash
     }
+
+    private func moveMentionSelection(by delta: Int) {
+        guard var mention = controller.mention else { return }
+        let count = controller.filteredMentionPages.count
+        guard count > 0 else { return }
+        let next = (mention.selectedIndex + delta + count) % count
+        mention.selectedIndex = next
+        controller.mention = mention
+    }
 }
 
 // MARK: - AppKit text input
@@ -320,6 +398,33 @@ struct BlockEditorRow: View {
 private final class BlockTextView: NSTextView {
     var onToggleMark: ((TextMarkType) -> Bool)?
     var onLinkShortcut: (() -> Bool)?
+    var onMentionClick: ((UUID) -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let layoutManager = layoutManager,
+              let textContainer = textContainer
+        else {
+            super.mouseDown(with: event)
+            return
+        }
+
+        let glyphIndex = layoutManager.glyphIndex(for: point, in: textContainer)
+        let characterIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+        if characterIndex < textStorage?.length ?? 0,
+           let pageIDString = textStorage?.attribute(
+               .notionDIYMentionPageID,
+               at: characterIndex,
+               effectiveRange: nil
+           ) as? String,
+           let pageID = UUID(uuidString: pageIDString)
+        {
+            onMentionClick?(pageID)
+            return
+        }
+
+        super.mouseDown(with: event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command) else {
@@ -365,11 +470,12 @@ private struct BlockTextInput: NSViewRepresentable {
     var typingMarks: Set<TextMarkType> = []
     var onToggleMark: ((TextMarkType) -> Bool)?
     var onLinkShortcut: (() -> Bool)?
+    var onMentionClick: ((UUID) -> Void)?
     var onReturn: () -> Bool
     var onBackspaceAtStart: () -> Bool
     var onTab: (_ shift: Bool) -> Bool
     var onEscape: () -> Bool
-    var onMoveSlash: (_ delta: Int) -> Bool
+    var onMoveMenu: (_ delta: Int) -> Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -403,6 +509,7 @@ private struct BlockTextInput: NSViewRepresentable {
         )
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
+        textView.onMentionClick = onMentionClick
 
         scrollView.documentView = textView
         applyContent(to: textView)
@@ -416,6 +523,7 @@ private struct BlockTextInput: NSViewRepresentable {
         textView.font = preferredFont()
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
+        textView.onMentionClick = onMentionClick
 
         if isRichText {
             guard let richText else { return }
@@ -517,6 +625,7 @@ private struct BlockTextInput: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
+            parent.onSelectionChange?(textView.selectedRange())
             if parent.isRichText {
                 let rich = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
                 parent.onRichTextChange?(rich)
@@ -550,9 +659,9 @@ private struct BlockTextInput: NSViewRepresentable {
             case #selector(NSResponder.cancelOperation(_:)):
                 return parent.onEscape()
             case #selector(NSResponder.moveUp(_:)):
-                return parent.onMoveSlash(-1)
+                return parent.onMoveMenu(-1)
             case #selector(NSResponder.moveDown(_:)):
-                return parent.onMoveSlash(1)
+                return parent.onMoveMenu(1)
             default:
                 return false
             }

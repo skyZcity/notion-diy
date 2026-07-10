@@ -9,6 +9,13 @@ struct SlashMenuState: Equatable {
     var selectedIndex: Int
 }
 
+struct MentionMenuState: Equatable {
+    var blockID: UUID
+    var atUTF16Location: Int
+    var filter: String
+    var selectedIndex: Int
+}
+
 /// Interprets focus, draft text, slash menu, and key actions for the block editor.
 /// Persisted mutations go through `ProjectWorkspaceStore`; drafts debounce at 300ms.
 @MainActor
@@ -19,6 +26,7 @@ final class BlockEditorController: ObservableObject {
     @Published var draftText: [UUID: String] = [:]
     @Published var draftRichText: [UUID: RichText] = [:]
     @Published var slash: SlashMenuState?
+    @Published var mention: MentionMenuState?
     @Published var draggingBlockID: UUID?
     @Published var dropProposal: BlockDropProposal?
     @Published var formatBar: FormatBarState?
@@ -42,6 +50,18 @@ final class BlockEditorController: ObservableObject {
             query: slash.filter,
             languageCode: AppLanguageStore.shared.resolvedLanguageCode
         )
+    }
+
+    var filteredMentionPages: [MentionPageItem] {
+        guard let mention, let store else { return [] }
+        let query = mention.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pages = store.session.state.manifest.pages
+        let filtered = pages.filter { page in
+            query.isEmpty || page.title.localizedCaseInsensitiveContains(query)
+        }
+        return filtered
+            .sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+            .map { MentionPageItem(id: $0.id, title: $0.title) }
     }
 
     func richText(for block: Block) -> RichText {
@@ -276,6 +296,10 @@ final class BlockEditorController: ObservableObject {
     }
 
     func handleReturn(blockID: UUID) {
+        if mention != nil {
+            confirmMentionSelection()
+            return
+        }
         if slash != nil {
             confirmSlashSelection()
             return
@@ -307,6 +331,11 @@ final class BlockEditorController: ObservableObject {
     func handleBackspace(blockID: UUID, cursorAtStart: Bool, isEmpty: Bool) {
         guard cursorAtStart || isEmpty else { return }
 
+        if mention != nil {
+            cancelMention()
+            return
+        }
+
         if slash != nil {
             cancelSlash()
             return
@@ -336,6 +365,9 @@ final class BlockEditorController: ObservableObject {
     }
 
     func beginSlash(blockID: UUID) {
+        if mention != nil {
+            cancelMention()
+        }
         focusedBlockID = blockID
         slash = SlashMenuState(blockID: blockID, filter: "", selectedIndex: 0)
     }
@@ -424,8 +456,83 @@ final class BlockEditorController: ObservableObject {
         slash = nil
     }
 
+    func beginMention(blockID: UUID, atUTF16Location: Int) {
+        cancelSlash()
+        focusedBlockID = blockID
+        mention = MentionMenuState(
+            blockID: blockID,
+            atUTF16Location: atUTF16Location,
+            filter: "",
+            selectedIndex: 0
+        )
+    }
+
+    func updateMentionFilter(_ query: String) {
+        guard var mention else { return }
+        mention.filter = query
+        mention.selectedIndex = 0
+        self.mention = mention
+    }
+
+    func confirmMentionSelection() {
+        guard let mention, store != nil else { return }
+        let pages = filteredMentionPages
+        guard pages.indices.contains(mention.selectedIndex) else {
+            cancelMention()
+            return
+        }
+
+        let page = pages[mention.selectedIndex]
+        let blockID = mention.blockID
+        guard let block = findBlock(id: blockID) else {
+            self.mention = nil
+            return
+        }
+
+        let atLocation = mention.atUTF16Location
+        let deleteLength = 1 + (mention.filter as NSString).length
+        var rich = richText(for: block)
+        rich = deleteRange(from: rich, start: atLocation, length: deleteLength)
+        rich = RichTextEditing.insertMention(
+            rich,
+            at: atLocation,
+            pageID: page.id,
+            title: page.title
+        )
+
+        textCommitTask?.cancel()
+        textCommitTask = nil
+        self.mention = nil
+
+        setRichText(rich, for: blockID)
+        selectionByBlockID[blockID] = NSRange(
+            location: atLocation + (page.title as NSString).length,
+            length: 0
+        )
+        requestTextFocusRestore()
+    }
+
+    func cancelMention() {
+        guard let mention else {
+            self.mention = nil
+            return
+        }
+
+        let blockID = mention.blockID
+        if let block = findBlock(id: blockID) {
+            let rich = richText(for: block)
+            let deleteLength = 1 + (mention.filter as NSString).length
+            let updated = deleteRange(from: rich, start: mention.atUTF16Location, length: deleteLength)
+            setRichText(updated, for: blockID)
+            selectionByBlockID[blockID] = NSRange(location: mention.atUTF16Location, length: 0)
+            requestTextFocusRestore()
+        }
+        self.mention = nil
+    }
+
     func beginDrag(blockID: UUID) {
         cancelSlash()
+        cancelMention()
         flushDraft(for: focusedBlockID)
         flushDraft(for: blockID)
         draggingBlockID = blockID
@@ -726,6 +833,53 @@ final class BlockEditorController: ObservableObject {
             )
         }
         return RichTextEditing.normalize(RichText(plain: strippedPlain, marks: marks))
+    }
+
+    private func deleteRange(from rich: RichText, start: Int, length: Int) -> RichText {
+        guard length > 0 else { return rich }
+        let nsPlain = rich.plain as NSString
+        let clampedStart = max(0, min(start, nsPlain.length))
+        let clampedEnd = max(clampedStart, min(clampedStart + length, nsPlain.length))
+        let deleteLength = clampedEnd - clampedStart
+        guard deleteLength > 0 else { return rich }
+
+        let newPlain = nsPlain.replacingCharacters(
+            in: NSRange(location: clampedStart, length: deleteLength),
+            with: ""
+        )
+        var marks: [TextMark] = []
+        for mark in rich.marks {
+            if mark.end <= clampedStart {
+                marks.append(mark)
+                continue
+            }
+            if mark.start >= clampedEnd {
+                marks.append(
+                    TextMark(
+                        type: mark.type,
+                        start: mark.start - deleteLength,
+                        end: mark.end - deleteLength,
+                        href: mark.href,
+                        pageID: mark.pageID
+                    )
+                )
+                continue
+            }
+            let newStart = mark.start < clampedStart ? mark.start : clampedStart
+            let newEnd = mark.end > clampedEnd ? mark.end - deleteLength : clampedStart
+            if newEnd > newStart {
+                marks.append(
+                    TextMark(
+                        type: mark.type,
+                        start: newStart,
+                        end: newEnd,
+                        href: mark.href,
+                        pageID: mark.pageID
+                    )
+                )
+            }
+        }
+        return RichTextEditing.normalize(RichText(plain: newPlain as String, marks: marks))
     }
 
     private func stripSlashTrigger(from text: String, filter: String) -> String {

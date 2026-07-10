@@ -75,6 +75,7 @@ struct BlockEditorView: View {
         .onChange(of: store.selectedPageID) { _, _ in
             controller.flushDraft(for: controller.focusedBlockID)
             controller.cancelSlash()
+            controller.cancelMention()
             controller.cancelDrag()
             controller.cancelLinkEditor()
             controller.formatBar = nil
@@ -125,6 +126,8 @@ struct BlockEditorView: View {
 
             if let slash = controller.slash {
                 slashOverlay(anchorBlockID: slash.blockID, rows: rows)
+            } else if let mention = controller.mention {
+                mentionOverlay(anchorBlockID: mention.blockID, rows: rows)
             }
         }
         .background {
@@ -202,6 +205,30 @@ struct BlockEditorView: View {
                     controller.slash = slash
                 }
                 controller.confirmSlashSelection()
+            }
+        )
+        .padding(.leading, 96)
+        .padding(.top, topOffset)
+        .transition(.opacity.combined(with: .move(edge: .top)))
+        .zIndex(10)
+    }
+
+    @ViewBuilder
+    private func mentionOverlay(anchorBlockID: UUID, rows: [FlattenedEditorBlock]) -> some View {
+        let items = controller.filteredMentionPages
+        let selectedIndex = controller.mention?.selectedIndex ?? 0
+        let anchorIndex = rows.firstIndex(where: { $0.id == anchorBlockID }) ?? 0
+        let topOffset = CGFloat(anchorIndex) * 52 + 64
+
+        MentionMenu(
+            items: items,
+            selectedIndex: selectedIndex,
+            onSelect: { index in
+                if var mention = controller.mention {
+                    mention.selectedIndex = index
+                    controller.mention = mention
+                }
+                controller.confirmMentionSelection()
             }
         )
         .padding(.leading, 96)
