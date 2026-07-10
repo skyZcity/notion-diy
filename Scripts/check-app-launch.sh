@@ -57,6 +57,19 @@ for _ in {1..50}; do
 
     readiness="$(
         osascript - "$app_pid" <<'APPLESCRIPT'
+on booleanAttribute(theWindow, attributeName)
+    tell application "System Events"
+        try
+            set attributeValue to value of attribute attributeName of theWindow
+            if attributeValue is true then return 1
+            if attributeValue is false then return 0
+        on error
+            return -1
+        end try
+    end tell
+    return -1
+end booleanAttribute
+
 on run argv
     set targetPID to item 1 of argv as integer
     tell application "System Events"
@@ -64,10 +77,16 @@ on run argv
         if (count of matchingProcesses) is 0 then return "not-ready"
 
         set targetProcess to item 1 of matchingProcesses
-        set windowCount to count of windows of targetProcess
-        if (visible of targetProcess is true) and (frontmost of targetProcess is true) and (windowCount > 0) then
-            return "ready"
-        end if
+        if (visible of targetProcess is false) or (frontmost of targetProcess is false) then return "not-ready"
+
+        repeat with candidateWindow in windows of targetProcess
+            set minimizedValue to my booleanAttribute(candidateWindow, "AXMinimized")
+            set mainValue to my booleanAttribute(candidateWindow, "AXMain")
+            set focusedValue to my booleanAttribute(candidateWindow, "AXFocused")
+            if minimizedValue is 0 and (mainValue is 1 or focusedValue is 1) then
+                return "ready"
+            end if
+        end repeat
     end tell
     return "not-ready"
 end run
