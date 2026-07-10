@@ -231,9 +231,10 @@ extension BlockContent: Codable {
         forKey key: K
     ) throws -> RichText {
         if let string = try? container.decode(String.self, forKey: key) {
-            return .plain(string)
+            return RichTextEditing.normalize(.plain(string))
         }
-        return try container.decode(RichText.self, forKey: key)
+        let rich = try container.decode(RichText.self, forKey: key)
+        return RichTextEditing.normalize(rich)
     }
 }
 

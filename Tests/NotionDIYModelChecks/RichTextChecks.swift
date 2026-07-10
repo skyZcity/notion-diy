@@ -10,6 +10,7 @@ func runRichTextChecks() throws {
     checkUTF16EmojiBoundary()
     try checkPackageMigratorAcceptsPageSchemaVersions()
     try checkLegacyStringParagraphDecodesAsRichText()
+    try checkDecodedParagraphNormalizesOutOfBoundsMarks()
 }
 
 func checkToggleBoldAddsAndRemovesMark() {
@@ -147,4 +148,49 @@ func checkLegacyStringParagraphDecodesAsRichText() throws {
     let block = try JSONDecoder.projectDecoder.decode(Block.self, from: Data(blockJSON.utf8))
     try check(block.content == .quote(text: .plain("Still a string")), "Legacy quote text should decode as RichText")
     try check(block.content.supportsInlineRichText, "Quote blocks should support inline rich text")
+}
+
+func checkDecodedParagraphNormalizesOutOfBoundsMarks() throws {
+    let blockID = fixedUUID("00000000-0000-0000-0000-000000000703")
+    let blockJSON = """
+    {
+      "id": "\(blockID.uuidString)",
+      "content": {
+        "paragraph": {
+          "text": {
+            "plain": "abcd",
+            "marks": [
+              {"type": "bold", "start": -1, "end": 2},
+              {"type": "italic", "start": 0, "end": 0},
+              {"type": "bold", "start": 2, "end": 100},
+              {"type": "link", "start": 0, "end": 2}
+            ]
+          }
+        }
+      },
+      "children": [],
+      "createdAt": "2024-11-14T22:13:20Z",
+      "updatedAt": "2024-11-14T22:13:20Z"
+    }
+    """
+
+    let block = try JSONDecoder.projectDecoder.decode(Block.self, from: Data(blockJSON.utf8))
+    guard case .paragraph(let text) = block.content else {
+        throw CheckFailure(description: "Expected paragraph block content")
+    }
+
+    let expected = RichTextEditing.normalize(
+        RichText(plain: "abcd", marks: [
+            TextMark(type: .bold, start: -1, end: 2, href: nil),
+            TextMark(type: .italic, start: 0, end: 0, href: nil),
+            TextMark(type: .bold, start: 2, end: 100, href: nil),
+            TextMark(type: .link, start: 0, end: 2, href: nil)
+        ])
+    )
+    try check(text == expected, "Decoded paragraph marks should be normalized")
+    try check(!text.marks.contains { $0.start >= $0.end }, "Normalized marks must not include empty ranges")
+    try check(!text.marks.contains { $0.type == .link }, "Link marks without href should be dropped on decode")
+    let bolds = text.marks.filter { $0.type == .bold }
+    try check(bolds.count == 1, "Adjacent bold marks should merge after normalization")
+    try check(bolds[0].start == 0 && bolds[0].end == 4, "Cropped bold marks should span full plain text")
 }
