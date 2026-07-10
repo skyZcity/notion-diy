@@ -1,3 +1,4 @@
+import AppKit
 import NotionDIYCore
 import SwiftUI
 
@@ -45,13 +46,7 @@ struct BlockEditorRow: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                if usesMultilineEditor {
-                    TextEditor(text: textBinding)
-                        .font(editorFont)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: multilineMinHeight, maxHeight: 160)
-                        .focused($isFocused)
-                } else if case .prototypeReference(let designDocumentID, let isResolved) = block.content {
+                if case .prototypeReference(let designDocumentID, let isResolved) = block.content {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(designDocumentID.uuidString)
                             .font(.caption.monospaced())
@@ -66,11 +61,44 @@ struct BlockEditorRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
                 } else {
-                    TextField(typeLabel, text: textBinding, axis: .vertical)
-                        .font(editorFont)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...6)
-                        .focused($isFocused)
+                    BlockTextInput(
+                        text: textBinding,
+                        isMultiline: usesMultilineEditor,
+                        usesMonospacedFont: usesMonospacedFont,
+                        minHeight: usesMultilineEditor ? multilineMinHeight : 24,
+                        isFocused: isFocused,
+                        onReturn: {
+                            controller.handleReturn(blockID: block.id)
+                            return true
+                        },
+                        onBackspaceAtStart: {
+                            let text = controller.text(for: block)
+                            let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            controller.handleBackspace(
+                                blockID: block.id,
+                                cursorAtStart: true,
+                                isEmpty: isEmpty
+                            )
+                            return true
+                        },
+                        onTab: { shift in
+                            controller.handleTab(blockID: block.id, shift: shift)
+                            return true
+                        },
+                        onEscape: {
+                            guard controller.slash != nil else { return false }
+                            controller.cancelSlash()
+                            return true
+                        },
+                        onMoveSlash: { delta in
+                            guard controller.slash != nil else { return false }
+                            moveSlashSelection(by: delta)
+                            return true
+                        }
+                    )
+                    .focused($isFocused)
+                    .frame(minHeight: usesMultilineEditor ? multilineMinHeight : 24)
+                    .frame(maxHeight: usesMultilineEditor ? 160 : 72)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,11 +132,13 @@ struct BlockEditorRow: View {
                 controller.flushDraft(for: block.id)
             }
         }
-        .onKeyPress(keys: [.return, .tab, .delete, .escape, .upArrow, .downArrow]) { press in
-            handleKeyPress(press)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(typeLabel)")
+    }
+
+    private var usesMonospacedFont: Bool {
+        if case .code = block.content { return true }
+        return false
     }
 
     private var usesMultilineEditor: Bool {
@@ -126,21 +156,6 @@ struct BlockEditorRow: View {
             return 72
         default:
             return 48
-        }
-    }
-
-    private var editorFont: Font {
-        switch block.content {
-        case .heading(.one, _):
-            return .title2.weight(.semibold)
-        case .heading(.two, _):
-            return .title3.weight(.semibold)
-        case .heading(.three, _):
-            return .headline
-        case .code:
-            return .body.monospaced()
-        default:
-            return .body
         }
     }
 
@@ -195,52 +210,6 @@ struct BlockEditorRow: View {
         }
     }
 
-    private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
-        switch press.key {
-        case .return:
-            if press.modifiers.contains(.shift) {
-                return .ignored
-            }
-            controller.handleReturn(blockID: block.id)
-            return .handled
-
-        case .tab:
-            controller.handleTab(blockID: block.id, shift: press.modifiers.contains(.shift))
-            return .handled
-
-        case .delete:
-            let text = controller.text(for: block)
-            let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if isEmpty {
-                controller.handleBackspace(blockID: block.id, cursorAtStart: true, isEmpty: true)
-                return .handled
-            }
-            // Without AppKit selection, only empty-block delete is intercepted here.
-            // Merge-at-start still works when the field is empty after prior edits.
-            return .ignored
-
-        case .escape:
-            if controller.slash != nil {
-                controller.cancelSlash()
-                return .handled
-            }
-            return .ignored
-
-        case .upArrow:
-            guard controller.slash != nil else { return .ignored }
-            moveSlashSelection(by: -1)
-            return .handled
-
-        case .downArrow:
-            guard controller.slash != nil else { return .ignored }
-            moveSlashSelection(by: 1)
-            return .handled
-
-        default:
-            return .ignored
-        }
-    }
-
     private func moveSlashSelection(by delta: Int) {
         guard var slash = controller.slash else { return }
         let count = controller.filteredSlashItems.count
@@ -248,5 +217,115 @@ struct BlockEditorRow: View {
         let next = (slash.selectedIndex + delta + count) % count
         slash.selectedIndex = next
         controller.slash = slash
+    }
+}
+
+// MARK: - AppKit text input
+
+/// Plain NSTextView wrapper that reports cursor-at-start for Backspace merge.
+private struct BlockTextInput: NSViewRepresentable {
+    @Binding var text: String
+    var isMultiline: Bool
+    var usesMonospacedFont: Bool
+    var minHeight: CGFloat
+    var isFocused: Bool
+    var onReturn: () -> Bool
+    var onBackspaceAtStart: () -> Bool
+    var onTab: (_ shift: Bool) -> Bool
+    var onEscape: () -> Bool
+    var onMoveSlash: (_ delta: Int) -> Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSTextView.scrollableTextView()
+        scrollView.hasVerticalScroller = isMultiline
+        scrollView.hasHorizontalScroller = false
+        scrollView.borderType = .noBorder
+        scrollView.drawsBackground = false
+
+        let textView = scrollView.documentView as! NSTextView
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.allowsUndo = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.drawsBackground = false
+        textView.textContainerInset = NSSize(width: 0, height: 2)
+        textView.font = preferredFont()
+        textView.string = text
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.containerSize = NSSize(
+            width: scrollView.contentSize.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        context.coordinator.textView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        textView.font = preferredFont()
+        if textView.string != text {
+            let selected = textView.selectedRanges
+            textView.string = text
+            textView.selectedRanges = selected
+        }
+        if isFocused, textView.window?.firstResponder !== textView {
+            textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    private func preferredFont() -> NSFont {
+        if usesMonospacedFont {
+            return NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        }
+        return NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: BlockTextInput
+        weak var textView: NSTextView?
+
+        init(parent: BlockTextInput) {
+            self.parent = parent
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView else { return }
+            parent.text = textView.string
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            switch commandSelector {
+            case #selector(NSResponder.insertNewline(_:)):
+                return parent.onReturn()
+            case #selector(NSResponder.insertTab(_:)):
+                return parent.onTab(false)
+            case #selector(NSResponder.insertBacktab(_:)):
+                return parent.onTab(true)
+            case #selector(NSResponder.deleteBackward(_:)):
+                if textView.selectedRange().location == 0,
+                   textView.selectedRange().length == 0
+                {
+                    return parent.onBackspaceAtStart()
+                }
+                return false
+            case #selector(NSResponder.cancelOperation(_:)):
+                return parent.onEscape()
+            case #selector(NSResponder.moveUp(_:)):
+                return parent.onMoveSlash(-1)
+            case #selector(NSResponder.moveDown(_:)):
+                return parent.onMoveSlash(1)
+            default:
+                return false
+            }
+        }
     }
 }

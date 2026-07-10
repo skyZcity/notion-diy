@@ -6,6 +6,7 @@ struct NotionDIYApp: App {
     @StateObject private var appModel = AppWorkspaceModel()
     @StateObject private var languageStore = AppLanguageStore.shared
     @FocusedValue(\.pageTreeCommands) private var pageTreeCommands
+    @FocusedValue(\.blockEditorCommands) private var blockEditorCommands
 
     var body: some Scene {
         WindowGroup {
@@ -52,6 +53,20 @@ struct NotionDIYApp: App {
                     }
                     .keyboardShortcut("n", modifiers: [.command, .option])
                 }
+            }
+
+            CommandGroup(replacing: .undoRedo) {
+                Button(L10n.tr("menu.undo")) {
+                    blockEditorCommands?.undo()
+                }
+                .keyboardShortcut("z")
+                .disabled(blockEditorCommands == nil)
+
+                Button(L10n.tr("menu.redo")) {
+                    blockEditorCommands?.redo()
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(true)
             }
 
             CommandMenu(L10n.tr("menu.language")) {

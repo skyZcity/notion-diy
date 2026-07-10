@@ -7,6 +7,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [产品与系统设计](docs/superpowers/specs/2026-07-10-notion-diy-product-design.md)
 - [M1A 本地项目模型设计](docs/superpowers/specs/2026-07-10-m1a-local-project-model-design.md)
 - [M1A 实施计划](docs/superpowers/plans/2026-07-10-m1a-local-project-model.md)
+- [M1B-1 可编辑块编辑器设计](docs/superpowers/specs/2026-07-10-m1b1-block-editor-design.md)
+- [M1B-1 实施计划](docs/superpowers/plans/2026-07-10-m1b1-block-editor.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -64,7 +66,19 @@ Project.notdiy/
 
 ### M1A 范围
 
-M1A 支持页面创建、重命名、层级调整、回收站恢复，以及中央区域的嵌套块结构只读预览。右侧 AI 对话框可本地输入与回复（完整 Provider 接入在后续里程碑）。当前不提供块文本编辑；完整块编辑器将在 M1B 实现。
+M1A 支持页面创建、重命名、层级调整、回收站恢复，以及项目包自动保存与关闭前 flush。右侧 AI 对话框可本地输入与回复（完整 Provider 接入在后续里程碑）。
+
+### M1B-1 范围
+
+M1B-1 把中央区升级为可编辑块列表：
+
+- 直接编辑块文字（约 300ms 防抖提交）
+- Enter / 空块 Backspace / Tab / Shift-Tab
+- `/` 斜杠菜单插入全部现有块类型（中英文名称）
+- 文字与结构变更进入同一文档撤销栈；菜单 **编辑 → 撤销**（`⌘Z`）
+- 问题页仍为只读诊断
+
+本轮明确不做：块拖拽手柄、块内富文本 spans、`@` 提及、全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
 
 ## 验证
 

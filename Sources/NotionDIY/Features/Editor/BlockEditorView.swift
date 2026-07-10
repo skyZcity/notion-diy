@@ -1,6 +1,23 @@
 import NotionDIYCore
 import SwiftUI
 
+/// Focused undo/redo actions so the app Edit menu can target the block editor.
+struct BlockEditorCommandActions {
+    var undo: () -> Void
+    var redo: () -> Void
+}
+
+private struct BlockEditorCommandActionsKey: FocusedValueKey {
+    typealias Value = BlockEditorCommandActions
+}
+
+extension FocusedValues {
+    var blockEditorCommands: BlockEditorCommandActions? {
+        get { self[BlockEditorCommandActionsKey.self] }
+        set { self[BlockEditorCommandActionsKey.self] = newValue }
+    }
+}
+
 /// Central editable block list for the selected page, with slash menu overlay.
 struct BlockEditorView: View {
     @ObservedObject var store: ProjectWorkspaceStore
@@ -30,6 +47,13 @@ struct BlockEditorView: View {
                 }
             }
         }
+        .focusedSceneValue(
+            \.blockEditorCommands,
+            BlockEditorCommandActions(
+                undo: { controller.undo() },
+                redo: { store.redoBlockChange() }
+            )
+        )
         .onAppear {
             controller.store = store
         }
