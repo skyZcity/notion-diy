@@ -38,8 +38,8 @@ public enum AtomicFileWriter {
             try data.write(to: temporaryURL, options: [])
 
             let handle = try FileHandle(forWritingTo: temporaryURL)
-            defer { try? handle.close() }
             try handle.synchronize()
+            try handle.close()
 
             #if DEBUG
             if simulateFailureAfterWrite {
