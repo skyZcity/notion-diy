@@ -24,6 +24,7 @@ final class BlockEditorController: ObservableObject {
     @Published var formatBar: FormatBarState?
     @Published var linkEditor: LinkEditorState?
     @Published var typingMarks: [UUID: Set<TextMarkType>] = [:]
+    @Published private(set) var textFocusRestoreGeneration = 0
     var rowFrames: [UUID: CGRect] = [:]
 
     weak var store: ProjectWorkspaceStore?
@@ -132,6 +133,7 @@ final class BlockEditorController: ObservableObject {
                 marks.insert(type)
             }
             typingMarks[blockID] = marks
+            requestTextFocusRestore()
             return
         }
 
@@ -144,6 +146,11 @@ final class BlockEditorController: ObservableObject {
         )
         setRichText(updated, for: blockID)
         refreshFormatBar(for: blockID)
+        requestTextFocusRestore()
+    }
+
+    func requestTextFocusRestore() {
+        textFocusRestoreGeneration += 1
     }
 
     func requestLinkEdit() {
@@ -190,6 +197,10 @@ final class BlockEditorController: ObservableObject {
         }
 
         let href = editor.draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if href.isEmpty {
+            removeLinkEdit()
+            return
+        }
         guard RichTextEditing.isValidLinkHref(href) else {
             editor.showsError = true
             linkEditor = editor
@@ -206,6 +217,7 @@ final class BlockEditorController: ObservableObject {
         setRichText(updated, for: editor.blockID)
         linkEditor = nil
         refreshFormatBar(for: editor.blockID)
+        requestTextFocusRestore()
     }
 
     func removeLinkEdit() {
@@ -224,6 +236,7 @@ final class BlockEditorController: ObservableObject {
         setRichText(updated, for: editor.blockID)
         linkEditor = nil
         refreshFormatBar(for: editor.blockID)
+        requestTextFocusRestore()
     }
 
     func cancelLinkEditor() {

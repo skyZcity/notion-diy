@@ -192,27 +192,23 @@ private extension BlockContent {
 
     var summaryText: String {
         switch self {
-        case .paragraph(let text),
-             .heading(_, let text),
-             .bulletedListItem(let text),
-             .numberedListItem(let text),
-             .quote(let text):
-            return text.plain.isEmpty ? "（空）" : text.plain
-        case .task(let text, let isCompleted):
+        case .paragraph, .heading, .bulletedListItem, .numberedListItem, .quote:
+            return plainString.isEmpty ? "（空）" : plainString
+        case .task(_, let isCompleted):
             let prefix = isCompleted ? "✓ " : "○ "
-            let body = text.plain.isEmpty ? "（空任务）" : text.plain
+            let body = plainString.isEmpty ? "（空任务）" : plainString
             return prefix + body
-        case .code(let language, let text):
+        case .code(let language, _):
             let langPrefix: String
             if let language, !language.isEmpty {
                 langPrefix = "[\(language)] "
             } else {
                 langPrefix = ""
             }
-            let body = text.isEmpty ? "（空代码）" : text
+            let body = plainString.isEmpty ? "（空代码）" : plainString
             return langPrefix + body
-        case .designTask(let prompt):
-            return prompt.isEmpty ? "（空提示）" : prompt
+        case .designTask:
+            return plainString.isEmpty ? "（空提示）" : plainString
         case .prototypeReference(let designDocumentID, let isResolved):
             let status = isResolved ? "已解析" : "未解析"
             return "\(status) · \(designDocumentID.uuidString)"

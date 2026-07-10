@@ -84,6 +84,7 @@ struct BlockEditorRow: View {
                         usesMonospacedFont: usesMonospacedFont,
                         minHeight: usesMultilineEditor ? multilineMinHeight : 24,
                         isFocused: isFocused,
+                        textFocusRestoreGeneration: controller.textFocusRestoreGeneration,
                         onRichTextChange: supportsInlineRichText ? { handleRichTextEdit($0) } : nil,
                         onSelectionChange: supportsInlineRichText
                             ? { controller.updateSelection($0, for: block.id) }
@@ -340,6 +341,7 @@ private struct BlockTextInput: NSViewRepresentable {
     var usesMonospacedFont: Bool
     var minHeight: CGFloat
     var isFocused: Bool
+    var textFocusRestoreGeneration: Int = 0
     var onRichTextChange: ((RichText) -> Void)?
     var onSelectionChange: ((NSRange) -> Void)?
     var onSelectionAnchorChange: ((CGRect?) -> Void)?
@@ -418,6 +420,13 @@ private struct BlockTextInput: NSViewRepresentable {
         if isFocused, textView.window?.firstResponder !== textView {
             textView.window?.makeFirstResponder(textView)
         }
+
+        if textFocusRestoreGeneration != context.coordinator.lastTextFocusRestoreGeneration {
+            context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
+            if isFocused {
+                textView.window?.makeFirstResponder(textView)
+            }
+        }
     }
 
     private func applyContent(to textView: NSTextView) {
@@ -463,6 +472,7 @@ private struct BlockTextInput: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: BlockTextInput
         weak var textView: NSTextView?
+        var lastTextFocusRestoreGeneration = 0
 
         init(parent: BlockTextInput) {
             self.parent = parent

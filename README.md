@@ -11,6 +11,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-1 实施计划](docs/superpowers/plans/2026-07-10-m1b1-block-editor.md)
 - [M1B-2 块拖拽设计](docs/superpowers/specs/2026-07-10-m1b2-block-drag-design.md)
 - [M1B-2 实施计划](docs/superpowers/plans/2026-07-10-m1b2-block-drag.md)
+- [M1B-3 块内富文本设计](docs/superpowers/specs/2026-07-10-m1b3-rich-text-design.md)
+- [M1B-3 实施计划](docs/superpowers/plans/2026-07-10-m1b3-rich-text.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -79,9 +81,10 @@ M1B-1 把中央区升级为可编辑块列表：
 - `/` 斜杠菜单插入全部现有块类型（中英文名称）
 - 文字与结构变更进入同一文档撤销栈；菜单 **编辑 → 撤销**（`⌘Z`）
 - 块左侧手柄拖拽：同级排序与拖拽缩进（子树随移；⌘Z 可撤销）
+- 选区富文本：粗体 / 斜体 / 行内代码 / 链接（⌘B/I/E/K + 浮条）
 - 问题页仍为只读诊断
 
-本轮明确不做：块内富文本 spans、`@` 提及、全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
+本轮明确不做：`@` 提及、全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
 
 ## 验证
 
