@@ -60,6 +60,7 @@ struct BlockEditorView: View {
         .onChange(of: store.selectedPageID) { _, _ in
             controller.flushDraft(for: controller.focusedBlockID)
             controller.cancelSlash()
+            controller.cancelDrag()
             controller.focusedBlockID = nil
             controller.draftText = [:]
             controller.store = store

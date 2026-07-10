@@ -17,6 +17,8 @@ final class BlockEditorController: ObservableObject {
     @Published var focusedBlockID: UUID?
     @Published var draftText: [UUID: String] = [:]
     @Published var slash: SlashMenuState?
+    @Published var draggingBlockID: UUID?
+    @Published var dropProposal: BlockDropProposal?
 
     weak var store: ProjectWorkspaceStore?
     private var textCommitTask: Task<Void, Never>?
@@ -202,6 +204,39 @@ final class BlockEditorController: ObservableObject {
 
     func cancelSlash() {
         slash = nil
+    }
+
+    func beginDrag(blockID: UUID) {
+        flushDraft(for: focusedBlockID)
+        flushDraft(for: blockID)
+        draggingBlockID = blockID
+        dropProposal = nil
+    }
+
+    func updateDropProposal(_ proposal: BlockDropProposal?) {
+        dropProposal = proposal
+    }
+
+    @discardableResult
+    func completeDrag() -> Bool {
+        defer { cancelDrag() }
+        guard let store,
+              let draggingBlockID,
+              let proposal = dropProposal
+        else {
+            return false
+        }
+        store.moveBlock(
+            draggingBlockID,
+            newParentID: proposal.newParentID,
+            newPosition: proposal.newPosition
+        )
+        return true
+    }
+
+    func cancelDrag() {
+        draggingBlockID = nil
+        dropProposal = nil
     }
 
     func undo() {
