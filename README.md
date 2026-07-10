@@ -13,6 +13,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-2 实施计划](docs/superpowers/plans/2026-07-10-m1b2-block-drag.md)
 - [M1B-3 块内富文本设计](docs/superpowers/specs/2026-07-10-m1b3-rich-text-design.md)
 - [M1B-3 实施计划](docs/superpowers/plans/2026-07-10-m1b3-rich-text.md)
+- [M1B-4 @提及与反向链接设计](docs/superpowers/specs/2026-07-10-m1b4-mentions-design.md)
+- [M1B-4 实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -84,7 +86,18 @@ M1B-1 把中央区升级为可编辑块列表：
 - 选区富文本：粗体 / 斜体 / 行内代码 / 链接（⌘B/I/E/K + 浮条）
 - 问题页仍为只读诊断
 
-本轮明确不做：`@` 提及、全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
+本轮明确不做：全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
+
+### M1B-4 范围
+
+M1B-4 在富文本块中支持 `@` 页面提及与反向链接：
+
+- 输入 `@` 打开可过滤页面菜单，Enter 插入 mention，Esc 取消
+- 点击 mention 跳转到目标页；目标改名后显示跟随更新
+- 目标进入回收站或缺失时显示失效态，不计入反向链接
+- 当前页编辑区底部展示「反向链接 · N」列表，点击跳转到来源页
+
+详见 [M1B-4 设计](docs/superpowers/specs/2026-07-10-m1b4-mentions-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)。
 
 ## 验证
 

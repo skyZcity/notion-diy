@@ -151,6 +151,6 @@ public struct TextMark: Codable, Equatable, Sendable {
 
 ## 9. 后续
 
-- M1B-4：`@` 提及（可复用 mark 或独立 token）
+- M1B-4：`@` 提及与反向链接（已在 [M1B-4 设计](2026-07-10-m1b4-mentions-design.md) 中实现）
 - M1B-5：搜索（索引 `plain`）
 - 可选：粘贴映射增强、Markdown 输入规则（`**` 等）

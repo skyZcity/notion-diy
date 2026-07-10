@@ -111,17 +111,14 @@ struct BlockEditorView: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
 
-                if rows.isEmpty {
-                    emptyPageState
-                } else {
-                    BlockEditorBlockList(
-                        rows: rows,
-                        documentBlocks: document.blocks,
-                        controller: controller,
-                        store: store,
-                        draggingSubtree: draggingSubtree
-                    )
-                }
+                BlockEditorBlockList(
+                    rows: rows,
+                    documentBlocks: document.blocks,
+                    controller: controller,
+                    store: store,
+                    draggingSubtree: draggingSubtree,
+                    onCreateFirst: createFirstParagraph
+                )
             }
 
             if let slash = controller.slash {
@@ -154,27 +151,6 @@ struct BlockEditorView: View {
             Text(L10n.tr("editor.subtitle"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private var emptyPageState: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("editor.empty"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            Button(L10n.tr("editor.createFirst")) {
-                createFirstParagraph()
-            }
-            .buttonStyle(.borderedProminent)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            createFirstParagraph()
         }
     }
 
@@ -338,10 +314,15 @@ private struct BlockEditorBlockList: View {
     @ObservedObject var controller: BlockEditorController
     let store: ProjectWorkspaceStore
     let draggingSubtree: Set<UUID>
+    let onCreateFirst: () -> Void
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 6) {
+                if rows.isEmpty {
+                    emptyPageState
+                }
+
                 ForEach(rows) { row in
                     BlockEditorRow(
                         block: row.block,
@@ -359,6 +340,15 @@ private struct BlockEditorBlockList: View {
                         }
                     )
                 }
+
+                BacklinksSection(
+                    refs: store.backlinksForSelectedPage,
+                    titleForPage: { id in
+                        store.pageTitle(for: id) ?? L10n.tr("editor.mentionBroken")
+                    },
+                    onSelect: { store.selectPage($0) }
+                )
+                .padding(.top, rows.isEmpty ? 4 : 16)
             }
             .coordinateSpace(name: "blockEditor")
             .onPreferenceChange(BlockRowFrameKey.self) { controller.rowFrames = $0 }
@@ -373,6 +363,21 @@ private struct BlockEditorBlockList: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 80)
         }
+    }
+
+    private var emptyPageState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L10n.tr("editor.empty"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            Button(L10n.tr("editor.createFirst"), action: onCreateFirst)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onCreateFirst)
     }
 }
 
