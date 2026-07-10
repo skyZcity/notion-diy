@@ -154,6 +154,109 @@ func runProjectModelChecks() throws {
     try check(ProjectManifest.currentSchemaVersion == 1, "Project schema version should start at 1")
     try check(PageDocument.currentSchemaVersion == 1, "Page document schema version should start at 1")
     try check(HeadingLevel.allCases.map(\.rawValue) == [1, 2, 3], "Heading levels should use stable integer values")
+
+    try checkPageMoveRejectsCycles()
+    try checkPageMoveKeepsSiblingPositionsContiguous()
+    try checkTrashPagePreservesSubtreeRelationships()
+    try checkRestorePageFallsBackToRootWhenParentMissing()
+}
+
+func checkPageMoveRejectsCycles() throws {
+    let root = UUID(uuidString: "00000000-0000-0000-0000-000000000201")!
+    let child = UUID(uuidString: "00000000-0000-0000-0000-000000000202")!
+    var state = ProjectState.sample(pages: [
+        (root, nil, "Root"),
+        (child, root, "Child")
+    ])
+
+    let result = ProjectCommands.movePage(id: root, newParentID: child, newPosition: 0, in: &state)
+    try check(result.isFailure, "Moving a page under its descendant must fail")
+    try check(result.error == .cycleDetected, "Cycle moves should report cycleDetected")
+}
+
+func checkPageMoveKeepsSiblingPositionsContiguous() throws {
+    let a = UUID(uuidString: "00000000-0000-0000-0000-000000000211")!
+    let b = UUID(uuidString: "00000000-0000-0000-0000-000000000212")!
+    let c = UUID(uuidString: "00000000-0000-0000-0000-000000000213")!
+    var state = ProjectState.sample(pages: [
+        (a, nil, "A"),
+        (b, nil, "B"),
+        (c, nil, "C")
+    ])
+
+    let result = ProjectCommands.movePage(id: c, newParentID: nil, newPosition: 0, in: &state)
+    try check(result.succeeded, "Reordering siblings should succeed")
+
+    let roots = state.manifest.pages
+        .filter { $0.parentID == nil }
+        .sorted { $0.position < $1.position }
+    try check(roots.map(\.id) == [c, a, b], "Moved page should land at the requested sibling index")
+    try check(roots.map(\.position) == [0, 1, 2], "Sibling positions should stay contiguous after movePage")
+}
+
+func checkTrashPagePreservesSubtreeRelationships() throws {
+    let root = UUID(uuidString: "00000000-0000-0000-0000-000000000221")!
+    let child = UUID(uuidString: "00000000-0000-0000-0000-000000000222")!
+    let grandchild = UUID(uuidString: "00000000-0000-0000-0000-000000000223")!
+    var state = ProjectState.sample(pages: [
+        (root, nil, "Root"),
+        (child, root, "Child"),
+        (grandchild, child, "Grandchild")
+    ])
+
+    let result = ProjectCommands.trashPage(id: root, in: &state)
+    try check(result.succeeded, "Trashing a page subtree should succeed")
+    try check(
+        result.movedToTrash == Set([root, child, grandchild]),
+        "Trash should move the whole descendant subtree"
+    )
+    try check(state.manifest.pages.isEmpty, "Active pages should be empty after trashing the only root")
+    try check(state.manifest.trash.count == 3, "Trash index should contain the whole subtree")
+
+    let trashedChild = state.manifest.trash.first { $0.id == child }
+    let trashedGrandchild = state.manifest.trash.first { $0.id == grandchild }
+    try check(trashedChild?.page.parentID == root, "Trashed child should keep its parent relationship")
+    try check(trashedGrandchild?.page.parentID == child, "Trashed grandchild should keep its parent relationship")
+}
+
+func checkRestorePageFallsBackToRootWhenParentMissing() throws {
+    let missingParent = UUID(uuidString: "00000000-0000-0000-0000-000000000231")!
+    let orphan = UUID(uuidString: "00000000-0000-0000-0000-000000000232")!
+    let existingRoot = UUID(uuidString: "00000000-0000-0000-0000-000000000233")!
+    var state = ProjectState.sample(pages: [
+        (existingRoot, nil, "Existing")
+    ])
+
+    let now = Date(timeIntervalSince1970: 1_700_000_100)
+    let orphanRecord = PageRecord(
+        id: orphan,
+        title: "Orphan",
+        parentID: missingParent,
+        position: 0,
+        createdAt: now,
+        updatedAt: now
+    )
+    state.manifest.trash.append(
+        TrashedPageRecord(
+            page: orphanRecord,
+            originalParentID: missingParent,
+            originalPosition: 0,
+            deletedAt: now
+        )
+    )
+    state.pageDocuments[orphan] = PageDocument(
+        pageID: orphan,
+        contentVersion: 1,
+        blocks: []
+    )
+
+    let result = ProjectCommands.restorePage(id: orphan, in: &state)
+    try check(result.succeeded, "Restoring a page with a missing parent should succeed")
+    try check(result.restoredFromTrash == [orphan], "Restore should report the restored page")
+
+    let restored = state.manifest.pages.first { $0.id == orphan }
+    try check(restored?.parentID == nil, "Missing original parent should restore to root")
+    try check(restored?.position == 1, "Missing original parent should append at the root end")
 }
 
 private func checkJSONText(_ data: Data) throws -> String {

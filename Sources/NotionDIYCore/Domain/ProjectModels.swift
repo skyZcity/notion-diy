@@ -94,6 +94,136 @@ public struct ProjectSnapshot: Equatable, Sendable {
     }
 }
 
+public enum ProjectIssue: Equatable, Sendable {
+    case missingDocument
+    case decodeFailed(String)
+    case validationFailed(ProjectDomainError)
+}
+
+public enum ProjectDomainError: Error, Equatable, Hashable, Sendable {
+    case targetNotFound
+    case duplicateID
+    case cycleDetected
+    case invalidPosition
+    case emptyTitle
+}
+
+public struct CommandResult: Equatable, Sendable {
+    public var dirtyManifest: Bool
+    public var dirtyPageIDs: Set<UUID>
+    public var movedToTrash: Set<UUID>
+    public var restoredFromTrash: Set<UUID>
+    public var error: ProjectDomainError?
+
+    public var isFailure: Bool { error != nil }
+    public var succeeded: Bool { error == nil }
+
+    public init(
+        dirtyManifest: Bool = false,
+        dirtyPageIDs: Set<UUID> = [],
+        movedToTrash: Set<UUID> = [],
+        restoredFromTrash: Set<UUID> = [],
+        error: ProjectDomainError? = nil
+    ) {
+        self.dirtyManifest = dirtyManifest
+        self.dirtyPageIDs = dirtyPageIDs
+        self.movedToTrash = movedToTrash
+        self.restoredFromTrash = restoredFromTrash
+        self.error = error
+    }
+
+    public static func failure(_ error: ProjectDomainError) -> CommandResult {
+        CommandResult(error: error)
+    }
+
+    public static func success(
+        dirtyManifest: Bool = true,
+        dirtyPageIDs: Set<UUID> = [],
+        movedToTrash: Set<UUID> = [],
+        restoredFromTrash: Set<UUID> = []
+    ) -> CommandResult {
+        CommandResult(
+            dirtyManifest: dirtyManifest,
+            dirtyPageIDs: dirtyPageIDs,
+            movedToTrash: movedToTrash,
+            restoredFromTrash: restoredFromTrash
+        )
+    }
+}
+
+/// Mutable working copy for domain commands. `pageDocuments` holds both active and
+/// trashed page bodies; `manifest.pages` / `manifest.trash` are the source of truth
+/// for membership. Convert to `ProjectSnapshot` when a read-only split view is needed.
+public struct ProjectState: Equatable, Sendable {
+    public var manifest: ProjectManifest
+    public var pageDocuments: [UUID: PageDocument]
+    public var pageIssues: [UUID: ProjectIssue]
+
+    public init(
+        manifest: ProjectManifest,
+        pageDocuments: [UUID: PageDocument] = [:],
+        pageIssues: [UUID: ProjectIssue] = [:]
+    ) {
+        self.manifest = manifest
+        self.pageDocuments = pageDocuments
+        self.pageIssues = pageIssues
+    }
+
+    public init(snapshot: ProjectSnapshot, pageIssues: [UUID: ProjectIssue] = [:]) {
+        self.manifest = snapshot.manifest
+        self.pageDocuments = snapshot.pages.merging(snapshot.trashedPages) { active, _ in active }
+        self.pageIssues = pageIssues
+    }
+
+    public var snapshot: ProjectSnapshot {
+        let activeIDs = Set(manifest.pages.map(\.id))
+        let trashIDs = Set(manifest.trash.map(\.id))
+        return ProjectSnapshot(
+            manifest: manifest,
+            pages: pageDocuments.filter { activeIDs.contains($0.key) },
+            trashedPages: pageDocuments.filter { trashIDs.contains($0.key) }
+        )
+    }
+
+    public static func sample(
+        pages: [(UUID, UUID?, String)],
+        now: Date = Date(timeIntervalSince1970: 1_700_000_000),
+        projectID: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000200")!
+    ) -> ProjectState {
+        var positionCounters: [UUID?: Int] = [:]
+        var records: [PageRecord] = []
+        var documents: [UUID: PageDocument] = [:]
+
+        for (id, parentID, title) in pages {
+            let position = positionCounters[parentID, default: 0]
+            positionCounters[parentID] = position + 1
+            records.append(
+                PageRecord(
+                    id: id,
+                    title: title,
+                    parentID: parentID,
+                    position: position,
+                    createdAt: now,
+                    updatedAt: now
+                )
+            )
+            documents[id] = PageDocument(pageID: id, contentVersion: 1, blocks: [])
+        }
+
+        return ProjectState(
+            manifest: ProjectManifest(
+                id: projectID,
+                title: "Sample Project",
+                createdAt: now,
+                updatedAt: now,
+                pages: records,
+                trash: []
+            ),
+            pageDocuments: documents
+        )
+    }
+}
+
 public extension JSONEncoder {
     static var projectEncoder: JSONEncoder {
         let encoder = JSONEncoder()
