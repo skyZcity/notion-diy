@@ -9,6 +9,13 @@ private struct BlockRowFrameKey: PreferenceKey {
     }
 }
 
+private struct EditorOverlaySizeKey: PreferenceKey {
+    static let defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        value = nextValue()
+    }
+}
+
 /// Focused undo/redo actions so the app Edit menu can target the block editor.
 struct BlockEditorCommandActions {
     var undo: () -> Void
@@ -119,15 +126,20 @@ struct BlockEditorView: View {
             if let slash = controller.slash {
                 slashOverlay(anchorBlockID: slash.blockID, rows: rows)
             }
-
+        }
+        .background {
             GeometryReader { geo in
-                if let linkEditor = controller.linkEditor {
-                    linkEditorOverlay(linkEditor, containerSize: geo.size)
-                } else if let formatBar = controller.formatBar {
-                    formatBarOverlay(formatBar, containerSize: geo.size)
-                }
+                Color.clear.preference(key: EditorOverlaySizeKey.self, value: geo.size)
             }
             .allowsHitTesting(false)
+        }
+        .onPreferenceChange(EditorOverlaySizeKey.self) { controller.overlayContainerSize = $0 }
+        .overlay(alignment: .topLeading) {
+            if let linkEditor = controller.linkEditor {
+                linkEditorOverlay(linkEditor, containerSize: controller.overlayContainerSize)
+            } else if let formatBar = controller.formatBar {
+                formatBarOverlay(formatBar, containerSize: controller.overlayContainerSize)
+            }
         }
     }
 
@@ -211,7 +223,6 @@ struct BlockEditorView: View {
             controller.toggleMark(type)
         }
         .position(x: x, y: y)
-        .allowsHitTesting(true)
         .zIndex(20)
     }
 
@@ -232,7 +243,6 @@ struct BlockEditorView: View {
             onCancel: { controller.cancelLinkEditor() }
         )
         .position(x: x, y: y + 72)
-        .allowsHitTesting(true)
         .zIndex(30)
     }
 

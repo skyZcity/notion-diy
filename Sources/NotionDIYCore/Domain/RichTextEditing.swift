@@ -111,14 +111,16 @@ public enum RichTextEditing {
     }
 
     public static func isValidLinkHref(_ href: String) -> Bool {
-        guard !href.isEmpty else { return false }
-        if URL(string: href) != nil { return true }
-        let lower = href.lowercased()
+        let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let lower = trimmed.lowercased()
         if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("mailto:") {
             return true
         }
-        if href.contains(".") { return true }
-        return false
+
+        let domainPattern = #"^[^\s]+\.[^\s]+(/[^\s]*)?$"#
+        return trimmed.range(of: domainPattern, options: .regularExpression) != nil
     }
 
     private static func isRangeFullyCovered(marks: [TextMark], start: Int, end: Int) -> Bool {

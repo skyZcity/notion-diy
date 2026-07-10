@@ -26,6 +26,7 @@ final class BlockEditorController: ObservableObject {
     @Published var typingMarks: [UUID: Set<TextMarkType>] = [:]
     @Published private(set) var textFocusRestoreGeneration = 0
     var rowFrames: [UUID: CGRect] = [:]
+    var overlayContainerSize: CGSize = .zero
 
     weak var store: ProjectWorkspaceStore?
     private var textCommitTask: Task<Void, Never>?

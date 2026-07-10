@@ -460,13 +460,26 @@ private struct BlockTextInput: NSViewRepresentable {
             return
         }
         var actualRange = NSRange()
-        let rect = textView.firstRect(forCharacterRange: textView.selectedRange(), actualRange: &actualRange)
-        guard let scrollView = textView.enclosingScrollView else {
-            onSelectionAnchorChange?(rect)
+        let screenRect = textView.firstRect(
+            forCharacterRange: textView.selectedRange(),
+            actualRange: &actualRange
+        )
+        guard let window = textView.window,
+              let scrollView = textView.enclosingScrollView
+        else {
+            onSelectionAnchorChange?(nil)
             return
         }
-        let inScroll = textView.convert(rect, to: scrollView)
-        onSelectionAnchorChange?(inScroll)
+        let windowRect = window.convertFromScreen(screenRect)
+        let inScrollView = scrollView.convert(windowRect, from: nil)
+        let scrollHeight = scrollView.bounds.height
+        let topLeadingRect = CGRect(
+            x: inScrollView.origin.x,
+            y: scrollHeight - inScrollView.origin.y - inScrollView.height,
+            width: inScrollView.width,
+            height: inScrollView.height
+        )
+        onSelectionAnchorChange?(topLeadingRect)
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {

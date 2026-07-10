@@ -5,6 +5,8 @@ func runRichTextChecks() throws {
     checkToggleBoldAddsAndRemovesMark()
     checkToggleItalicOverlapsBold()
     checkSetAndRemoveLink()
+    checkValidLinkHrefs()
+    checkInvalidLinkHrefs()
     checkNormalizeDropsOutOfBoundsAndMergesAdjacent()
     checkConcatShiftsMarks()
     checkUTF16EmojiBoundary()
@@ -38,6 +40,37 @@ func checkSetAndRemoveLink() {
     rich = RichTextEditing.removeLink(rich, start: 3, end: 7)
     precondition(!rich.marks.contains { $0.type == .link })
     precondition(rich.plain == "Go here")
+}
+
+func checkValidLinkHrefs() {
+    let valid = [
+        "https://example.com",
+        "http://example.com/path",
+        "mailto:user@example.com",
+        "example.com",
+        "docs.example.com/guide",
+        "  https://example.com  "
+    ]
+    for href in valid {
+        precondition(RichTextEditing.isValidLinkHref(href), "Expected valid href: \(href)")
+    }
+}
+
+func checkInvalidLinkHrefs() {
+    let invalid = [
+        "",
+        "   ",
+        "hello",
+        "not a url!!!",
+        "no-dot-domain"
+    ]
+    for href in invalid {
+        precondition(!RichTextEditing.isValidLinkHref(href), "Expected invalid href: \(href)")
+    }
+
+    var rich = RichText(plain: "link me", marks: [])
+    rich = RichTextEditing.setLink(rich, start: 0, end: 7, href: "hello")
+    precondition(!rich.marks.contains { $0.type == .link }, "setLink must reject invalid href")
 }
 
 func checkNormalizeDropsOutOfBoundsAndMergesAdjacent() {
