@@ -434,14 +434,11 @@ public enum BlockDropResolver {
             return nil
         }
 
+        // No-op only when destination equals current (parent, index).
+        // Do NOT treat position == index+1 as no-op — that blocks real sibling down-moves
+        // (adjustPositionAfterRemoval already maps "drop on self lower half" to same index).
         if candidate.parentID == dragRow.parentID,
            candidate.position == dragRow.indexAmongSiblings {
-            return nil
-        }
-
-        // Dropping immediately after self in same parent is a no-op
-        if candidate.parentID == dragRow.parentID,
-           candidate.position == dragRow.indexAmongSiblings + 1 {
             return nil
         }
 
