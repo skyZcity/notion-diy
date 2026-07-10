@@ -71,6 +71,7 @@ struct BlockEditorView: View {
             controller.cancelDrag()
             controller.focusedBlockID = nil
             controller.draftText = [:]
+            controller.draftRichText = [:]
             controller.store = store
         }
         .accessibilityElement(children: .contain)

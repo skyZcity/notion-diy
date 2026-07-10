@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import NotionDIYCore
@@ -16,6 +17,7 @@ final class BlockEditorController: ObservableObject {
 
     @Published var focusedBlockID: UUID?
     @Published var draftText: [UUID: String] = [:]
+    @Published var draftRichText: [UUID: RichText] = [:]
     @Published var slash: SlashMenuState?
     @Published var draggingBlockID: UUID?
     @Published var dropProposal: BlockDropProposal?
@@ -24,6 +26,7 @@ final class BlockEditorController: ObservableObject {
     weak var store: ProjectWorkspaceStore?
     private var textCommitTask: Task<Void, Never>?
     private var abandonDragTask: Task<Void, Never>?
+    private var selectionByBlockID: [UUID: NSRange] = [:]
 
     var filteredSlashItems: [SlashCatalogItem] {
         guard let slash else { return [] }
@@ -33,24 +36,95 @@ final class BlockEditorController: ObservableObject {
         )
     }
 
+    func richText(for block: Block) -> RichText {
+        if let draft = draftRichText[block.id] {
+            return draft
+        }
+        return block.content.richText ?? .plain(Self.plainText(from: block.content))
+    }
+
     func text(for block: Block) -> String {
         if let draft = draftText[block.id] {
             return draft
         }
-        return Self.plainText(from: block.content)
+        return richText(for: block).plain
+    }
+
+    func setRichText(_ rich: RichText, for blockID: UUID) {
+        draftRichText[blockID] = rich
+        draftText[blockID] = rich.plain
+        focusedBlockID = blockID
+        scheduleTextCommit(for: blockID)
     }
 
     func setText(_ text: String, for blockID: UUID) {
         draftText[blockID] = text
+        draftRichText.removeValue(forKey: blockID)
         focusedBlockID = blockID
         scheduleTextCommit(for: blockID)
+    }
+
+    func updateSelection(_ range: NSRange, for blockID: UUID) {
+        selectionByBlockID[blockID] = range
+    }
+
+    func selectionRange(for blockID: UUID) -> NSRange {
+        selectionByBlockID[blockID] ?? NSRange(location: 0, length: 0)
+    }
+
+    func toggleMark(_ type: TextMarkType) {
+        guard let blockID = focusedBlockID,
+              let block = findBlock(id: blockID),
+              block.content.supportsInlineRichText
+        else {
+            return
+        }
+
+        if type == .link {
+            requestLinkEdit()
+            return
+        }
+
+        let range = selectionRange(for: blockID)
+        let rich = richText(for: block)
+        let updated = RichTextEditing.toggle(
+            rich,
+            type: type,
+            start: range.location,
+            end: range.location + range.length
+        )
+        setRichText(updated, for: blockID)
+    }
+
+    /// Opens link editing for the current selection. Task 5 wires the popover UI.
+    func requestLinkEdit() {
+        guard let blockID = focusedBlockID,
+              let block = findBlock(id: blockID),
+              block.content.supportsInlineRichText
+        else {
+            return
+        }
+        _ = (blockID, selectionRange(for: blockID), richText(for: block))
     }
 
     func flushDraft(for blockID: UUID?) {
         textCommitTask?.cancel()
         textCommitTask = nil
-        guard let blockID, let text = draftText[blockID] else { return }
-        draftText.removeValue(forKey: blockID)
+        guard let blockID else { return }
+
+        if let rich = draftRichText.removeValue(forKey: blockID) {
+            draftText.removeValue(forKey: blockID)
+            guard let store else { return }
+            if let block = findBlock(id: blockID),
+               block.content.richText == rich
+            {
+                return
+            }
+            store.updateBlockRichText(blockID, richText: rich)
+            return
+        }
+
+        guard let text = draftText.removeValue(forKey: blockID) else { return }
 
         guard let store else { return }
         if let block = findBlock(id: blockID),
@@ -146,15 +220,17 @@ final class BlockEditorController: ObservableObject {
 
         let kind = items[slash.selectedIndex].kind
         let blockID = slash.blockID
-        let rawText = draftText[blockID]
-            ?? findBlock(id: blockID).map { Self.plainText(from: $0.content) }
-            ?? ""
+        let rawRich = draftRichText[blockID]
+            ?? findBlock(id: blockID).map { $0.content.richText ?? .plain(Self.plainText(from: $0.content)) }
+            ?? .plain("")
+        let rawText = rawRich.plain
         let shouldConvert = isSlashOnlyContent(rawText, filter: slash.filter)
-        let preservedText = stripSlashTrigger(from: rawText, filter: slash.filter)
+        let preservedRichText = stripSlashFromRichText(rawRich, filter: slash.filter)
 
         textCommitTask?.cancel()
         textCommitTask = nil
         draftText.removeValue(forKey: blockID)
+        draftRichText.removeValue(forKey: blockID)
         self.slash = nil
 
         if shouldConvert {
@@ -165,7 +241,7 @@ final class BlockEditorController: ObservableObject {
                     pageID: pageID,
                     blockID: blockID,
                     kind: kind,
-                    preservedRichText: .plain(preservedText),
+                    preservedRichText: preservedRichText,
                     in: &state
                 )
             }
@@ -335,6 +411,34 @@ final class BlockEditorController: ObservableObject {
             return true
         }
         return false
+    }
+
+    private func stripSlashFromRichText(_ rich: RichText, filter: String) -> RichText {
+        let strippedPlain = stripSlashTrigger(from: rich.plain, filter: filter)
+        guard strippedPlain != rich.plain else { return rich }
+
+        let nsPlain = rich.plain as NSString
+        let startOffset = nsPlain.range(of: strippedPlain).location
+        guard startOffset != NSNotFound else {
+            return .plain(strippedPlain)
+        }
+
+        let strippedLength = (strippedPlain as NSString).length
+        var marks: [TextMark] = []
+        for mark in rich.marks {
+            let newStart = mark.start - startOffset
+            let newEnd = mark.end - startOffset
+            if newEnd <= 0 || newStart >= strippedLength { continue }
+            marks.append(
+                TextMark(
+                    type: mark.type,
+                    start: max(0, newStart),
+                    end: min(strippedLength, newEnd),
+                    href: mark.href
+                )
+            )
+        }
+        return RichTextEditing.normalize(RichText(plain: strippedPlain, marks: marks))
     }
 
     private func stripSlashTrigger(from text: String, filter: String) -> String {

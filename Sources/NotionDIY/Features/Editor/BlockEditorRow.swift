@@ -16,6 +16,10 @@ struct BlockEditorRow: View {
         controller.focusedBlockID == block.id
     }
 
+    private var supportsInlineRichText: Bool {
+        block.content.supportsInlineRichText
+    }
+
     private var textBinding: Binding<String> {
         Binding(
             get: { controller.text(for: block) },
@@ -74,10 +78,28 @@ struct BlockEditorRow: View {
                 } else {
                     BlockTextInput(
                         text: textBinding,
+                        richText: supportsInlineRichText ? controller.richText(for: block) : nil,
+                        isRichText: supportsInlineRichText,
                         isMultiline: usesMultilineEditor,
                         usesMonospacedFont: usesMonospacedFont,
                         minHeight: usesMultilineEditor ? multilineMinHeight : 24,
                         isFocused: isFocused,
+                        onRichTextChange: supportsInlineRichText ? { handleRichTextEdit($0) } : nil,
+                        onSelectionChange: supportsInlineRichText
+                            ? { controller.updateSelection($0, for: block.id) }
+                            : nil,
+                        onToggleMark: supportsInlineRichText
+                            ? { type in
+                                controller.toggleMark(type)
+                                return true
+                            }
+                            : nil,
+                        onLinkShortcut: supportsInlineRichText
+                            ? {
+                                controller.requestLinkEdit()
+                                return true
+                            }
+                            : nil,
                         onReturn: {
                             controller.handleReturn(blockID: block.id)
                             return true
@@ -212,7 +234,16 @@ struct BlockEditorRow: View {
     private func handleTextEdit(_ newText: String) {
         let previous = controller.text(for: block)
         controller.setText(newText, for: block.id)
+        handleSlashAfterEdit(previous: previous, newText: newText)
+    }
 
+    private func handleRichTextEdit(_ rich: RichText) {
+        let previous = controller.text(for: block)
+        controller.setRichText(rich, for: block.id)
+        handleSlashAfterEdit(previous: previous, newText: rich.plain)
+    }
+
+    private func handleSlashAfterEdit(previous: String, newText: String) {
         if controller.slash?.blockID == block.id {
             if newText.hasPrefix("/") {
                 controller.updateSlashFilter(String(newText.dropFirst()))
@@ -245,13 +276,50 @@ struct BlockEditorRow: View {
 
 // MARK: - AppKit text input
 
-/// Plain NSTextView wrapper that reports cursor-at-start for Backspace merge.
+private final class BlockTextView: NSTextView {
+    var onToggleMark: ((TextMarkType) -> Bool)?
+    var onLinkShortcut: (() -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "b":
+            return onToggleMark?(.bold) ?? false
+        case "i":
+            return onToggleMark?(.italic) ?? false
+        case "e":
+            return onToggleMark?(.code) ?? false
+        case "k":
+            return onLinkShortcut?() ?? false
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+    }
+
+    override func paste(_ sender: Any?) {
+        guard isRichText, let string = NSPasteboard.general.string(forType: .string) else {
+            super.paste(sender)
+            return
+        }
+        insertText(string, replacementRange: selectedRange())
+    }
+}
+
+/// NSTextView wrapper with optional attributed rich-text editing.
 private struct BlockTextInput: NSViewRepresentable {
     @Binding var text: String
+    var richText: RichText?
+    var isRichText: Bool
     var isMultiline: Bool
     var usesMonospacedFont: Bool
     var minHeight: CGFloat
     var isFocused: Bool
+    var onRichTextChange: ((RichText) -> Void)?
+    var onSelectionChange: ((NSRange) -> Void)?
+    var onToggleMark: ((TextMarkType) -> Bool)?
+    var onLinkShortcut: (() -> Bool)?
     var onReturn: () -> Bool
     var onBackspaceAtStart: () -> Bool
     var onTab: (_ shift: Bool) -> Bool
@@ -263,23 +331,24 @@ private struct BlockTextInput: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = isMultiline
         scrollView.hasHorizontalScroller = false
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
 
-        let textView = scrollView.documentView as! NSTextView
-        textView.delegate = context.coordinator
-        textView.isRichText = false
+        let textView = BlockTextView()
+        textView.isRichText = isRichText
         textView.allowsUndo = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
         textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 0, height: 2)
         textView.font = preferredFont()
-        textView.string = text
+        textView.delegate = context.coordinator
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
@@ -287,21 +356,50 @@ private struct BlockTextInput: NSViewRepresentable {
             width: scrollView.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
         )
+        textView.onToggleMark = onToggleMark
+        textView.onLinkShortcut = onLinkShortcut
+
+        scrollView.documentView = textView
+        applyContent(to: textView)
         context.coordinator.textView = textView
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        guard let textView = scrollView.documentView as? NSTextView else { return }
+        guard let textView = scrollView.documentView as? BlockTextView else { return }
         textView.font = preferredFont()
-        if textView.string != text {
+        textView.onToggleMark = onToggleMark
+        textView.onLinkShortcut = onLinkShortcut
+
+        if isRichText {
+            guard let richText else { return }
+            let current = RichTextCodec.richText(from: textView.attributedString())
+            if current != richText {
+                let selected = textView.selectedRanges
+                textView.textStorage?.setAttributedString(
+                    RichTextCodec.attributedString(from: richText, baseFont: preferredFont())
+                )
+                textView.selectedRanges = selected
+            }
+        } else if textView.string != text {
             let selected = textView.selectedRanges
             textView.string = text
             textView.selectedRanges = selected
         }
+
         if isFocused, textView.window?.firstResponder !== textView {
             textView.window?.makeFirstResponder(textView)
+        }
+    }
+
+    private func applyContent(to textView: NSTextView) {
+        if isRichText, let richText {
+            textView.textStorage?.setAttributedString(
+                RichTextCodec.attributedString(from: richText, baseFont: preferredFont())
+            )
+        } else {
+            textView.string = text
         }
     }
 
@@ -322,7 +420,17 @@ private struct BlockTextInput: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
-            parent.text = textView.string
+            if parent.isRichText {
+                let rich = RichTextCodec.richText(from: textView.attributedString())
+                parent.onRichTextChange?(rich)
+            } else {
+                parent.text = textView.string
+            }
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let textView else { return }
+            parent.onSelectionChange?(textView.selectedRange())
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
