@@ -10,8 +10,11 @@ swift build
 bin_path="$(swift build --show-bin-path)"
 executable="${bin_path}/NotionDIY"
 log_path="${TMPDIR:-/tmp}/notion-diy-launch-check.log"
+launch_dir="$(mktemp -d "${TMPDIR:-/tmp}/notion-diy-launch-check.XXXXXX")"
+launch_executable="${launch_dir}/NotionDIYLaunchCheck-$$"
+cp "$executable" "$launch_executable"
 
-"$executable" >"$log_path" 2>&1 &
+"$launch_executable" >"$log_path" 2>&1 &
 app_pid=$!
 
 cleanup() {
@@ -19,6 +22,8 @@ cleanup() {
         kill "$app_pid" 2>/dev/null || true
     fi
     wait "$app_pid" 2>/dev/null || true
+    rm -f "$launch_executable"
+    rmdir "$launch_dir" 2>/dev/null || true
 }
 trap cleanup EXIT
 
