@@ -78,7 +78,7 @@ public struct TrashedPageRecord: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public struct ProjectSnapshot: Codable, Equatable, Sendable {
+public struct ProjectSnapshot: Equatable, Sendable {
     public var manifest: ProjectManifest
     public var pages: [UUID: PageDocument]
     public var trashedPages: [UUID: PageDocument]

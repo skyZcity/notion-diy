@@ -7,14 +7,14 @@ public enum HeadingLevel: Int, CaseIterable, Codable, Equatable, Sendable {
 }
 
 public enum BlockContent: Codable, Equatable, Sendable {
-    case paragraph(String)
+    case paragraph(text: String)
     case heading(level: HeadingLevel, text: String)
-    case bulletedListItem(String)
-    case numberedListItem(String)
+    case bulletedListItem(text: String)
+    case numberedListItem(text: String)
     case task(text: String, isCompleted: Bool)
-    case quote(String)
+    case quote(text: String)
     case code(language: String?, text: String)
-    case designTask(String)
+    case designTask(prompt: String)
     case prototypeReference(designDocumentID: UUID, isResolved: Bool)
 }
 

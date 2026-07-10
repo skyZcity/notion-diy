@@ -9,11 +9,11 @@ func runProjectModelChecks() throws {
     let blocks = [
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000010"),
-            content: .paragraph("Overview"),
+            content: .paragraph(text: "Overview"),
             children: [
                 Block(
                     id: nestedBlockID,
-                    content: .quote("Nested quote"),
+                    content: .quote(text: "Nested quote"),
                     createdAt: timestamp,
                     updatedAt: timestamp
                 )
@@ -29,13 +29,13 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000013"),
-            content: .bulletedListItem("Bullet"),
+            content: .bulletedListItem(text: "Bullet"),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000014"),
-            content: .numberedListItem("Number"),
+            content: .numberedListItem(text: "Number"),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -53,7 +53,7 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000017"),
-            content: .designTask("Refine spacing"),
+            content: .designTask(prompt: "Refine spacing"),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -75,7 +75,7 @@ func runProjectModelChecks() throws {
         .inserted(blockID: blocks[0].id),
         .deleted(block: blocks[1], parentID: blocks[0].id, position: 0),
         .moved(blockID: blocks[2].id, previousParentID: nil, previousPosition: 1),
-        .updated(blockID: blocks[3].id, previousContent: .numberedListItem("Earlier"))
+        .updated(blockID: blocks[3].id, previousContent: .numberedListItem(text: "Earlier"))
     ]
     let document = PageDocument(
         pageID: pageID,
@@ -87,7 +87,7 @@ func runProjectModelChecks() throws {
     let documentData = try JSONEncoder.projectEncoder.encode(document)
     let decodedDocument = try JSONDecoder.projectDecoder.decode(PageDocument.self, from: documentData)
     try check(decodedDocument == document, "PageDocument should survive a JSON round trip")
-    try check(decodedDocument.blocks[0].children[0].content == .quote("Nested quote"), "Nested block content should survive decoding")
+    try check(decodedDocument.blocks[0].children[0].content == .quote(text: "Nested quote"), "Nested block content should survive decoding")
     try check(
         document.flattenedBlocks.map(\.id) == [blocks[0].id, nestedBlockID] + blocks.dropFirst().map(\.id),
         "Flattened blocks should use depth-first pre-order"
@@ -142,12 +142,15 @@ func runProjectModelChecks() throws {
         pages: [pageID: document],
         trashedPages: [trashed.id: document]
     )
-    let snapshotData = try JSONEncoder.projectEncoder.encode(snapshot)
-    let decodedSnapshot = try JSONDecoder.projectDecoder.decode(ProjectSnapshot.self, from: snapshotData)
-    try check(decodedSnapshot == snapshot, "ProjectSnapshot should survive a JSON round trip")
+    try check(snapshot.manifest == manifest, "ProjectSnapshot should retain its manifest")
+    try check(snapshot.pages[pageID] == document, "ProjectSnapshot should retain page documents")
+    try check(snapshot.trashedPages[trashed.id] == document, "ProjectSnapshot should retain trashed page documents")
 
     let json = try checkJSONText(documentData)
     try check(json.contains("\n"), "Project JSON should be pretty printed")
+    try check(json.contains("\"text\""), "BlockContent JSON should use named text keys")
+    try check(json.contains("\"prompt\""), "Design task JSON should use a named prompt key")
+    try check(!json.contains("\"_0\""), "BlockContent JSON should not use positional _0 keys")
     try check(ProjectManifest.currentSchemaVersion == 1, "Project schema version should start at 1")
     try check(PageDocument.currentSchemaVersion == 1, "Page document schema version should start at 1")
     try check(HeadingLevel.allCases.map(\.rawValue) == [1, 2, 3], "Heading levels should use stable integer values")
