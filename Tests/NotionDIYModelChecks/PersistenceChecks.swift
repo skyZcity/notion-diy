@@ -490,7 +490,7 @@ private func uuidSort(_ lhs: UUID, _ rhs: UUID) -> Bool {
     lhs.uuidString < rhs.uuidString
 }
 
-private func unwrap<T>(_ value: T?, _ message: String) throws -> T {
+func unwrap<T>(_ value: T?, _ message: String) throws -> T {
     guard let value else {
         throw CheckFailure(description: message)
     }
