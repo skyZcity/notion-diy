@@ -124,6 +124,162 @@ final class ProjectWorkspaceStore: ObservableObject {
         return succeeded
     }
 
+    // MARK: - Block editing
+
+    @discardableResult
+    func applyBlockCommand(
+        _ mutate: (inout ProjectState) -> CommandResult
+    ) -> CommandResult {
+        apply(mutate)
+    }
+
+    @discardableResult
+    func insertParagraph(after blockID: UUID) -> UUID? {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let location = Self.locate(blockID, in: document.blocks)
+        else {
+            return nil
+        }
+
+        let newID = UUID()
+        let now = Date()
+        let block = Block(
+            id: newID,
+            content: .paragraph(text: ""),
+            createdAt: now,
+            updatedAt: now
+        )
+        let result = apply {
+            BlockCommands.insertBlock(
+                pageID: pageID,
+                block: block,
+                parentID: location.parentID,
+                position: location.index + 1,
+                now: now,
+                in: &$0
+            )
+        }
+        return result.succeeded ? newID : nil
+    }
+
+    func deleteBlock(_ blockID: UUID) {
+        guard let pageID = selectedPageID else { return }
+        apply {
+            BlockCommands.deleteBlock(pageID: pageID, blockID: blockID, in: &$0)
+        }
+    }
+
+    func mergeWithPrevious(_ blockID: UUID) {
+        guard let pageID = selectedPageID else { return }
+        apply {
+            BlockCommands.mergeWithPreviousBlock(pageID: pageID, blockID: blockID, in: &$0)
+        }
+    }
+
+    func indentBlock(_ blockID: UUID) {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let target = BlockEditorActions.indentTarget(for: blockID, in: document.blocks)
+        else {
+            return
+        }
+        apply {
+            BlockCommands.moveBlock(
+                pageID: pageID,
+                blockID: blockID,
+                newParentID: target.newParentID,
+                newPosition: target.newPosition,
+                in: &$0
+            )
+        }
+    }
+
+    func outdentBlock(_ blockID: UUID) {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let target = BlockEditorActions.outdentTarget(for: blockID, in: document.blocks)
+        else {
+            return
+        }
+        apply {
+            BlockCommands.moveBlock(
+                pageID: pageID,
+                blockID: blockID,
+                newParentID: target.newParentID,
+                newPosition: target.newPosition,
+                in: &$0
+            )
+        }
+    }
+
+    func convertBlock(_ blockID: UUID, to kind: SlashBlockKind) {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let block = Self.findBlock(id: blockID, in: document.blocks)
+        else {
+            return
+        }
+        let preservedText = Self.plainText(from: block.content)
+        apply {
+            BlockCommands.convertBlockType(
+                pageID: pageID,
+                blockID: blockID,
+                kind: kind,
+                preservedText: preservedText,
+                in: &$0
+            )
+        }
+    }
+
+    func updateBlockText(_ blockID: UUID, text: String) {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let block = Self.findBlock(id: blockID, in: document.blocks)
+        else {
+            return
+        }
+        let content = Self.replacingText(in: block.content, with: text)
+        apply {
+            BlockCommands.updateBlockContent(
+                pageID: pageID,
+                blockID: blockID,
+                content: content,
+                in: &$0
+            )
+        }
+    }
+
+    func toggleTask(_ blockID: UUID) {
+        guard let pageID = selectedPageID,
+              let document = session.state.pageDocuments[pageID],
+              let block = Self.findBlock(id: blockID, in: document.blocks),
+              case let .task(text, isCompleted) = block.content
+        else {
+            return
+        }
+        apply {
+            BlockCommands.updateBlockContent(
+                pageID: pageID,
+                blockID: blockID,
+                content: .task(text: text, isCompleted: !isCompleted),
+                in: &$0
+            )
+        }
+    }
+
+    func undoBlockChange() {
+        guard let pageID = selectedPageID else { return }
+        apply {
+            BlockCommands.undoLastBlockChange(pageID: pageID, in: &$0)
+        }
+    }
+
+    /// Redo is deferred until a page-level redo stack exists; keep a no-op API for menu wiring.
+    func redoBlockChange() {
+        // Intentionally no-op for M1B-1. Redo stack lands in a later milestone.
+    }
+
     @discardableResult
     private func createPage(title: String, parentID: UUID?) -> CommandResult {
         let newID = UUID()
@@ -177,6 +333,85 @@ final class ProjectWorkspaceStore: ObservableObject {
                 }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
+        }
+    }
+
+    // MARK: - Block tree helpers
+
+    private struct BlockLocation {
+        var parentID: UUID?
+        var index: Int
+    }
+
+    private static func locate(_ blockID: UUID, in blocks: [Block]) -> BlockLocation? {
+        locate(blockID, parentID: nil, in: blocks)
+    }
+
+    private static func locate(
+        _ blockID: UUID,
+        parentID: UUID?,
+        in blocks: [Block]
+    ) -> BlockLocation? {
+        if let index = blocks.firstIndex(where: { $0.id == blockID }) {
+            return BlockLocation(parentID: parentID, index: index)
+        }
+        for block in blocks {
+            if let nested = locate(blockID, parentID: block.id, in: block.children) {
+                return nested
+            }
+        }
+        return nil
+    }
+
+    private static func findBlock(id: UUID, in blocks: [Block]) -> Block? {
+        for block in blocks {
+            if block.id == id {
+                return block
+            }
+            if let nested = findBlock(id: id, in: block.children) {
+                return nested
+            }
+        }
+        return nil
+    }
+
+    private static func plainText(from content: BlockContent) -> String {
+        switch content {
+        case .paragraph(let text),
+             .heading(_, let text),
+             .bulletedListItem(let text),
+             .numberedListItem(let text),
+             .task(let text, _),
+             .quote(let text),
+             .code(_, let text):
+            return text
+        case .designTask(let prompt):
+            return prompt
+        case .prototypeReference:
+            return ""
+        }
+    }
+
+    private static func replacingText(in content: BlockContent, with text: String) -> BlockContent {
+        switch content {
+        case .paragraph:
+            return .paragraph(text: text)
+        case .heading(let level, _):
+            return .heading(level: level, text: text)
+        case .bulletedListItem:
+            return .bulletedListItem(text: text)
+        case .numberedListItem:
+            return .numberedListItem(text: text)
+        case .task(_, let isCompleted):
+            return .task(text: text, isCompleted: isCompleted)
+        case .quote:
+            return .quote(text: text)
+        case .code(let language, _):
+            return .code(language: language, text: text)
+        case .designTask:
+            return .designTask(prompt: text)
+        case .prototypeReference(let designDocumentID, let isResolved):
+            return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
         }
     }
 }
