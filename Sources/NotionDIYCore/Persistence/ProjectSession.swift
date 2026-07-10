@@ -51,7 +51,8 @@ public final class ProjectSession {
     public private(set) var restoredFromTrash: Set<UUID> = []
 
     private let saver: any ProjectPackageSaving
-    private var dirtyGeneration = 0
+    private var isSaving = false
+    private var needsAnotherPass = false
 
     public var isDirty: Bool {
         dirtyManifest
@@ -111,67 +112,77 @@ public final class ProjectSession {
         dirtyPageIDs.formUnion(result.dirtyPageIDs)
         movedToTrash.formUnion(result.movedToTrash)
         restoredFromTrash.formUnion(result.restoredFromTrash)
-        if isDirty {
-            dirtyGeneration &+= 1
-        }
     }
 
     /// Immediately persists any dirty state. Safe to call from autosave or UI flush paths.
+    /// Session-level mutex: concurrent callers never overlap `Task.detached` package writes.
     public func saveNow() async {
         await performSave()
     }
 
     func performSave() async {
-        guard isDirty else {
-            if case .failed = saveStatus {
-                return
-            }
-            saveStatus = .saved
+        if isSaving {
+            needsAnotherPass = true
             return
         }
 
-        saveStatus = .saving
-        let generationAtStart = dirtyGeneration
+        isSaving = true
+        defer { isSaving = false }
 
-        let dirtyManifestSnapshot = dirtyManifest
-        let dirtyPageIDsSnapshot = dirtyPageIDs
-        let movedToTrashSnapshot = movedToTrash
-        let restoredFromTrashSnapshot = restoredFromTrash
-        let stateSnapshot = state
-        let packageURL = packageURL
-        let saver = saver
+        while true {
+            needsAnotherPass = false
 
-        dirtyManifest = false
-        dirtyPageIDs = []
-        movedToTrash = []
-        restoredFromTrash = []
-
-        do {
-            try await Task.detached {
-                try saver.save(
-                    dirtyManifest: dirtyManifestSnapshot,
-                    dirtyPageIDs: dirtyPageIDsSnapshot,
-                    movedToTrash: movedToTrashSnapshot,
-                    restoredFromTrash: restoredFromTrashSnapshot,
-                    from: stateSnapshot,
-                    packageURL: packageURL
-                )
-            }.value
-
-            if dirtyGeneration == generationAtStart && !isDirty {
+            guard isDirty else {
+                if case .failed = saveStatus {
+                    return
+                }
                 saveStatus = .saved
-            } else if isDirty {
-                // Newer edits arrived while saving; leave status for the follow-up save.
-                saveStatus = .saving
-            } else {
-                saveStatus = .saved
+                return
             }
-        } catch {
-            dirtyManifest = dirtyManifest || dirtyManifestSnapshot
-            dirtyPageIDs.formUnion(dirtyPageIDsSnapshot)
-            movedToTrash.formUnion(movedToTrashSnapshot)
-            restoredFromTrash.formUnion(restoredFromTrashSnapshot)
-            saveStatus = .failed(Self.failureReason(from: error))
+
+            saveStatus = .saving
+
+            let dirtyManifestSnapshot = dirtyManifest
+            let dirtyPageIDsSnapshot = dirtyPageIDs
+            let movedToTrashSnapshot = movedToTrash
+            let restoredFromTrashSnapshot = restoredFromTrash
+            let stateSnapshot = state
+            let packageURL = packageURL
+            let saver = saver
+
+            dirtyManifest = false
+            dirtyPageIDs = []
+            movedToTrash = []
+            restoredFromTrash = []
+
+            do {
+                try await Task.detached {
+                    try saver.save(
+                        dirtyManifest: dirtyManifestSnapshot,
+                        dirtyPageIDs: dirtyPageIDsSnapshot,
+                        movedToTrash: movedToTrashSnapshot,
+                        restoredFromTrash: restoredFromTrashSnapshot,
+                        from: stateSnapshot,
+                        packageURL: packageURL
+                    )
+                }.value
+
+                // Successful write for this pass. Remaining dirty is pending work for
+                // Autosave (schedule/flush) or a queued another pass — not "saving".
+                saveStatus = .saved
+
+                if needsAnotherPass && isDirty {
+                    continue
+                }
+                return
+            } catch {
+                dirtyManifest = dirtyManifest || dirtyManifestSnapshot
+                dirtyPageIDs.formUnion(dirtyPageIDsSnapshot)
+                movedToTrash.formUnion(movedToTrashSnapshot)
+                restoredFromTrash.formUnion(restoredFromTrashSnapshot)
+                saveStatus = .failed(Self.failureReason(from: error))
+                return
+            }
         }
     }
 

@@ -7,6 +7,8 @@ func runAutosaveChecks() async throws {
     try await checkAutosaveFlushPersistsLatestState()
     try await checkAutosaveFailureKeepsDirty()
     try await checkAutosaveReschedulesWhenDirtyDuringSave()
+    try await checkSaveNowDoesNotOverlapConcurrentWrites()
+    try await checkDirtyDuringSaveKeepsNonSavingStatusUntilNextWrite()
 }
 
 @MainActor
@@ -170,6 +172,124 @@ private func checkAutosaveReschedulesWhenDirtyDuringSave() async throws {
 }
 
 @MainActor
+private func checkSaveNowDoesNotOverlapConcurrentWrites() async throws {
+    let harness = try AutosaveCheckHarness(saveDelayNanoseconds: 80_000_000)
+    defer { harness.cleanup() }
+
+    let first = ProjectCommands.renamePage(
+        id: harness.session.homePageID,
+        newTitle: "Concurrent-A",
+        in: &harness.session.state
+    )
+    try check(first.succeeded, "First rename before concurrent saveNow must succeed")
+    harness.session.markDirty(from: first)
+
+    let saveOne = Task { @MainActor in
+        await harness.session.saveNow()
+    }
+
+    try await waitUntil(timeoutNanoseconds: 500_000_000) {
+        harness.session.saveStatus == .saving || harness.saver.inFlightCount > 0
+    }
+
+    let mid = ProjectCommands.renamePage(
+        id: harness.session.homePageID,
+        newTitle: "Concurrent-B",
+        in: &harness.session.state
+    )
+    try check(mid.succeeded, "Rename during in-flight save must succeed")
+    harness.session.markDirty(from: mid)
+
+    let saveTwo = Task { @MainActor in
+        await harness.session.saveNow()
+    }
+
+    await saveOne.value
+    await saveTwo.value
+
+    if harness.session.isDirty {
+        await harness.session.saveNow()
+    }
+
+    try check(
+        harness.saver.maxInFlightCount == 1,
+        "Concurrent saveNow must not overlap package writes, maxInFlight=\(harness.saver.maxInFlightCount)"
+    )
+    try check(!harness.session.isDirty, "Reentrant saveNow path must eventually clear dirty")
+    try check(harness.session.saveStatus == .saved, "Reentrant saveNow path must end as saved")
+    try check(
+        harness.saver.saveCount >= 2,
+        "Dirty edit during save must still flush in a later pass, got \(harness.saver.saveCount)"
+    )
+
+    let loaded = try ProjectPackageReader.load(from: harness.session.packageURL)
+    let home = try unwrap(
+        loaded.manifest.pages.first(where: { $0.id == harness.session.homePageID }),
+        "Home page must exist after concurrent saveNow"
+    )
+    try check(home.title == "Concurrent-B", "Final save must persist the latest concurrent title")
+}
+
+@MainActor
+private func checkDirtyDuringSaveKeepsNonSavingStatusUntilNextWrite() async throws {
+    let harness = try AutosaveCheckHarness(saveDelayNanoseconds: 80_000_000)
+    defer { harness.cleanup() }
+
+    let controller = ProjectAutosaveController(
+        session: harness.session,
+        debounceNanoseconds: 200_000_000
+    )
+
+    let first = ProjectCommands.renamePage(
+        id: harness.session.homePageID,
+        newTitle: "Status-A",
+        in: &harness.session.state
+    )
+    try check(first.succeeded, "First rename for status check must succeed")
+    harness.session.markDirty(from: first)
+    controller.scheduleSave()
+
+    try await waitUntil(timeoutNanoseconds: 500_000_000) {
+        harness.session.saveStatus == .saving
+    }
+
+    let second = ProjectCommands.renamePage(
+        id: harness.session.homePageID,
+        newTitle: "Status-B",
+        in: &harness.session.state
+    )
+    try check(second.succeeded, "Second rename during save for status check must succeed")
+    harness.session.markDirty(from: second)
+    controller.scheduleSave()
+
+    try await waitUntil(timeoutNanoseconds: 1_000_000_000) {
+        harness.saver.saveCount >= 1 && harness.session.isDirty && harness.session.saveStatus != .saving
+    }
+
+    try check(harness.session.isDirty, "After first pass, newer dirty must remain")
+    try check(
+        harness.session.saveStatus != .saving,
+        "saveStatus must not stay .saving while only waiting for debounce/reschedule"
+    )
+
+    await controller.flush()
+
+    try check(!harness.session.isDirty, "Flush after dirty-during-save must clear dirty")
+    try check(harness.session.saveStatus == .saved, "Flush after dirty-during-save must end as saved")
+    try check(
+        harness.saver.saveCount >= 2,
+        "Flush must write the newer dirty pass, got \(harness.saver.saveCount)"
+    )
+
+    let loaded = try ProjectPackageReader.load(from: harness.session.packageURL)
+    let home = try unwrap(
+        loaded.manifest.pages.first(where: { $0.id == harness.session.homePageID }),
+        "Home page must exist after status flush"
+    )
+    try check(home.title == "Status-B", "Flush must persist the latest title after non-saving wait")
+}
+
+@MainActor
 private final class AutosaveCheckHarness {
     let session: ProjectSession
     let saver: RecordingProjectPackageSaver
@@ -211,11 +331,25 @@ private final class RecordingProjectPackageSaver: ProjectPackageSaving, @uncheck
     private let shouldFail: Bool
     private let delayNanoseconds: UInt64
     private var _saveCount = 0
+    private var _inFlightCount = 0
+    private var _maxInFlightCount = 0
 
     var saveCount: Int {
         lock.lock()
         defer { lock.unlock() }
         return _saveCount
+    }
+
+    var inFlightCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _inFlightCount
+    }
+
+    var maxInFlightCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _maxInFlightCount
     }
 
     init(shouldFail: Bool, delayNanoseconds: UInt64) {
@@ -231,6 +365,16 @@ private final class RecordingProjectPackageSaver: ProjectPackageSaving, @uncheck
         from state: ProjectState,
         packageURL: URL
     ) throws {
+        lock.lock()
+        _inFlightCount += 1
+        _maxInFlightCount = max(_maxInFlightCount, _inFlightCount)
+        lock.unlock()
+        defer {
+            lock.lock()
+            _inFlightCount -= 1
+            lock.unlock()
+        }
+
         if delayNanoseconds > 0 {
             let delay = delayNanoseconds
             let semaphore = DispatchSemaphore(value: 0)
