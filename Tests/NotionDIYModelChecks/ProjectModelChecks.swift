@@ -163,7 +163,10 @@ func runProjectModelChecks() throws {
     try checkCreatePageRejectsEmptyTitle()
     try checkRenamePageRejectsMissingTarget()
     try checkNormalizePositionsBreaksTiesByUUID()
-    try checkBlockDeleteAndRestorePreservesSubtree()
+    try checkBlockDeleteAndUndoPreservesSubtree()
+    try checkMoveBlockRejectsCycles()
+    try checkMoveBlockPreservesSubtree()
+    try checkUndoLastBlockChangeFailsOnEmptyStack()
     try checkInsertBlockRejectsDuplicateNestedIDs()
     try checkUnresolvedPrototypeReferenceStaysUnresolved()
 }
@@ -375,7 +378,7 @@ func checkNormalizePositionsBreaksTiesByUUID() throws {
     )
 }
 
-func checkBlockDeleteAndRestorePreservesSubtree() throws {
+func checkBlockDeleteAndUndoPreservesSubtree() throws {
     let now = Date(timeIntervalSince1970: 1_700_000_300)
     let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000301")!
     let parentBlockID = UUID(uuidString: "00000000-0000-0000-0000-000000000302")!
@@ -408,16 +411,141 @@ func checkBlockDeleteAndRestorePreservesSubtree() throws {
     try check(state.pageDocuments[pageID]?.blocks.isEmpty == true, "Deleted parent should remove the whole subtree from the page")
     try check(state.pageDocuments[pageID]?.contentVersion == 2, "Delete should bump contentVersion")
 
-    let restoreResult = BlockCommands.restoreLastBlockChange(pageID: pageID, in: &state)
-    try check(restoreResult.succeeded, "Restore block should succeed")
-    try check(restoreResult.dirtyPageIDs == [pageID], "Restore should mark the page dirty")
+    let undoResult = BlockCommands.undoLastBlockChange(pageID: pageID, in: &state)
+    try check(undoResult.succeeded, "Undo block change should succeed")
+    try check(undoResult.dirtyPageIDs == [pageID], "Undo should mark the page dirty")
 
     let restored = state.pageDocuments[pageID]
-    try check(restored?.blocks.count == 1, "Restored page should contain the parent block")
-    try check(restored?.blocks[0].id == parentBlockID, "Restored parent block ID should match")
-    try check(restored?.blocks[0].children.count == 1, "Restored block should keep its subtree")
-    try check(restored?.blocks[0].children[0].id == childBlockID, "Restored child block ID should match")
-    try check(restored?.contentVersion == 3, "Restore should bump contentVersion")
+    try check(restored?.blocks.count == 1, "Undone page should contain the parent block")
+    try check(restored?.blocks[0].id == parentBlockID, "Undone parent block ID should match")
+    try check(restored?.blocks[0].children.count == 1, "Undone block should keep its subtree")
+    try check(restored?.blocks[0].children[0].id == childBlockID, "Undone child block ID should match")
+    try check(restored?.contentVersion == 3, "Undo should bump contentVersion")
+}
+
+func checkMoveBlockRejectsCycles() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_330)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000331")!
+    let parentID = UUID(uuidString: "00000000-0000-0000-0000-000000000332")!
+    let childID = UUID(uuidString: "00000000-0000-0000-0000-000000000333")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Cycles")])
+    let originalBlocks = [
+        Block(
+            id: parentID,
+            content: .paragraph(text: "Parent"),
+            children: [
+                Block(
+                    id: childID,
+                    content: .quote(text: "Child"),
+                    createdAt: now,
+                    updatedAt: now
+                )
+            ],
+            createdAt: now,
+            updatedAt: now
+        )
+    ]
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: originalBlocks
+    )
+
+    let result = BlockCommands.moveBlock(
+        pageID: pageID,
+        blockID: parentID,
+        newParentID: childID,
+        newPosition: 0,
+        now: now,
+        in: &state
+    )
+    try check(result.isFailure, "Moving a block under its own descendant must fail")
+    try check(result.error == .cycleDetected, "Cycle moves should report cycleDetected")
+    try check(state.pageDocuments[pageID]?.blocks == originalBlocks, "Failed cycle move must not mutate blocks")
+    try check(state.pageDocuments[pageID]?.contentVersion == 1, "Failed cycle move must not bump contentVersion")
+    try check(state.pageDocuments[pageID]?.undoStack.isEmpty == true, "Failed cycle move must not push undo")
+}
+
+func checkMoveBlockPreservesSubtree() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_340)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000341")!
+    let rootA = UUID(uuidString: "00000000-0000-0000-0000-000000000342")!
+    let rootB = UUID(uuidString: "00000000-0000-0000-0000-000000000343")!
+    let childID = UUID(uuidString: "00000000-0000-0000-0000-000000000344")!
+    let grandChildID = UUID(uuidString: "00000000-0000-0000-0000-000000000345")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "Move")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: rootA,
+                content: .paragraph(text: "A"),
+                children: [
+                    Block(
+                        id: childID,
+                        content: .quote(text: "Child"),
+                        children: [
+                            Block(
+                                id: grandChildID,
+                                content: .paragraph(text: "Grandchild"),
+                                createdAt: now,
+                                updatedAt: now
+                            )
+                        ],
+                        createdAt: now,
+                        updatedAt: now
+                    )
+                ],
+                createdAt: now,
+                updatedAt: now
+            ),
+            Block(
+                id: rootB,
+                content: .paragraph(text: "B"),
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    let result = BlockCommands.moveBlock(
+        pageID: pageID,
+        blockID: childID,
+        newParentID: rootB,
+        newPosition: 0,
+        now: now,
+        in: &state
+    )
+    try check(result.succeeded, "Moving a block with children should succeed")
+    try check(result.dirtyPageIDs == [pageID], "Move should mark the page dirty")
+
+    let document = state.pageDocuments[pageID]
+    try check(document?.blocks.map(\.id) == [rootA, rootB], "Root order should stay stable after nested move")
+    try check(document?.blocks[0].children.isEmpty == true, "Source parent should lose the moved block")
+    try check(document?.blocks[1].children.map(\.id) == [childID], "Target parent should receive the moved block")
+    try check(
+        document?.blocks[1].children[0].children.map(\.id) == [grandChildID],
+        "Moved block should keep its subtree"
+    )
+    try check(document?.contentVersion == 2, "Move should bump contentVersion")
+}
+
+func checkUndoLastBlockChangeFailsOnEmptyStack() throws {
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000351")!
+    var state = ProjectState.sample(pages: [(pageID, nil, "EmptyUndo")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 4,
+        blocks: []
+    )
+
+    let before = state.pageDocuments[pageID]
+    let result = BlockCommands.undoLastBlockChange(pageID: pageID, in: &state)
+    try check(result.isFailure, "Undo with an empty stack must fail")
+    try check(state.pageDocuments[pageID]?.contentVersion == before?.contentVersion, "Empty undo must not bump contentVersion")
+    try check(state.pageDocuments[pageID]?.blocks == before?.blocks, "Empty undo must not mutate blocks")
+    try check(state.pageDocuments[pageID]?.undoStack.isEmpty == true, "Empty undo must leave the stack empty")
 }
 
 func checkInsertBlockRejectsDuplicateNestedIDs() throws {

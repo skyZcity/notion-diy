@@ -371,6 +371,8 @@ git commit -m "feat: add page tree and nested block commands"
 
 ## Task 3: 实现透明项目包持久化
 
+> M1A 采用整页 blocks 快照 undo（上限 20），而非细粒度 `BlockHistoryEntry`。
+
 **Files:**
 - Create: `Sources/NotionDIYCore/Persistence/ProjectPackageStore.swift`
 - Create: `Tests/NotionDIYModelChecks/ProjectPackageChecks.swift`

@@ -69,15 +69,19 @@ public enum BlockCommands {
             return .failure(.invalidPosition)
         }
 
-        document.pushUndoSnapshot()
-        guard let removed = removeBlock(id: blockID, from: &document.blocks) else {
+        // Transform a tree copy first so a failed insert never leaves half-applied local state.
+        var workingBlocks = document.blocks
+        guard let removed = removeBlock(id: blockID, from: &workingBlocks) else {
             return .failure(.targetNotFound)
         }
         var moved = removed.block
         moved.updatedAt = now
-        guard insert(&moved, parentID: newParentID, position: newPosition, into: &document.blocks) else {
+        guard insert(&moved, parentID: newParentID, position: newPosition, into: &workingBlocks) else {
             return .failure(.targetNotFound)
         }
+
+        document.pushUndoSnapshot()
+        document.blocks = workingBlocks
         document.contentVersion += 1
         state.pageDocuments[pageID] = document
         return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
@@ -127,7 +131,7 @@ public enum BlockCommands {
         return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
     }
 
-    public static func restoreLastBlockChange(
+    public static func undoLastBlockChange(
         pageID: UUID,
         in state: inout ProjectState
     ) -> CommandResult {
