@@ -20,5 +20,6 @@ try runProjectModelChecks()
 try runPersistenceChecks()
 try await runAutosaveChecks()
 try runBlockEditorChecks()
+try runBlockDropChecks()
 
 print("Model checks passed")
