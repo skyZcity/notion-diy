@@ -79,8 +79,11 @@ public enum ProjectPackageReader {
             return .success(document)
         } catch let error as ProjectPackageError {
             switch error {
-            case .pageIDMismatch:
-                return .failure(.validationFailed(.duplicateID))
+            case .pageIDMismatch(let expected, let found):
+                // No ProjectDomainError for file/document identity mismatch; keep as content failure.
+                return .failure(.decodeFailed(
+                    "pageIDMismatch(expected: \(expected.uuidString), found: \(found.uuidString))"
+                ))
             case .validationFailed(let message):
                 return .failure(.decodeFailed(message))
             case .schemaUnsupported(let found, let supported):

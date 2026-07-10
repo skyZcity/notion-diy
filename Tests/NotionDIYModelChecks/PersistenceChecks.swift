@@ -11,6 +11,7 @@ func runPersistenceChecks() throws {
     try checkProjectPackageIgnoresTemporaryFiles()
     try checkProjectPackageRejectsUnsupportedSchema()
     try checkProjectPackageLoadsHealthyPagesWhenOneIsCorrupt()
+    try checkProjectPackageSavesHealthyPagesWhenOneIsCorrupt()
     try checkProjectPackageTrashAndRestoreMoves()
 }
 
@@ -352,6 +353,77 @@ func checkProjectPackageLoadsHealthyPagesWhenOneIsCorrupt() throws {
     try check(loaded.pageDocuments[homeID] == nil, "Corrupt page must not appear in pageDocuments")
     try check(loaded.pageIssues[homeID] != nil, "Corrupt page must be recorded in pageIssues")
     try check(loaded.pageIssues[secondID] == nil, "Healthy page must not have issues")
+}
+
+func checkProjectPackageSavesHealthyPagesWhenOneIsCorrupt() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    var state = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "PartialSave",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-00000000030A")
+    )
+
+    let corruptPageID = state.manifest.pages[0].id
+    let healthyPageID = fixedUUID("00000000-0000-0000-0000-00000000030B")
+    let createResult = ProjectCommands.createPage(
+        title: "Healthy",
+        parentID: nil,
+        now: now,
+        id: healthyPageID,
+        in: &state
+    )
+    try check(createResult.succeeded, "Creating healthy page must succeed")
+    try ProjectPackageWriter.save(
+        dirtyManifest: true,
+        dirtyPageIDs: [healthyPageID],
+        from: state,
+        packageURL: packageURL
+    )
+
+    let corruptURL = ProjectPackagePaths.pageURL(pageID: corruptPageID, in: packageURL, isTrashed: false)
+    let corruptPayload = Data("{not-json-corrupt-page".utf8)
+    try corruptPayload.write(to: corruptURL)
+
+    var loaded = try ProjectPackageReader.load(from: packageURL)
+    try check(loaded.pageDocuments[healthyPageID] != nil, "Healthy page must load before save")
+    try check(loaded.pageDocuments[corruptPageID] == nil, "Corrupt page must stay out of pageDocuments")
+    try check(loaded.pageIssues[corruptPageID] != nil, "Corrupt page must remain diagnosed")
+
+    let corruptBefore = try Data(contentsOf: corruptURL)
+    try check(corruptBefore == corruptPayload, "Corrupt payload must be on disk before save")
+
+    Thread.sleep(forTimeInterval: 1.05)
+
+    loaded.pageDocuments[healthyPageID]?.blocks = [
+        Block(
+            id: fixedUUID("00000000-0000-0000-0000-00000000030C"),
+            content: .paragraph(text: "Healthy page updated while sibling is corrupt"),
+            createdAt: now,
+            updatedAt: now
+        )
+    ]
+    loaded.pageDocuments[healthyPageID]?.contentVersion += 1
+    loaded.manifest.updatedAt = Date(timeIntervalSince1970: 1_700_000_200)
+
+    try ProjectPackageWriter.save(
+        dirtyManifest: true,
+        dirtyPageIDs: [healthyPageID],
+        from: loaded,
+        packageURL: packageURL
+    )
+
+    let corruptAfter = try Data(contentsOf: corruptURL)
+    try check(corruptAfter == corruptBefore, "Save must not overwrite or rewrite the corrupt page file")
+
+    let reloaded = try ProjectPackageReader.load(from: packageURL)
+    try check(reloaded.pageDocuments[healthyPageID]?.contentVersion == loaded.pageDocuments[healthyPageID]?.contentVersion,
+              "Healthy page changes must persist")
+    try check(reloaded.pageIssues[corruptPageID] != nil, "Corrupt page must still be diagnosed after save")
+    try check(reloaded.pageDocuments[corruptPageID] == nil, "Corrupt page must still be absent from pageDocuments")
 }
 
 func checkProjectPackageTrashAndRestoreMoves() throws {
