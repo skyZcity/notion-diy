@@ -48,15 +48,10 @@ private struct OpenedProjectWorkspaceView: View {
 
                 Divider()
 
-                BlockStructurePreview(
-                    pageID: store.selectedPageID,
-                    pageTitle: store.selectedPageTitle,
-                    document: store.selectedPageDocument,
-                    issue: store.selectedPageIssue
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(18)
-                .background(workspaceBackground)
+                BlockEditorView(store: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(18)
+                    .background(workspaceBackground)
 
                 Divider()
 
