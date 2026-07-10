@@ -213,6 +213,19 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    func moveBlock(_ blockID: UUID, newParentID: UUID?, newPosition: Int) {
+        guard let pageID = selectedPageID else { return }
+        apply {
+            BlockCommands.moveBlock(
+                pageID: pageID,
+                blockID: blockID,
+                newParentID: newParentID,
+                newPosition: newPosition,
+                in: &$0
+            )
+        }
+    }
+
     func convertBlock(_ blockID: UUID, to kind: SlashBlockKind) {
         guard let pageID = selectedPageID,
               let document = session.state.pageDocuments[pageID],
