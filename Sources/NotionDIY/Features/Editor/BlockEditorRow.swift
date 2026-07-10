@@ -88,6 +88,12 @@ struct BlockEditorRow: View {
                         onSelectionChange: supportsInlineRichText
                             ? { controller.updateSelection($0, for: block.id) }
                             : nil,
+                        onSelectionAnchorChange: supportsInlineRichText
+                            ? { controller.updateRawSelectionAnchor($0, for: block.id) }
+                            : nil,
+                        typingMarks: supportsInlineRichText
+                            ? controller.typingMarks(for: block.id)
+                            : [],
                         onToggleMark: supportsInlineRichText
                             ? { type in
                                 controller.toggleMark(type)
@@ -119,6 +125,10 @@ struct BlockEditorRow: View {
                             return true
                         },
                         onEscape: {
+                            if controller.linkEditor != nil {
+                                controller.cancelLinkEditor()
+                                return true
+                            }
                             guard controller.slash != nil else { return false }
                             controller.cancelSlash()
                             return true
@@ -135,6 +145,20 @@ struct BlockEditorRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear {
+                            controller.updateTextFieldFrame(
+                                geo.frame(in: .named("blockEditor")),
+                                for: block.id
+                            )
+                        }
+                        .onChange(of: geo.frame(in: .named("blockEditor"))) { _, frame in
+                            controller.updateTextFieldFrame(frame, for: block.id)
+                        }
+                }
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -318,6 +342,8 @@ private struct BlockTextInput: NSViewRepresentable {
     var isFocused: Bool
     var onRichTextChange: ((RichText) -> Void)?
     var onSelectionChange: ((NSRange) -> Void)?
+    var onSelectionAnchorChange: ((CGRect?) -> Void)?
+    var typingMarks: Set<TextMarkType> = []
     var onToggleMark: ((TextMarkType) -> Bool)?
     var onLinkShortcut: (() -> Bool)?
     var onReturn: () -> Bool
@@ -382,6 +408,7 @@ private struct BlockTextInput: NSViewRepresentable {
                 )
                 textView.selectedRanges = selected
             }
+            applyTypingAttributes(to: textView)
         } else if textView.string != text {
             let selected = textView.selectedRanges
             textView.string = text
@@ -410,6 +437,29 @@ private struct BlockTextInput: NSViewRepresentable {
         return NSFont.systemFont(ofSize: NSFont.systemFontSize)
     }
 
+    private func applyTypingAttributes(to textView: NSTextView) {
+        guard isRichText, isFocused, textView.selectedRange().length == 0 else { return }
+        textView.typingAttributes = RichTextCodec.typingAttributes(
+            for: typingMarks,
+            baseFont: preferredFont()
+        )
+    }
+
+    private func reportSelectionAnchor(from textView: NSTextView) {
+        guard textView.selectedRange().length > 0 else {
+            onSelectionAnchorChange?(nil)
+            return
+        }
+        var actualRange = NSRange()
+        let rect = textView.firstRect(forCharacterRange: textView.selectedRange(), actualRange: &actualRange)
+        guard let scrollView = textView.enclosingScrollView else {
+            onSelectionAnchorChange?(rect)
+            return
+        }
+        let inScroll = textView.convert(rect, to: scrollView)
+        onSelectionAnchorChange?(inScroll)
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: BlockTextInput
         weak var textView: NSTextView?
@@ -431,6 +481,8 @@ private struct BlockTextInput: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView else { return }
             parent.onSelectionChange?(textView.selectedRange())
+            parent.reportSelectionAnchor(from: textView)
+            parent.applyTypingAttributes(to: textView)
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

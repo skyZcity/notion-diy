@@ -21,12 +21,18 @@ final class BlockEditorController: ObservableObject {
     @Published var slash: SlashMenuState?
     @Published var draggingBlockID: UUID?
     @Published var dropProposal: BlockDropProposal?
+    @Published var formatBar: FormatBarState?
+    @Published var linkEditor: LinkEditorState?
+    @Published var typingMarks: [UUID: Set<TextMarkType>] = [:]
     var rowFrames: [UUID: CGRect] = [:]
 
     weak var store: ProjectWorkspaceStore?
     private var textCommitTask: Task<Void, Never>?
     private var abandonDragTask: Task<Void, Never>?
     private var selectionByBlockID: [UUID: NSRange] = [:]
+    private var selectionAnchorByBlockID: [UUID: CGRect] = [:]
+    private var rawSelectionAnchorByBlockID: [UUID: CGRect] = [:]
+    private var textFieldFrameByBlockID: [UUID: CGRect] = [:]
 
     var filteredSlashItems: [SlashCatalogItem] {
         guard let slash else { return [] }
@@ -66,10 +72,42 @@ final class BlockEditorController: ObservableObject {
 
     func updateSelection(_ range: NSRange, for blockID: UUID) {
         selectionByBlockID[blockID] = range
+        if range.length == 0 {
+            syncTypingMarksFromCursor(for: blockID)
+        }
+        refreshFormatBar(for: blockID)
+    }
+
+    func updateSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        if let anchor {
+            selectionAnchorByBlockID[blockID] = anchor
+        } else {
+            selectionAnchorByBlockID.removeValue(forKey: blockID)
+        }
+        refreshFormatBar(for: blockID)
+        refreshLinkEditorAnchor(for: blockID)
+    }
+
+    func updateRawSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        if let anchor {
+            rawSelectionAnchorByBlockID[blockID] = anchor
+        } else {
+            rawSelectionAnchorByBlockID.removeValue(forKey: blockID)
+        }
+        reconcileSelectionAnchor(for: blockID)
+    }
+
+    func updateTextFieldFrame(_ frame: CGRect, for blockID: UUID) {
+        textFieldFrameByBlockID[blockID] = frame
+        reconcileSelectionAnchor(for: blockID)
     }
 
     func selectionRange(for blockID: UUID) -> NSRange {
         selectionByBlockID[blockID] ?? NSRange(location: 0, length: 0)
+    }
+
+    func typingMarks(for blockID: UUID) -> Set<TextMarkType> {
+        typingMarks[blockID] ?? []
     }
 
     func toggleMark(_ type: TextMarkType) {
@@ -86,6 +124,17 @@ final class BlockEditorController: ObservableObject {
         }
 
         let range = selectionRange(for: blockID)
+        if range.length == 0 {
+            var marks = typingMarks[blockID] ?? []
+            if marks.contains(type) {
+                marks.remove(type)
+            } else {
+                marks.insert(type)
+            }
+            typingMarks[blockID] = marks
+            return
+        }
+
         let rich = richText(for: block)
         let updated = RichTextEditing.toggle(
             rich,
@@ -94,9 +143,9 @@ final class BlockEditorController: ObservableObject {
             end: range.location + range.length
         )
         setRichText(updated, for: blockID)
+        refreshFormatBar(for: blockID)
     }
 
-    /// Opens link editing for the current selection. Task 5 wires the popover UI.
     func requestLinkEdit() {
         guard let blockID = focusedBlockID,
               let block = findBlock(id: blockID),
@@ -104,7 +153,84 @@ final class BlockEditorController: ObservableObject {
         else {
             return
         }
-        _ = (blockID, selectionRange(for: blockID), richText(for: block))
+
+        let range = selectionRange(for: blockID)
+        guard range.length > 0 else { return }
+
+        let rich = richText(for: block)
+        let start = range.location
+        let end = range.location + range.length
+        let existingHref = linkHref(in: rich, start: start, end: end)
+        let anchor = selectionAnchor(for: blockID)
+
+        formatBar = nil
+        linkEditor = LinkEditorState(
+            blockID: blockID,
+            selectionStart: start,
+            selectionEnd: end,
+            draftURL: existingHref ?? "",
+            showsError: false,
+            anchorMidX: anchor.midX,
+            anchorMinY: anchor.minY
+        )
+    }
+
+    func updateLinkDraft(_ draftURL: String) {
+        guard var editor = linkEditor else { return }
+        editor.draftURL = draftURL
+        editor.showsError = false
+        linkEditor = editor
+    }
+
+    func applyLinkEdit() {
+        guard var editor = linkEditor,
+              let block = findBlock(id: editor.blockID)
+        else {
+            return
+        }
+
+        let href = editor.draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard RichTextEditing.isValidLinkHref(href) else {
+            editor.showsError = true
+            linkEditor = editor
+            return
+        }
+
+        let rich = richText(for: block)
+        let updated = RichTextEditing.setLink(
+            rich,
+            start: editor.selectionStart,
+            end: editor.selectionEnd,
+            href: href
+        )
+        setRichText(updated, for: editor.blockID)
+        linkEditor = nil
+        refreshFormatBar(for: editor.blockID)
+    }
+
+    func removeLinkEdit() {
+        guard let editor = linkEditor,
+              let block = findBlock(id: editor.blockID)
+        else {
+            return
+        }
+
+        let rich = richText(for: block)
+        let updated = RichTextEditing.removeLink(
+            rich,
+            start: editor.selectionStart,
+            end: editor.selectionEnd
+        )
+        setRichText(updated, for: editor.blockID)
+        linkEditor = nil
+        refreshFormatBar(for: editor.blockID)
+    }
+
+    func cancelLinkEditor() {
+        linkEditor = nil
+        if let blockID = focusedBlockID {
+            refreshFormatBar(for: blockID)
+        }
     }
 
     func flushDraft(for blockID: UUID?) {
@@ -342,6 +468,152 @@ final class BlockEditorController: ObservableObject {
     }
 
     // MARK: - Private
+
+    private func reconcileSelectionAnchor(for blockID: UUID) {
+        guard focusedBlockID == blockID else {
+            selectionAnchorByBlockID.removeValue(forKey: blockID)
+            return
+        }
+        guard let raw = rawSelectionAnchorByBlockID[blockID],
+              let fieldFrame = textFieldFrameByBlockID[blockID]
+        else {
+            selectionAnchorByBlockID.removeValue(forKey: blockID)
+            refreshFormatBar(for: blockID)
+            refreshLinkEditorAnchor(for: blockID)
+            return
+        }
+
+        let converted = CGRect(
+            x: fieldFrame.minX + raw.midX,
+            y: fieldFrame.minY + raw.minY,
+            width: raw.width,
+            height: raw.height
+        )
+        selectionAnchorByBlockID[blockID] = converted
+        refreshFormatBar(for: blockID)
+        refreshLinkEditorAnchor(for: blockID)
+    }
+
+    private func refreshFormatBar(for blockID: UUID) {
+        guard linkEditor == nil,
+              focusedBlockID == blockID,
+              let block = findBlock(id: blockID),
+              block.content.supportsInlineRichText
+        else {
+            if formatBar?.blockID == blockID {
+                formatBar = nil
+            }
+            return
+        }
+
+        let range = selectionRange(for: blockID)
+        guard range.length > 0 else {
+            formatBar = nil
+            return
+        }
+
+        let start = range.location
+        let end = range.location + range.length
+        let rich = richText(for: block)
+        let anchor = selectionAnchor(for: blockID)
+
+        formatBar = FormatBarState(
+            blockID: blockID,
+            selectionStart: start,
+            selectionEnd: end,
+            activeMarks: activeMarks(in: rich, start: start, end: end),
+            anchorMidX: anchor.midX,
+            anchorMinY: anchor.minY
+        )
+    }
+
+    private func refreshLinkEditorAnchor(for blockID: UUID) {
+        guard var editor = linkEditor, editor.blockID == blockID else { return }
+        let anchor = selectionAnchor(for: blockID)
+        editor.anchorMidX = anchor.midX
+        editor.anchorMinY = anchor.minY
+        linkEditor = editor
+    }
+
+    private func selectionAnchor(for blockID: UUID) -> CGRect {
+        if let anchor = selectionAnchorByBlockID[blockID] {
+            return anchor
+        }
+        if let row = rowFrames[blockID] {
+            return CGRect(x: row.minX + 120, y: row.minY + 8, width: 0, height: 0)
+        }
+        return CGRect(x: 120, y: 64, width: 0, height: 0)
+    }
+
+    private func syncTypingMarksFromCursor(for blockID: UUID) {
+        guard let block = findBlock(id: blockID) else { return }
+        let location = selectionRange(for: blockID).location
+        let rich = richText(for: block)
+        typingMarks[blockID] = markTypesAtCursor(in: rich, location: location)
+    }
+
+    private func activeMarks(in rich: RichText, start: Int, end: Int) -> Set<TextMarkType> {
+        guard start < end else { return [] }
+        var result: Set<TextMarkType> = []
+        for type in TextMarkType.allCases {
+            let marks = rich.marks.filter { $0.type == type }
+            if isRangeFullyCovered(marks: marks, start: start, end: end) {
+                result.insert(type)
+            }
+        }
+        return result
+    }
+
+    private func linkHref(in rich: RichText, start: Int, end: Int) -> String? {
+        for mark in rich.marks where mark.type == .link {
+            if mark.start <= start && mark.end >= end {
+                return mark.href
+            }
+            if mark.start < end && start < mark.end {
+                return mark.href
+            }
+        }
+        return nil
+    }
+
+    private func markTypesAtCursor(in rich: RichText, location: Int) -> Set<TextMarkType> {
+        var result: Set<TextMarkType> = []
+        for mark in rich.marks where location >= mark.start && location < mark.end {
+            result.insert(mark.type)
+        }
+        return result
+    }
+
+    private func isRangeFullyCovered(marks: [TextMark], start: Int, end: Int) -> Bool {
+        var position = start
+        let merged = mergeIntervals(marks)
+        for mark in merged {
+            if mark.end <= position { continue }
+            if mark.start > position { return false }
+            position = max(position, mark.end)
+            if position >= end { return true }
+        }
+        return position >= end
+    }
+
+    private func mergeIntervals(_ marks: [TextMark]) -> [TextMark] {
+        guard !marks.isEmpty else { return [] }
+        let sorted = marks.sorted {
+            if $0.start != $1.start { return $0.start < $1.start }
+            return $0.end < $1.end
+        }
+        var merged: [TextMark] = [sorted[0]]
+        for mark in sorted.dropFirst() {
+            var last = merged[merged.count - 1]
+            if mark.start <= last.end {
+                last.end = max(last.end, mark.end)
+                merged[merged.count - 1] = last
+            } else {
+                merged.append(mark)
+            }
+        }
+        return merged
+    }
 
     private func scheduleTextCommit(for blockID: UUID) {
         textCommitTask?.cancel()

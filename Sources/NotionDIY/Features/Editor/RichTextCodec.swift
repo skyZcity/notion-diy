@@ -97,4 +97,23 @@ enum RichTextCodec {
         }
         return font.fontDescriptor.symbolicTraits.contains(.monoSpace)
     }
+
+    static func typingAttributes(for marks: Set<TextMarkType>, baseFont: NSFont) -> [NSAttributedString.Key: Any] {
+        var font = baseFont
+        if marks.contains(.bold) {
+            font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        }
+        if marks.contains(.italic) {
+            font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+        }
+        if marks.contains(.code) {
+            font = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular)
+        }
+
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if marks.contains(.code) {
+            attributes[.backgroundColor] = codeBackgroundColor
+        }
+        return attributes
+    }
 }

@@ -69,9 +69,12 @@ struct BlockEditorView: View {
             controller.flushDraft(for: controller.focusedBlockID)
             controller.cancelSlash()
             controller.cancelDrag()
+            controller.cancelLinkEditor()
+            controller.formatBar = nil
             controller.focusedBlockID = nil
             controller.draftText = [:]
             controller.draftRichText = [:]
+            controller.typingMarks = [:]
             controller.store = store
         }
         .accessibilityElement(children: .contain)
@@ -116,6 +119,15 @@ struct BlockEditorView: View {
             if let slash = controller.slash {
                 slashOverlay(anchorBlockID: slash.blockID, rows: rows)
             }
+
+            GeometryReader { geo in
+                if let linkEditor = controller.linkEditor {
+                    linkEditorOverlay(linkEditor, containerSize: geo.size)
+                } else if let formatBar = controller.formatBar {
+                    formatBarOverlay(formatBar, containerSize: geo.size)
+                }
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -184,6 +196,52 @@ struct BlockEditorView: View {
         .padding(.top, topOffset)
         .transition(.opacity.combined(with: .move(edge: .top)))
         .zIndex(10)
+    }
+
+    private func formatBarOverlay(_ state: FormatBarState, containerSize: CGSize) -> some View {
+        let barWidth: CGFloat = 140
+        let x = clampedOverlayX(
+            midX: state.anchorMidX,
+            width: barWidth,
+            containerWidth: containerSize.width
+        )
+        let y = max(12, state.anchorMinY - 44)
+
+        return FormatBar(state: state) { type in
+            controller.toggleMark(type)
+        }
+        .position(x: x, y: y)
+        .allowsHitTesting(true)
+        .zIndex(20)
+    }
+
+    private func linkEditorOverlay(_ state: LinkEditorState, containerSize: CGSize) -> some View {
+        let panelWidth: CGFloat = 320
+        let x = clampedOverlayX(
+            midX: state.anchorMidX,
+            width: panelWidth,
+            containerWidth: containerSize.width
+        )
+        let y = max(12, state.anchorMinY - 8)
+
+        return LinkEditorPopover(
+            state: state,
+            onDraftChange: { controller.updateLinkDraft($0) },
+            onApply: { controller.applyLinkEdit() },
+            onRemove: { controller.removeLinkEdit() },
+            onCancel: { controller.cancelLinkEditor() }
+        )
+        .position(x: x, y: y + 72)
+        .allowsHitTesting(true)
+        .zIndex(30)
+    }
+
+    private func clampedOverlayX(midX: CGFloat, width: CGFloat, containerWidth: CGFloat) -> CGFloat {
+        let half = width / 2
+        let padding: CGFloat = 12
+        let minX = padding + half
+        let maxX = max(minX, containerWidth - padding - half)
+        return min(max(midX, minX), maxX)
     }
 
     private func createFirstParagraph() {
