@@ -17,5 +17,6 @@ precondition(workspace.elements.contains { $0.title == "Prototype Canvas" }, "Sa
 precondition(workspace.files.reduce(0) { $0 + $1.leafCount } == 4, "Sample workspace should include generated file leaves")
 
 try runProjectModelChecks()
+try runPersistenceChecks()
 
 print("Model checks passed")

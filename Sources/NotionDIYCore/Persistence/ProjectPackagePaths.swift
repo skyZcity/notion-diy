@@ -1,0 +1,19 @@
+import Foundation
+
+public enum ProjectPackagePaths {
+    public static let manifestFileName = "project.json"
+    public static let pagesDirectoryName = "pages"
+    public static let trashDirectoryName = "trash"
+    public static let assetsDirectoryName = "assets"
+
+    public static func manifestURL(in packageURL: URL) -> URL {
+        packageURL.appendingPathComponent(manifestFileName, isDirectory: false)
+    }
+
+    public static func pageURL(pageID: UUID, in packageURL: URL, isTrashed: Bool) -> URL {
+        let directoryName = isTrashed ? trashDirectoryName : pagesDirectoryName
+        return packageURL
+            .appendingPathComponent(directoryName, isDirectory: true)
+            .appendingPathComponent("\(pageID.uuidString.lowercased()).json", isDirectory: false)
+    }
+}
