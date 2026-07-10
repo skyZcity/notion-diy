@@ -10,10 +10,16 @@ public enum RichTextEditing {
             let clampedEnd = max(0, min(mark.end, limit))
             guard clampedStart < clampedEnd else { continue }
 
-            if mark.type == .link {
+            switch mark.type {
+            case .link:
                 guard let href = mark.href, !href.isEmpty else { continue }
                 cleaned.append(TextMark(type: .link, start: clampedStart, end: clampedEnd, href: href))
-            } else {
+            case .mention:
+                guard let pageID = mark.pageID else { continue }
+                cleaned.append(
+                    TextMark(type: .mention, start: clampedStart, end: clampedEnd, href: nil, pageID: pageID)
+                )
+            case .bold, .italic, .code:
                 cleaned.append(TextMark(type: mark.type, start: clampedStart, end: clampedEnd, href: nil))
             }
         }
@@ -22,12 +28,14 @@ public enum RichTextEditing {
         for mark in cleaned.sorted(by: { lhs, rhs in
             if lhs.type != rhs.type { return lhs.type.rawValue < rhs.type.rawValue }
             if lhs.href != rhs.href { return (lhs.href ?? "") < (rhs.href ?? "") }
+            if lhs.pageID != rhs.pageID { return (lhs.pageID?.uuidString ?? "") < (rhs.pageID?.uuidString ?? "") }
             if lhs.start != rhs.start { return lhs.start < rhs.start }
             return lhs.end < rhs.end
         }) {
             if let last = merged.last,
                last.type == mark.type,
                last.href == mark.href,
+               last.pageID == mark.pageID,
                mark.start <= last.end {
                 merged[merged.count - 1].end = max(last.end, mark.end)
             } else {
@@ -39,7 +47,7 @@ public enum RichTextEditing {
     }
 
     public static func toggle(_ rich: RichText, type: TextMarkType, start: Int, end: Int) -> RichText {
-        guard type != .link else { return normalize(rich) }
+        guard type != .link, type != .mention else { return normalize(rich) }
         guard start < end else { return normalize(rich) }
 
         let clampedStart = max(0, min(start, rich.utf16Count))
@@ -65,6 +73,29 @@ public enum RichTextEditing {
         updatedMarks.append(contentsOf: typeMarks)
 
         return normalize(RichText(plain: rich.plain, marks: updatedMarks))
+    }
+
+    public static func insertMention(
+        _ rich: RichText,
+        at utf16Location: Int,
+        pageID: UUID,
+        title: String
+    ) -> RichText {
+        let nsPlain = rich.plain as NSString
+        let location = max(0, min(utf16Location, nsPlain.length))
+        let insertLength = (title as NSString).length
+        let newPlain = nsPlain.replacingCharacters(in: NSRange(location: location, length: 0), with: title)
+
+        var shiftedMarks: [TextMark] = []
+        for mark in rich.marks {
+            let shifted = shiftMark(mark, insertionLocation: location, insertLength: insertLength)
+            shiftedMarks.append(shifted)
+        }
+        shiftedMarks.append(
+            TextMark(type: .mention, start: location, end: location + insertLength, href: nil, pageID: pageID)
+        )
+
+        return normalize(RichText(plain: newPlain as String, marks: shiftedMarks))
     }
 
     public static func setLink(_ rich: RichText, start: Int, end: Int, href: String) -> RichText {
@@ -105,7 +136,13 @@ public enum RichTextEditing {
     public static func concat(_ left: RichText, _ right: RichText) -> RichText {
         let offset = left.utf16Count
         let shiftedRight = right.marks.map { mark in
-            TextMark(type: mark.type, start: mark.start + offset, end: mark.end + offset, href: mark.href)
+            TextMark(
+                type: mark.type,
+                start: mark.start + offset,
+                end: mark.end + offset,
+                href: mark.href,
+                pageID: mark.pageID
+            )
         }
         return normalize(RichText(plain: left.plain + right.plain, marks: left.marks + shiftedRight))
     }
@@ -121,6 +158,22 @@ public enum RichTextEditing {
 
         let domainPattern = #"^[^\s]+\.[^\s]+(/[^\s]*)?$"#
         return trimmed.range(of: domainPattern, options: .regularExpression) != nil
+    }
+
+    private static func shiftMark(_ mark: TextMark, insertionLocation: Int, insertLength: Int) -> TextMark {
+        var newStart = mark.start
+        var newEnd = mark.end
+
+        if mark.end <= insertionLocation {
+            // unchanged
+        } else if mark.start >= insertionLocation {
+            newStart += insertLength
+            newEnd += insertLength
+        } else {
+            newEnd += insertLength
+        }
+
+        return TextMark(type: mark.type, start: newStart, end: newEnd, href: mark.href, pageID: mark.pageID)
     }
 
     private static func isRangeFullyCovered(marks: [TextMark], start: Int, end: Int) -> Bool {
@@ -161,10 +214,14 @@ public enum RichTextEditing {
                 continue
             }
             if mark.start < start {
-                result.append(TextMark(type: mark.type, start: mark.start, end: start, href: mark.href))
+                result.append(
+                    TextMark(type: mark.type, start: mark.start, end: start, href: mark.href, pageID: mark.pageID)
+                )
             }
             if mark.end > end {
-                result.append(TextMark(type: mark.type, start: end, end: mark.end, href: mark.href))
+                result.append(
+                    TextMark(type: mark.type, start: end, end: mark.end, href: mark.href, pageID: mark.pageID)
+                )
             }
         }
         return result

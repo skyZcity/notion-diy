@@ -569,7 +569,7 @@ final class BlockEditorController: ObservableObject {
     private func activeMarks(in rich: RichText, start: Int, end: Int) -> Set<TextMarkType> {
         guard start < end else { return [] }
         var result: Set<TextMarkType> = []
-        for type in TextMarkType.allCases {
+        for type in TextMarkType.allCases where type != .mention {
             let marks = rich.marks.filter { $0.type == type }
             if isRangeFullyCovered(marks: marks, start: start, end: end) {
                 result.insert(type)
@@ -720,7 +720,8 @@ final class BlockEditorController: ObservableObject {
                     type: mark.type,
                     start: max(0, newStart),
                     end: min(strippedLength, newEnd),
-                    href: mark.href
+                    href: mark.href,
+                    pageID: mark.pageID
                 )
             )
         }

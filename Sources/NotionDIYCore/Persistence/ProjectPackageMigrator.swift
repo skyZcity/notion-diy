@@ -2,7 +2,7 @@ import Foundation
 
 public enum ProjectPackageMigrator {
     public static let supportedManifestSchemaVersion = ProjectManifest.currentSchemaVersion
-    public static let supportedPageDocumentSchemaVersions: Set<Int> = [1, 2]
+    public static let supportedPageDocumentSchemaVersions: Set<Int> = [1, 2, 3]
 
     /// Ensures the package manifest schema is supported. Manifest stays at v1.
     public static func prepareManifestForOpen(schemaVersion: Int) throws {

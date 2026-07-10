@@ -17,7 +17,7 @@ public struct RichText: Codable, Equatable, Sendable {
 }
 
 public enum TextMarkType: String, Codable, Equatable, Sendable, CaseIterable {
-    case bold, italic, code, link
+    case bold, italic, code, link, mention
 }
 
 public struct TextMark: Codable, Equatable, Sendable {
@@ -25,11 +25,13 @@ public struct TextMark: Codable, Equatable, Sendable {
     public var start: Int
     public var end: Int
     public var href: String?
+    public var pageID: UUID?
 
-    public init(type: TextMarkType, start: Int, end: Int, href: String? = nil) {
+    public init(type: TextMarkType, start: Int, end: Int, href: String? = nil, pageID: UUID? = nil) {
         self.type = type
         self.start = start
         self.end = end
         self.href = href
+        self.pageID = pageID
     }
 }

@@ -270,7 +270,7 @@ public struct PageUndoEntry: Codable, Equatable, Sendable {
 }
 
 public struct PageDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
     public static let maxUndoEntries = 20
 
     public var schemaVersion: Int

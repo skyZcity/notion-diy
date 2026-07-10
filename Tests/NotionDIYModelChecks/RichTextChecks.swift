@@ -110,12 +110,13 @@ func checkPackageMigratorAcceptsPageSchemaVersions() throws {
     try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 1)
     try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 1)
     try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 2)
+    try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 3)
 
     do {
-        try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 3)
-        throw CheckFailure(description: "Page schema v3 must be rejected")
+        try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 4)
+        throw CheckFailure(description: "Page schema v4 must be rejected")
     } catch ProjectPackageError.schemaUnsupported(let found, let supported) {
-        try check(found == 3, "Unsupported page schema found version must be 3")
+        try check(found == 4, "Unsupported page schema found version must be 4")
         try check(supported == PageDocument.currentSchemaVersion, "Supported page schema must be current")
     }
 

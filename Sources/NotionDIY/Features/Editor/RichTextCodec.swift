@@ -31,6 +31,8 @@ enum RichTextCodec {
                     continue
                 }
                 result.addAttribute(.link, value: url, range: range)
+            case .mention:
+                continue
             }
         }
 
