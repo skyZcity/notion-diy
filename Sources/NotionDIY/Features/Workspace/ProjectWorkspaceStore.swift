@@ -233,26 +233,26 @@ final class ProjectWorkspaceStore: ObservableObject {
         else {
             return
         }
-        let preservedText = Self.plainText(from: block.content)
+        let preservedRichText = block.content.richText ?? .plain(Self.plainText(from: block.content))
         apply {
             BlockCommands.convertBlockType(
                 pageID: pageID,
                 blockID: blockID,
                 kind: kind,
-                preservedText: preservedText,
+                preservedRichText: preservedRichText,
                 in: &$0
             )
         }
     }
 
-    func updateBlockText(_ blockID: UUID, text: String) {
+    func updateBlockRichText(_ blockID: UUID, richText: RichText) {
         guard let pageID = selectedPageID,
               let document = session.state.pageDocuments[pageID],
               let block = Self.findBlock(id: blockID, in: document.blocks)
         else {
             return
         }
-        let content = Self.replacingText(in: block.content, with: text)
+        let content = Self.replacingRichText(in: block.content, with: richText)
         apply {
             BlockCommands.updateBlockContent(
                 pageID: pageID,
@@ -261,6 +261,10 @@ final class ProjectWorkspaceStore: ObservableObject {
                 in: &$0
             )
         }
+    }
+
+    func updateBlockText(_ blockID: UUID, text: String) {
+        updateBlockRichText(blockID, richText: .plain(text))
     }
 
     func toggleTask(_ blockID: UUID) {
@@ -392,8 +396,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         content.plainString
     }
 
-    private static func replacingText(in content: BlockContent, with text: String) -> BlockContent {
-        let richText = RichText.plain(text)
+    private static func replacingRichText(in content: BlockContent, with richText: RichText) -> BlockContent {
         switch content {
         case .paragraph:
             return .paragraph(text: richText)
@@ -408,9 +411,9 @@ final class ProjectWorkspaceStore: ObservableObject {
         case .quote:
             return .quote(text: richText)
         case .code(let language, _):
-            return .code(language: language, text: text)
+            return .code(language: language, text: richText.plain)
         case .designTask:
-            return .designTask(prompt: text)
+            return .designTask(prompt: richText.plain)
         case .prototypeReference(let designDocumentID, let isResolved):
             return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
         }

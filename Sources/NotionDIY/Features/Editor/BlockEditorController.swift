@@ -165,7 +165,7 @@ final class BlockEditorController: ObservableObject {
                     pageID: pageID,
                     blockID: blockID,
                     kind: kind,
-                    preservedText: preservedText,
+                    preservedRichText: .plain(preservedText),
                     in: &state
                 )
             }

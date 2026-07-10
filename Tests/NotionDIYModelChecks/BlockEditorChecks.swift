@@ -12,7 +12,10 @@ func runBlockEditorChecks() throws {
     checkContentForCommonKindsPreservesText()
     checkSlashCatalogFilteredByQuery()
     checkMergeWithPreviousBlockIsAtomicForUndo()
+    checkMergeConcatenatesRichTextMarks()
     checkConvertBlockTypePreservesChildrenAndText()
+    checkConvertBetweenRichTypesPreservesRichText()
+    checkConvertToCodeKeepsPlainOnly()
     checkFlushBeforeStructureKeepsDraftText()
 }
 
@@ -171,7 +174,7 @@ func checkConvertBlockTypePreservesChildrenAndText() {
         pageID: pageID,
         blockID: parentID,
         kind: .heading1,
-        preservedText: "Keep me",
+        preservedRichText: .plain("Keep me"),
         now: now,
         in: &state
     )
@@ -219,13 +222,92 @@ func checkFlushBeforeStructureKeepsDraftText() {
         pageID: pageID,
         blockID: blockID,
         kind: .heading1,
-        preservedText: draftText,
+        preservedRichText: .plain(draftText),
         now: now,
         in: &state
     )
     precondition(convert.succeeded)
     precondition(state.pageDocuments[pageID]!.blocks[0].content == .heading(level: .one, text: .plain(draftText)))
     precondition(state.pageDocuments[pageID]!.undoStack.count == 2)
+}
+
+func checkMergeConcatenatesRichTextMarks() {
+    let now = Date(timeIntervalSince1970: 1_700_000_530)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000531")!
+    let firstID = UUID(uuidString: "00000000-0000-0000-0000-000000000532")!
+    let secondID = UUID(uuidString: "00000000-0000-0000-0000-000000000533")!
+    let leftRich = RichText(plain: "Hi", marks: [TextMark(type: .bold, start: 0, end: 2, href: nil)])
+    let rightRich = RichText(plain: "Yo", marks: [TextMark(type: .italic, start: 0, end: 2, href: nil)])
+    var state = ProjectState.sample(pages: [(pageID, nil, "Merge Rich")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(id: firstID, content: .paragraph(text: leftRich), createdAt: now, updatedAt: now),
+            Block(id: secondID, content: .paragraph(text: rightRich), createdAt: now, updatedAt: now)
+        ]
+    )
+
+    let merge = BlockCommands.mergeWithPreviousBlock(pageID: pageID, blockID: secondID, in: &state)
+    precondition(merge.succeeded)
+    guard case .paragraph(let merged) = state.pageDocuments[pageID]!.blocks[0].content else {
+        preconditionFailure("Expected merged paragraph content")
+    }
+    precondition(merged.plain == "HiYo")
+    precondition(merged.marks.contains { $0.type == .bold && $0.start == 0 && $0.end == 2 })
+    precondition(merged.marks.contains { $0.type == .italic && $0.start == 2 && $0.end == 4 })
+}
+
+func checkConvertBetweenRichTypesPreservesRichText() {
+    let now = Date(timeIntervalSince1970: 1_700_000_540)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000541")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000542")!
+    let rich = RichText(plain: "Styled", marks: [TextMark(type: .bold, start: 0, end: 6, href: nil)])
+    var state = ProjectState.sample(pages: [(pageID, nil, "Convert Rich")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(id: blockID, content: .paragraph(text: rich), createdAt: now, updatedAt: now)
+        ]
+    )
+
+    let convert = BlockCommands.convertBlockType(
+        pageID: pageID,
+        blockID: blockID,
+        kind: .heading2,
+        preservedRichText: rich,
+        now: now,
+        in: &state
+    )
+    precondition(convert.succeeded)
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .heading(level: .two, text: rich))
+}
+
+func checkConvertToCodeKeepsPlainOnly() {
+    let now = Date(timeIntervalSince1970: 1_700_000_550)
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000551")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000552")!
+    let rich = RichText(plain: "Bold", marks: [TextMark(type: .bold, start: 0, end: 4, href: nil)])
+    var state = ProjectState.sample(pages: [(pageID, nil, "Code Plain")])
+    state.pageDocuments[pageID] = PageDocument(
+        pageID: pageID,
+        contentVersion: 1,
+        blocks: [
+            Block(id: blockID, content: .heading(level: .one, text: rich), createdAt: now, updatedAt: now)
+        ]
+    )
+
+    let convert = BlockCommands.convertBlockType(
+        pageID: pageID,
+        blockID: blockID,
+        kind: .code,
+        preservedRichText: rich,
+        now: now,
+        in: &state
+    )
+    precondition(convert.succeeded)
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .code(language: nil, text: "Bold"))
 }
 
 private extension ProjectState {

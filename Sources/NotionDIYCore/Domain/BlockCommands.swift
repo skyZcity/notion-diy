@@ -165,11 +165,19 @@ public enum BlockCommands {
 
         let previous = location.siblings[location.index - 1]
         let current = location.siblings[location.index]
-        let mergedText = BlockEditorActions.mergeText(
-            plainText(from: previous.content),
-            with: plainText(from: current.content)
-        )
-        let mergedContent = replacingText(in: previous.content, with: mergedText)
+        let mergedRichText: RichText
+        if previous.content.supportsInlineRichText, current.content.supportsInlineRichText,
+           let left = previous.content.richText, let right = current.content.richText
+        {
+            mergedRichText = BlockEditorActions.mergeRichText(left, with: right)
+        } else {
+            let mergedText = BlockEditorActions.mergeText(
+                plainText(from: previous.content),
+                with: plainText(from: current.content)
+            )
+            mergedRichText = .plain(mergedText)
+        }
+        let mergedContent = replacingRichText(in: previous.content, with: mergedRichText)
         let mergedChildren = previous.children + current.children
 
         var workingBlocks = document.blocks
@@ -196,7 +204,7 @@ public enum BlockCommands {
         pageID: UUID,
         blockID: UUID,
         kind: SlashBlockKind,
-        preservedText: String,
+        preservedRichText: RichText,
         now: Date = Date(),
         in state: inout ProjectState
     ) -> CommandResult {
@@ -207,7 +215,10 @@ public enum BlockCommands {
             return .failure(.targetNotFound)
         }
 
-        let content = BlockEditorActions.content(for: kind, text: preservedText)
+        let richText = BlockEditorActions.kindSupportsInlineRichText(kind)
+            ? preservedRichText
+            : .plain(preservedRichText.plain)
+        let content = BlockEditorActions.content(for: kind, richText: richText)
         document.pushUndoSnapshot()
         guard updateContent(of: blockID, to: content, now: now, in: &document.blocks) else {
             return .failure(.targetNotFound)
@@ -249,8 +260,7 @@ public enum BlockCommands {
         content.plainString
     }
 
-    private static func replacingText(in content: BlockContent, with text: String) -> BlockContent {
-        let richText = RichText.plain(text)
+    private static func replacingRichText(in content: BlockContent, with richText: RichText) -> BlockContent {
         switch content {
         case .paragraph:
             return .paragraph(text: richText)
@@ -265,9 +275,9 @@ public enum BlockCommands {
         case .quote:
             return .quote(text: richText)
         case .code(let language, _):
-            return .code(language: language, text: text)
+            return .code(language: language, text: richText.plain)
         case .designTask:
-            return .designTask(prompt: text)
+            return .designTask(prompt: richText.plain)
         case .prototypeReference(let designDocumentID, let isResolved):
             return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
         }

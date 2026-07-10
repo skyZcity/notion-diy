@@ -162,32 +162,53 @@ public enum BlockEditorActions {
         left + right
     }
 
+    public static func mergeRichText(_ left: RichText, with right: RichText) -> RichText {
+        RichTextEditing.concat(left, right)
+    }
+
+    public static func kindSupportsInlineRichText(_ kind: SlashBlockKind) -> Bool {
+        switch kind {
+        case .paragraph, .heading1, .heading2, .heading3, .bulleted, .numbered, .task, .quote:
+            return true
+        case .code, .designTask, .prototypeReference:
+            return false
+        }
+    }
+
     public static func content(
         for kind: SlashBlockKind,
         text: String,
         prototypeID: UUID = UUID()
     ) -> BlockContent {
+        content(for: kind, richText: .plain(text), prototypeID: prototypeID)
+    }
+
+    public static func content(
+        for kind: SlashBlockKind,
+        richText: RichText,
+        prototypeID: UUID = UUID()
+    ) -> BlockContent {
         switch kind {
         case .paragraph:
-            return .paragraph(text: .plain(text))
+            return .paragraph(text: richText)
         case .heading1:
-            return .heading(level: .one, text: .plain(text))
+            return .heading(level: .one, text: richText)
         case .heading2:
-            return .heading(level: .two, text: .plain(text))
+            return .heading(level: .two, text: richText)
         case .heading3:
-            return .heading(level: .three, text: .plain(text))
+            return .heading(level: .three, text: richText)
         case .bulleted:
-            return .bulletedListItem(text: .plain(text))
+            return .bulletedListItem(text: richText)
         case .numbered:
-            return .numberedListItem(text: .plain(text))
+            return .numberedListItem(text: richText)
         case .task:
-            return .task(text: .plain(text), isCompleted: false)
+            return .task(text: richText, isCompleted: false)
         case .quote:
-            return .quote(text: .plain(text))
+            return .quote(text: richText)
         case .code:
-            return .code(language: nil, text: text)
+            return .code(language: nil, text: richText.plain)
         case .designTask:
-            return .designTask(prompt: text)
+            return .designTask(prompt: richText.plain)
         case .prototypeReference:
             return .prototypeReference(designDocumentID: prototypeID, isResolved: false)
         }
