@@ -11,7 +11,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 
 - macOS 15 或更高版本
 - Swift 6
-- 提供 SwiftUI 构建能力的完整 Xcode，或与当前 Swift 及 macOS SDK 匹配的 Command Line Tools
+- 推荐使用提供 SwiftUI 构建能力的完整 Xcode
+- 仅当当前 Command Line Tools 确实包含所需 SwiftUI 宏插件，并与 Swift 及 macOS SDK 匹配时，才可使用独立 Command Line Tools
 
 Apple 工具链会持续更新，建议使用彼此匹配的 Swift、SDK 和开发者目录，不限定为某个唯一的 Xcode 或 Command Line Tools 版本。
 
@@ -35,7 +36,7 @@ swift run NotionDIYModelChecks
 Scripts/check-app-launch.sh
 ```
 
-启动检查脚本会短暂启动应用，并验证应用窗口存在、可见且应用位于前台；检查结束后会关闭该进程。
+启动检查脚本会短暂启动应用，并通过 System Events 查询目标进程及窗口，验证应用窗口存在、可见且应用位于前台；检查结束后会关闭该进程。macOS 可能要求为当前终端授予 Automation（自动化）或辅助功能权限。若拒绝授权，脚本可能报告窗口隐藏或应用未在前台，但这不等同于应用本身启动失败。
 
 ## SwiftPM GUI 应用说明
 
@@ -51,13 +52,13 @@ SwiftPM 的裸 executable 不会自动获得标准 `.app` bundle 的完整激活
 xcode-select -p
 ```
 
-这通常表示当前选中了不完整或与 Swift/macOS SDK 不匹配的 Command Line Tools。若已安装完整 Xcode，可仅对当前命令指定开发者目录：
+这通常表示当前选中的独立 Command Line Tools 不提供 SwiftUI 宏插件，或工具链与 Swift/macOS SDK 不匹配。通常应安装或使用完整 Xcode 的 Developer 目录，而不是反复更新独立 Command Line Tools。若已安装完整 Xcode，可仅对当前命令指定开发者目录：
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 ```
 
-也可以由用户自行切换 `xcode-select`。项目的构建或启动流程不会修改用户的 `xcode-select` 配置。
+`/Applications/Xcode.app` 是默认安装路径；使用 Xcode Beta 或自定义安装位置时，请替换为实际路径。也可以由用户自行切换 `xcode-select`。项目的构建或启动流程不会修改用户的 `xcode-select` 配置。
 
 ## 项目结构
 
