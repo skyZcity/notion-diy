@@ -1,6 +1,11 @@
 import Foundation
 
 public enum ProjectPackageValidator {
+    /// Lightweight structural check used by open panels before a full load.
+    public static func isValidPackage(at packageURL: URL) -> Bool {
+        (try? validatePackageStructure(at: packageURL)) != nil
+    }
+
     public static func validatePackageStructure(at packageURL: URL) throws {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: packageURL.path, isDirectory: &isDirectory),

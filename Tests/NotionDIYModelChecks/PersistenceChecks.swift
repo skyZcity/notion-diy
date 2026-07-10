@@ -13,6 +13,7 @@ func runPersistenceChecks() throws {
     try checkProjectPackageLoadsHealthyPagesWhenOneIsCorrupt()
     try checkProjectPackageSavesHealthyPagesWhenOneIsCorrupt()
     try checkProjectPackageTrashAndRestoreMoves()
+    try checkIsValidPackageDetectsStructure()
 }
 
 func checkAtomicWriterReplacesTargetContentOnSuccess() throws {
@@ -472,6 +473,36 @@ func checkProjectPackageTrashAndRestoreMoves() throws {
     let loaded = try ProjectPackageReader.load(from: packageURL)
     try check(loaded.manifest.trash.isEmpty, "Restored package trash index must be empty")
     try check(loaded.pageDocuments[homeID] != nil, "Restored page document must load")
+}
+
+func checkIsValidPackageDetectsStructure() throws {
+    let missingURL = try makeTemporaryPackageURL()
+    try check(
+        !ProjectPackageValidator.isValidPackage(at: missingURL),
+        "Missing path must not count as a valid package"
+    )
+
+    let emptyDirectory = try makeTemporaryCheckDirectory(named: "empty-package")
+    defer { try? FileManager.default.removeItem(at: emptyDirectory) }
+    let emptyPackage = emptyDirectory.appendingPathComponent("empty.notdiy", isDirectory: true)
+    try FileManager.default.createDirectory(at: emptyPackage, withIntermediateDirectories: true)
+    try check(
+        !ProjectPackageValidator.isValidPackage(at: emptyPackage),
+        "Empty directory must not count as a valid package"
+    )
+
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Valid",
+        now: Date(timeIntervalSince1970: 1_700_000_000),
+        id: fixedUUID("00000000-0000-0000-0000-000000000701")
+    )
+    try check(
+        ProjectPackageValidator.isValidPackage(at: packageURL),
+        "Created default project must count as a valid package"
+    )
 }
 
 private func makeTemporaryPackageURL() throws -> URL {
