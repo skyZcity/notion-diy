@@ -94,7 +94,7 @@ public struct ProjectSnapshot: Equatable, Sendable {
     }
 }
 
-public enum ProjectIssue: Equatable, Sendable {
+public enum ProjectIssue: Error, Equatable, Sendable {
     case missingDocument
     case decodeFailed(String)
     case validationFailed(ProjectDomainError)
