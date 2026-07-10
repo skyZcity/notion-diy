@@ -1,24 +1,39 @@
 import AppKit
 import SwiftUI
 
-struct AppActivationView: View {
-    @State private var hasActivated = false
+struct AppActivationView: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = AppActivationNSView()
+        view.setAccessibilityElement(false)
+        return view
+    }
 
-    var body: some View {
-        Color.clear
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !hasActivated else {
-                    return
-                }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
 
-                hasActivated = true
+@MainActor
+private final class AppActivationNSView: NSView {
+    private static var hasActivated = false
 
-                DispatchQueue.main.async {
-                    NSApp.setActivationPolicy(.regular)
-                    NSApp.activate(ignoringOtherApps: true)
-                    NSApp.windows.first?.makeKeyAndOrderFront(nil)
-                }
-            }
+    private weak var hostWindow: NSWindow?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+
+        hostWindow = window
+
+        guard let hostWindow, !Self.hasActivated else {
+            return
+        }
+
+        Self.hasActivated = true
+
+        guard NSApp.activationPolicy() != .regular else {
+            return
+        }
+
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        hostWindow.makeKeyAndOrderFront(nil)
     }
 }

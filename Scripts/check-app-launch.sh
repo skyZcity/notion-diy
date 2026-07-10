@@ -2,30 +2,52 @@
 
 set -euo pipefail
 
+app_pid=""
+launch_dir=""
+launch_executable=""
+log_path=""
+
+cleanup() {
+    local exit_code=$?
+
+    if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
+        kill "$app_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$app_pid" ]]; then
+        wait "$app_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$launch_executable" ]]; then
+        rm -f "$launch_executable"
+    fi
+    if [[ -n "$launch_dir" ]]; then
+        rmdir "$launch_dir" 2>/dev/null || true
+    fi
+    if [[ -n "$log_path" ]]; then
+        if (( exit_code == 0 )); then
+            rm -f "$log_path"
+        else
+            print -u2 "Log: $log_path"
+        fi
+    fi
+
+    return "$exit_code"
+}
+trap cleanup EXIT
+
 script_dir="${0:A:h}"
 project_root="${script_dir:h}"
 cd "$project_root"
+log_path="$(mktemp "${TMPDIR:-/tmp}/notion-diy-launch-check.XXXXXX")"
 
 swift build
 bin_path="$(swift build --show-bin-path)"
 executable="${bin_path}/NotionDIY"
-log_path="${TMPDIR:-/tmp}/notion-diy-launch-check.log"
 launch_dir="$(mktemp -d "${TMPDIR:-/tmp}/notion-diy-launch-check.XXXXXX")"
 launch_executable="${launch_dir}/NotionDIYLaunchCheck-$$"
 cp "$executable" "$launch_executable"
 
 "$launch_executable" >"$log_path" 2>&1 &
 app_pid=$!
-
-cleanup() {
-    if kill -0 "$app_pid" 2>/dev/null; then
-        kill "$app_pid" 2>/dev/null || true
-    fi
-    wait "$app_pid" 2>/dev/null || true
-    rm -f "$launch_executable"
-    rmdir "$launch_dir" 2>/dev/null || true
-}
-trap cleanup EXIT
 
 for _ in {1..50}; do
     if ! kill -0 "$app_pid" 2>/dev/null; then
@@ -42,7 +64,8 @@ on run argv
         if (count of matchingProcesses) is 0 then return "not-ready"
 
         set targetProcess to item 1 of matchingProcesses
-        if (visible of targetProcess is true) and (frontmost of targetProcess is true) then
+        set windowCount to count of windows of targetProcess
+        if (visible of targetProcess is true) and (frontmost of targetProcess is true) and (windowCount > 0) then
             return "ready"
         end if
     end tell
@@ -60,5 +83,4 @@ APPLESCRIPT
 done
 
 print -u2 "FAIL: NotionDIY stayed hidden or never became frontmost."
-print -u2 "Log: $log_path"
 exit 1
