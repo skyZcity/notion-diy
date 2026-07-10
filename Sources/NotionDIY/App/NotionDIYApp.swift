@@ -6,7 +6,7 @@ struct NotionDIYApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PrototypeWorkspaceView()
+            ProjectWorkspaceView(appModel: appModel)
                 .frame(minWidth: 960, minHeight: 640)
                 .background {
                     AppActivationView()
