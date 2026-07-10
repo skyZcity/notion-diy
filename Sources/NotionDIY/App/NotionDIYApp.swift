@@ -6,6 +6,9 @@ struct NotionDIYApp: App {
         WindowGroup {
             PrototypeWorkspaceView()
                 .frame(minWidth: 960, minHeight: 640)
+                .background {
+                    AppActivationView()
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
