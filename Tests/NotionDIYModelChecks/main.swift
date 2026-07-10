@@ -16,4 +16,6 @@ precondition(workspace.messages.contains { $0.body.contains("Liquid Glass") }, "
 precondition(workspace.elements.contains { $0.title == "Prototype Canvas" }, "Sample workspace should include a prototype canvas")
 precondition(workspace.files.reduce(0) { $0 + $1.leafCount } == 4, "Sample workspace should include generated file leaves")
 
+try runProjectModelChecks()
+
 print("Model checks passed")
