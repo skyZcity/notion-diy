@@ -8,6 +8,7 @@ func runBlockDropChecks() throws {
     checkOutdentPromotesAfterParent()
     checkRejectDropOntoSelfOrDescendant()
     checkSamePositionReturnsNil()
+    checkSiblingMoveDownPastNextSibling()
     checkMoveBlockViaResolvedTargetUpdatesTreeAndUndo()
     checkHorizontalLevelClamped()
 }
@@ -151,6 +152,39 @@ func checkRejectDropOntoSelfOrDescendant() {
         horizontalLevelDelta: 1
     )
     precondition(ontoChild == nil)
+}
+
+func checkSiblingMoveDownPastNextSibling() {
+    let a = UUID(uuidString: "00000000-0000-0000-0000-000000000655")!
+    let b = UUID(uuidString: "00000000-0000-0000-0000-000000000656")!
+    let c = UUID(uuidString: "00000000-0000-0000-0000-000000000657")!
+    let now = Date.distantPast
+    let blocks = [
+        Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
+        Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now),
+        Block(id: c, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+    ]
+    let rows = BlockDropResolver.flatten(blocks)
+
+    let moveBPastC = BlockDropResolver.resolve(
+        rows: rows,
+        draggingBlockID: b,
+        hitRowIndex: 2,
+        vertical: .lowerHalf,
+        horizontalLevelDelta: 0
+    )
+    precondition(moveBPastC?.newParentID == nil)
+    precondition(moveBPastC?.newPosition == 2)
+
+    let moveAPastB = BlockDropResolver.resolve(
+        rows: rows,
+        draggingBlockID: a,
+        hitRowIndex: 1,
+        vertical: .lowerHalf,
+        horizontalLevelDelta: 0
+    )
+    precondition(moveAPastB?.newParentID == nil)
+    precondition(moveAPastB?.newPosition == 1)
 }
 
 func checkSamePositionReturnsNil() {

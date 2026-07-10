@@ -141,11 +141,6 @@ public enum BlockDropResolver {
             return nil
         }
 
-        if candidate.parentID == dragRow.parentID,
-           candidate.position == dragRow.indexAmongSiblings + 1 {
-            return nil
-        }
-
         return BlockDropProposal(
             newParentID: candidate.parentID,
             newPosition: candidate.position,
