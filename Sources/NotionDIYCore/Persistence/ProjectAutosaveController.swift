@@ -43,7 +43,9 @@ public final class ProjectAutosaveController {
     }
 
     /// Cancels pending debounce and waits until dirty state is saved (or a failure leaves dirty).
-    public func flush() async {
+    /// Returns `true` when the session is clean and not in a failed save state.
+    @discardableResult
+    public func flush() async -> Bool {
         debounceTask?.cancel()
         debounceTask = nil
         needsRescheduleAfterSave = false
@@ -63,6 +65,11 @@ public final class ProjectAutosaveController {
                 break
             }
         }
+
+        if case .failed = session.saveStatus {
+            return false
+        }
+        return !session.isDirty
     }
 
     private func startSaveIfNeeded() {

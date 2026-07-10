@@ -5,6 +5,7 @@ import NotionDIYCore
 func runAutosaveChecks() async throws {
     try await checkAutosaveDebouncesConsecutiveEdits()
     try await checkAutosaveFlushPersistsLatestState()
+    try await checkAutosaveFlushReturnsFalseOnFailure()
     try await checkAutosaveFailureKeepsDirty()
     try await checkAutosaveReschedulesWhenDirtyDuringSave()
     try await checkSaveNowDoesNotOverlapConcurrentWrites()
@@ -68,8 +69,9 @@ private func checkAutosaveFlushPersistsLatestState() async throws {
     harness.session.markDirty(from: result)
     controller.scheduleSave()
 
-    await controller.flush()
+    let flushed = await controller.flush()
 
+    try check(flushed, "Successful flush must return true")
     try check(!harness.session.isDirty, "Flush must clear dirty after successful save")
     try check(harness.session.saveStatus == .saved, "Flush must leave saveStatus as saved")
     try check(harness.saver.saveCount >= 1, "Flush must trigger at least one save")
@@ -80,6 +82,36 @@ private func checkAutosaveFlushPersistsLatestState() async throws {
         "Home page must exist after flush"
     )
     try check(home.title == "Flushed Title", "Flush must persist the latest page title")
+}
+
+@MainActor
+private func checkAutosaveFlushReturnsFalseOnFailure() async throws {
+    let harness = try AutosaveCheckHarness(failingSaver: true)
+    defer { harness.cleanup() }
+
+    let controller = ProjectAutosaveController(
+        session: harness.session,
+        debounceNanoseconds: 500_000_000
+    )
+
+    let result = ProjectCommands.renamePage(
+        id: harness.session.homePageID,
+        newTitle: "Flush Fail",
+        in: &harness.session.state
+    )
+    try check(result.succeeded, "Rename before failed flush must succeed")
+    harness.session.markDirty(from: result)
+    controller.scheduleSave()
+
+    let flushed = await controller.flush()
+
+    try check(!flushed, "Failed flush must return false so close/switch can be blocked")
+    try check(harness.session.isDirty, "Failed flush must retain dirty state")
+    if case .failed(let reason) = harness.session.saveStatus {
+        try check(!reason.isEmpty, "Failed flush must expose a non-empty reason")
+    } else {
+        throw CheckFailure(description: "saveStatus must be .failed after flush failure")
+    }
 }
 
 @MainActor

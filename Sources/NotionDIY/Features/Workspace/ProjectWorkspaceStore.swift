@@ -117,9 +117,11 @@ final class ProjectWorkspaceStore: ObservableObject {
         selectedPageID = id
     }
 
-    func flush() async {
-        await autosave.flush()
+    @discardableResult
+    func flush() async -> Bool {
+        let succeeded = await autosave.flush()
         saveStatus = session.saveStatus
+        return succeeded
     }
 
     @discardableResult

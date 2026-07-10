@@ -5,6 +5,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 ## 文档
 
 - [产品与系统设计](docs/superpowers/specs/2026-07-10-notion-diy-product-design.md)
+- [M1A 本地项目模型设计](docs/superpowers/specs/2026-07-10-m1a-local-project-model-design.md)
+- [M1A 实施计划](docs/superpowers/plans/2026-07-10-m1a-local-project-model.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -25,6 +27,38 @@ swift run NotionDIY
 ```
 
 也可以在 Xcode 中打开 `Package.swift`，选择 `NotionDIY` scheme，然后按 `⌘R` 运行。
+
+## 本地项目
+
+应用可在用户选择的位置创建 `.notdiy` 项目包。
+
+### 新建项目
+
+1. 启动应用后，在空状态点击「新建项目」，或使用菜单 **文件 → 新建项目**（`⌘N`；已打开项目时为 `⌥⌘N`）。
+2. 在保存面板中选择位置，并将名称保留为以 `.notdiy` 结尾的包名。
+3. 应用会创建透明目录包，并打开默认首页。
+
+项目包结构：
+
+```text
+Project.notdiy/
+  project.json
+  pages/
+  trash/
+  assets/
+```
+
+### 重新打开
+
+1. 点击「打开项目」，或使用 **文件 → 打开项目**（`⌘O`）。
+2. 选择已有的 `.notdiy` 目录包。
+3. 也可从空状态的「最近项目」列表直接打开。
+
+关闭窗口或退出应用前，应用会 flush 未写入的自动保存；保存失败时会提示「重试」或「取消关闭」，不会提供「丢弃未保存更改」。
+
+### M1A 范围
+
+M1A 支持页面创建、重命名、层级调整、回收站恢复，以及中央区域的嵌套块结构只读预览。当前不提供块文本编辑；完整块编辑器将在 M1B 实现。
 
 ## 验证
 
@@ -62,8 +96,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 
 ## 项目结构
 
-- `Sources/NotionDIY/App/`：应用入口、场景与窗口激活
-- `Sources/NotionDIY/Features/Prototype/`：原型工作区、AI 对话、预览画布与文件树
+- `Sources/NotionDIY/App/`：应用入口、场景、窗口激活与关闭前 flush
+- `Sources/NotionDIY/Features/Workspace/`：本地项目工作区
+- `Sources/NotionDIY/Features/Pages/`：页面树与回收站
+- `Sources/NotionDIY/Features/Editor/`：块结构只读预览
+- `Sources/NotionDIY/Features/Prototype/`：原型工作区样例（后续里程碑迁移）
 - `Sources/NotionDIY/DesignSystem/`：共享材质、样式与 Liquid Glass 兼容辅助
 - `Sources/NotionDIYCore/Domain/`：与界面解耦的核心领域模型
+- `Sources/NotionDIYCore/Persistence/`：`.notdiy` 包读写与自动保存
 - `Tests/NotionDIYModelChecks/`：可执行的模型检查

@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct NotionDIYApp: App {
+    @NSApplicationDelegateAdaptor(NotionDIYAppDelegate.self) private var appDelegate
     @StateObject private var appModel = AppWorkspaceModel()
     @FocusedValue(\.pageTreeCommands) private var pageTreeCommands
 
@@ -13,6 +14,9 @@ struct NotionDIYApp: App {
                     AppActivationView()
                 }
                 .onAppear {
+                    appDelegate.prepareToClose = {
+                        await appModel.flushPendingSaves()
+                    }
                     NSApp.windows.forEach { $0.title = appModel.windowTitle }
                 }
                 .onChange(of: appModel.windowTitle) { _, title in

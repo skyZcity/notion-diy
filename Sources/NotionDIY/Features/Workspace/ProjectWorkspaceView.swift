@@ -7,22 +7,29 @@ struct ProjectWorkspaceView: View {
     var body: some View {
         Group {
             if let session = appModel.session {
-                OpenedProjectWorkspaceView(session: session)
+                OpenedProjectWorkspaceView(appModel: appModel, session: session)
                     .id(session.packageURL)
             } else {
                 EmptyProjectWorkspaceView(appModel: appModel)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ProjectCloseGuard {
+                await appModel.flushPendingSaves()
+            }
+        }
     }
 }
 
 // MARK: - Opened project
 
 private struct OpenedProjectWorkspaceView: View {
+    @ObservedObject var appModel: AppWorkspaceModel
     @StateObject private var store: ProjectWorkspaceStore
 
-    init(session: ProjectSession) {
+    init(appModel: AppWorkspaceModel, session: ProjectSession) {
+        self.appModel = appModel
         _store = StateObject(wrappedValue: ProjectWorkspaceStore(session: session))
     }
 
@@ -55,6 +62,16 @@ private struct OpenedProjectWorkspaceView: View {
                     .frame(width: 320)
                     .background(.bar)
             }
+        }
+        .onAppear {
+            let workspaceStore = store
+            appModel.flushHandler = { [weak workspaceStore] in
+                guard let workspaceStore else { return true }
+                return await workspaceStore.flush()
+            }
+        }
+        .onDisappear {
+            appModel.flushHandler = nil
         }
     }
 
