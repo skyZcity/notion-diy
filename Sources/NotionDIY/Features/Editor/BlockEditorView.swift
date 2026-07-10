@@ -1,5 +1,13 @@
 import NotionDIYCore
 import SwiftUI
+import UniformTypeIdentifiers
+
+private struct BlockRowFrameKey: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
 
 /// Focused undo/redo actions so the app Edit menu can target the block editor.
 struct BlockEditorCommandActions {
@@ -94,21 +102,13 @@ struct BlockEditorView: View {
                 if rows.isEmpty {
                     emptyPageState
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(rows) { row in
-                                BlockEditorRow(
-                                    block: row.block,
-                                    depth: row.depth,
-                                    controller: controller,
-                                    store: store,
-                                    isInDraggingSubtree: draggingSubtree.contains(row.block.id)
-                                )
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, 80)
-                    }
+                    BlockEditorBlockList(
+                        rows: rows,
+                        documentBlocks: document.blocks,
+                        controller: controller,
+                        store: store,
+                        draggingSubtree: draggingSubtree
+                    )
                 }
             }
 
@@ -236,7 +236,52 @@ struct BlockEditorView: View {
     }
 }
 
-private struct FlattenedEditorBlock: Identifiable {
+private struct BlockEditorBlockList: View {
+    let rows: [FlattenedEditorBlock]
+    let documentBlocks: [Block]
+    @ObservedObject var controller: BlockEditorController
+    let store: ProjectWorkspaceStore
+    let draggingSubtree: Set<UUID>
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 6) {
+                ForEach(rows) { row in
+                    BlockEditorRow(
+                        block: row.block,
+                        depth: row.depth,
+                        controller: controller,
+                        store: store,
+                        isInDraggingSubtree: draggingSubtree.contains(row.block.id)
+                    )
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: BlockRowFrameKey.self,
+                                value: [row.block.id: geo.frame(in: .named("blockEditor"))]
+                            )
+                        }
+                    )
+                }
+            }
+            .coordinateSpace(name: "blockEditor")
+            .onPreferenceChange(BlockRowFrameKey.self) { controller.rowFrames = $0 }
+            .onDrop(
+                of: [UTType.text, UTType.plainText, UTType.utf8PlainText],
+                delegate: BlockEditorDropDelegate(
+                    rows: rows,
+                    documentBlocks: documentBlocks,
+                    controller: controller,
+                    coordinateSpaceName: "blockEditor"
+                )
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 80)
+        }
+    }
+}
+
+struct FlattenedEditorBlock: Identifiable {
     let block: Block
     let depth: Int
     var id: UUID { block.id }
