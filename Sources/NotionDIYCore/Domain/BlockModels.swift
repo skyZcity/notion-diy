@@ -15,7 +15,7 @@ public enum BlockContent: Codable, Equatable, Sendable {
     case quote(String)
     case code(language: String?, text: String)
     case designTask(String)
-    case prototypeReference(designDocumentID: UUID)
+    case prototypeReference(designDocumentID: UUID, isResolved: Bool)
 }
 
 public struct Block: Identifiable, Codable, Equatable, Sendable {

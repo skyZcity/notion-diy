@@ -59,7 +59,7 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000018"),
-            content: .prototypeReference(designDocumentID: pageID),
+            content: .prototypeReference(designDocumentID: pageID, isResolved: false),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -100,10 +100,11 @@ func runProjectModelChecks() throws {
     }
     try check(language == nil, "Code content should round trip a nil language")
     try check(text == "let value = 1", "Code content should round trip its text")
-    guard case let .prototypeReference(designDocumentID: designDocumentID) = decodedDocument.blocks[7].content else {
-        throw CheckFailure(description: "Prototype reference should retain its designDocumentID label")
+    guard case let .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved) = decodedDocument.blocks[7].content else {
+        throw CheckFailure(description: "Prototype reference should retain its designDocumentID and isResolved labels")
     }
     try check(designDocumentID == pageID, "Prototype reference should round trip its document ID")
+    try check(isResolved == false, "Unresolved prototype reference should remain unresolved after a JSON round trip")
     guard case let .inserted(blockID: insertedBlockID) = decodedDocument.undoStack[0] else {
         throw CheckFailure(description: "Inserted history should retain its blockID label")
     }
