@@ -21,5 +21,6 @@ try runPersistenceChecks()
 try await runAutosaveChecks()
 try runBlockEditorChecks()
 try runBlockDropChecks()
+try runRichTextChecks()
 
 print("Model checks passed")
