@@ -82,6 +82,10 @@ struct BlockEditorView: View {
     @ViewBuilder
     private func editorContent(for document: PageDocument) -> some View {
         let rows = Self.flattenedRows(from: document.blocks)
+        let draggingSubtree: Set<UUID> = {
+            guard let id = controller.draggingBlockID else { return [] }
+            return Self.descendantIDs(of: id, in: document.blocks)
+        }()
 
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 14) {
@@ -97,7 +101,8 @@ struct BlockEditorView: View {
                                     block: row.block,
                                     depth: row.depth,
                                     controller: controller,
-                                    store: store
+                                    store: store,
+                                    isInDraggingSubtree: draggingSubtree.contains(row.block.id)
                                 )
                             }
                         }
@@ -211,6 +216,23 @@ struct BlockEditorView: View {
             [FlattenedEditorBlock(block: block, depth: depth)]
                 + flattenedRows(from: block.children, depth: depth + 1)
         }
+    }
+
+    private static func descendantIDs(of blockID: UUID, in blocks: [Block]) -> Set<UUID> {
+        guard let block = findBlock(id: blockID, in: blocks) else { return [] }
+        return Set(collectSubtreeIDs(from: block))
+    }
+
+    private static func collectSubtreeIDs(from block: Block) -> [UUID] {
+        [block.id] + block.children.flatMap { collectSubtreeIDs(from: $0) }
+    }
+
+    private static func findBlock(id: UUID, in blocks: [Block]) -> Block? {
+        for block in blocks {
+            if block.id == id { return block }
+            if let nested = findBlock(id: id, in: block.children) { return nested }
+        }
+        return nil
     }
 }
 

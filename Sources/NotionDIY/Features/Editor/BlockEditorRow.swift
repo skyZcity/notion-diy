@@ -8,6 +8,7 @@ struct BlockEditorRow: View {
     let depth: Int
     @ObservedObject var controller: BlockEditorController
     let store: ProjectWorkspaceStore
+    let isInDraggingSubtree: Bool
 
     @FocusState private var isFocused: Bool
 
@@ -22,8 +23,18 @@ struct BlockEditorRow: View {
         )
     }
 
+    private var showsDropIndicator: Bool {
+        controller.dropProposal?.indicatorRowID == block.id
+    }
+
+    private var indicatorAlignment: Alignment {
+        controller.dropProposal?.indicatorSlot == .upperHalf ? .top : .bottom
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            BlockDragHandle(blockID: block.id, controller: controller)
+
             Text(typeLabel)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -106,6 +117,19 @@ struct BlockEditorRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .padding(.leading, CGFloat(depth) * 18)
+        .opacity(isInDraggingSubtree ? 0.35 : 1)
+        .overlay(alignment: indicatorAlignment) {
+            if showsDropIndicator {
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(
+                        .leading,
+                        CGFloat(controller.dropProposal?.indentDepth ?? depth)
+                            * CGFloat(BlockDropResolver.indentWidthPoints)
+                    )
+            }
+        }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(isSelected ? Color.accentColor.opacity(0.08) : Color.clear)
