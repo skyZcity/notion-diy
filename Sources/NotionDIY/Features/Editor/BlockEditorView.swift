@@ -191,7 +191,7 @@ struct BlockEditorView: View {
         let now = Date()
         let block = Block(
             id: newID,
-            content: .paragraph(text: ""),
+            content: .paragraph(text: .plain("")),
             createdAt: now,
             updatedAt: now
         )

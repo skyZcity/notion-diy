@@ -83,7 +83,11 @@ public final class ProjectSession {
         saver: any ProjectPackageSaving = DefaultProjectPackageSaver()
     ) throws -> ProjectSession {
         let state = try ProjectPackageReader.load(from: packageURL)
-        return ProjectSession(packageURL: packageURL, state: state, saver: saver)
+        let session = ProjectSession(packageURL: packageURL, state: state, saver: saver)
+        if !state.schemaMigratedPageIDs.isEmpty {
+            session.markPagesDirty(state.schemaMigratedPageIDs)
+        }
+        return session
     }
 
     public static func create(
@@ -112,6 +116,11 @@ public final class ProjectSession {
         dirtyPageIDs.formUnion(result.dirtyPageIDs)
         movedToTrash.formUnion(result.movedToTrash)
         restoredFromTrash.formUnion(result.restoredFromTrash)
+    }
+
+    public func markPagesDirty(_ pageIDs: Set<UUID>) {
+        guard !pageIDs.isEmpty else { return }
+        dirtyPageIDs.formUnion(pageIDs)
     }
 
     /// Immediately persists any dirty state. Safe to call from autosave or UI flush paths.

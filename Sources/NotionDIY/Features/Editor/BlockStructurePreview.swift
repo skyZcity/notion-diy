@@ -197,10 +197,10 @@ private extension BlockContent {
              .bulletedListItem(let text),
              .numberedListItem(let text),
              .quote(let text):
-            return text.isEmpty ? "（空）" : text
+            return text.plain.isEmpty ? "（空）" : text.plain
         case .task(let text, let isCompleted):
             let prefix = isCompleted ? "✓ " : "○ "
-            let body = text.isEmpty ? "（空任务）" : text
+            let body = text.plain.isEmpty ? "（空任务）" : text.plain
             return prefix + body
         case .code(let language, let text):
             let langPrefix: String

@@ -35,8 +35,8 @@ func checkIndentTargetUsesPreviousSibling() {
     let a = UUID(uuidString: "00000000-0000-0000-0000-000000000402")!
     let b = UUID(uuidString: "00000000-0000-0000-0000-000000000403")!
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: .distantPast, updatedAt: .distantPast),
-        Block(id: b, content: .paragraph(text: "B"), createdAt: .distantPast, updatedAt: .distantPast)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: .distantPast, updatedAt: .distantPast),
+        Block(id: b, content: .paragraph(text: .plain("B")), createdAt: .distantPast, updatedAt: .distantPast)
     ]
     let target = BlockEditorActions.indentTarget(for: b, in: blocks)
     precondition(target?.newParentID == a)
@@ -46,7 +46,7 @@ func checkIndentTargetUsesPreviousSibling() {
 func checkIndentTargetNilForFirstSibling() {
     let a = UUID(uuidString: "00000000-0000-0000-0000-000000000410")!
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: .distantPast, updatedAt: .distantPast)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: .distantPast, updatedAt: .distantPast)
     ]
     precondition(BlockEditorActions.indentTarget(for: a, in: blocks) == nil)
 }
@@ -58,14 +58,14 @@ func checkOutdentTargetPromotesAfterParent() {
     let blocks = [
         Block(
             id: parent,
-            content: .paragraph(text: "Parent"),
+            content: .paragraph(text: .plain("Parent")),
             children: [
-                Block(id: child, content: .paragraph(text: "Child"), createdAt: .distantPast, updatedAt: .distantPast)
+                Block(id: child, content: .paragraph(text: .plain("Child")), createdAt: .distantPast, updatedAt: .distantPast)
             ],
             createdAt: .distantPast,
             updatedAt: .distantPast
         ),
-        Block(id: uncle, content: .paragraph(text: "Uncle"), createdAt: .distantPast, updatedAt: .distantPast)
+        Block(id: uncle, content: .paragraph(text: .plain("Uncle")), createdAt: .distantPast, updatedAt: .distantPast)
     ]
     let target = BlockEditorActions.outdentTarget(for: child, in: blocks)
     precondition(target?.newParentID == nil)
@@ -75,7 +75,7 @@ func checkOutdentTargetPromotesAfterParent() {
 func checkOutdentTargetNilAtRoot() {
     let a = UUID(uuidString: "00000000-0000-0000-0000-000000000430")!
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: .distantPast, updatedAt: .distantPast)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: .distantPast, updatedAt: .distantPast)
     ]
     precondition(BlockEditorActions.outdentTarget(for: a, in: blocks) == nil)
 }
@@ -100,14 +100,14 @@ func checkContentForPrototypeReferenceIsUnresolved() {
 }
 
 func checkContentForCommonKindsPreservesText() {
-    precondition(BlockEditorActions.content(for: .paragraph, text: "P") == .paragraph(text: "P"))
-    precondition(BlockEditorActions.content(for: .heading1, text: "H1") == .heading(level: .one, text: "H1"))
-    precondition(BlockEditorActions.content(for: .heading2, text: "H2") == .heading(level: .two, text: "H2"))
-    precondition(BlockEditorActions.content(for: .heading3, text: "H3") == .heading(level: .three, text: "H3"))
-    precondition(BlockEditorActions.content(for: .bulleted, text: "B") == .bulletedListItem(text: "B"))
-    precondition(BlockEditorActions.content(for: .numbered, text: "N") == .numberedListItem(text: "N"))
-    precondition(BlockEditorActions.content(for: .task, text: "T") == .task(text: "T", isCompleted: false))
-    precondition(BlockEditorActions.content(for: .quote, text: "Q") == .quote(text: "Q"))
+    precondition(BlockEditorActions.content(for: .paragraph, text: "P") == .paragraph(text: .plain("P")))
+    precondition(BlockEditorActions.content(for: .heading1, text: "H1") == .heading(level: .one, text: .plain("H1")))
+    precondition(BlockEditorActions.content(for: .heading2, text: "H2") == .heading(level: .two, text: .plain("H2")))
+    precondition(BlockEditorActions.content(for: .heading3, text: "H3") == .heading(level: .three, text: .plain("H3")))
+    precondition(BlockEditorActions.content(for: .bulleted, text: "B") == .bulletedListItem(text: .plain("B")))
+    precondition(BlockEditorActions.content(for: .numbered, text: "N") == .numberedListItem(text: .plain("N")))
+    precondition(BlockEditorActions.content(for: .task, text: "T") == .task(text: .plain("T"), isCompleted: false))
+    precondition(BlockEditorActions.content(for: .quote, text: "Q") == .quote(text: .plain("Q")))
     precondition(BlockEditorActions.content(for: .code, text: "C") == .code(language: nil, text: "C"))
     precondition(BlockEditorActions.content(for: .designTask, text: "D") == .designTask(prompt: "D"))
 }
@@ -132,7 +132,7 @@ func checkMergeWithPreviousBlockIsAtomicForUndo() {
     let merge = BlockCommands.mergeWithPreviousBlock(pageID: pageID, blockID: secondID, in: &state)
     precondition(merge.succeeded)
     precondition(state.pageDocuments[pageID]!.blocks.count == 1)
-    precondition(state.pageDocuments[pageID]!.blocks[0].content == .paragraph(text: "HelloWorld"))
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .paragraph(text: .plain("HelloWorld")))
     precondition(state.pageDocuments[pageID]!.undoStack.count == 1)
 
     let undo = BlockCommands.undoLastBlockChange(pageID: pageID, in: &state)
@@ -152,11 +152,11 @@ func checkConvertBlockTypePreservesChildrenAndText() {
         blocks: [
             Block(
                 id: parentID,
-                content: .paragraph(text: "Keep me"),
+                content: .paragraph(text: .plain("Keep me")),
                 children: [
                     Block(
                         id: childID,
-                        content: .quote(text: "Child"),
+                        content: .quote(text: .plain("Child")),
                         createdAt: now,
                         updatedAt: now
                     )
@@ -179,10 +179,10 @@ func checkConvertBlockTypePreservesChildrenAndText() {
     let document = state.pageDocuments[pageID]!
     precondition(document.undoStack.count == 1)
     precondition(document.blocks.count == 1)
-    precondition(document.blocks[0].content == .heading(level: .one, text: "Keep me"))
+    precondition(document.blocks[0].content == .heading(level: .one, text: .plain("Keep me")))
     precondition(document.blocks[0].children.count == 1)
     precondition(document.blocks[0].children[0].id == childID)
-    precondition(document.blocks[0].children[0].content == .quote(text: "Child"))
+    precondition(document.blocks[0].children[0].content == .quote(text: .plain("Child")))
 }
 
 func checkFlushBeforeStructureKeepsDraftText() {
@@ -198,7 +198,7 @@ func checkFlushBeforeStructureKeepsDraftText() {
         blocks: [
             Block(
                 id: blockID,
-                content: .paragraph(text: "Stale"),
+                content: .paragraph(text: .plain("Stale")),
                 createdAt: now,
                 updatedAt: now
             )
@@ -209,7 +209,7 @@ func checkFlushBeforeStructureKeepsDraftText() {
     let flush = BlockCommands.updateBlockContent(
         pageID: pageID,
         blockID: blockID,
-        content: .paragraph(text: draftText),
+        content: .paragraph(text: .plain(draftText)),
         now: now,
         in: &state
     )
@@ -224,7 +224,7 @@ func checkFlushBeforeStructureKeepsDraftText() {
         in: &state
     )
     precondition(convert.succeeded)
-    precondition(state.pageDocuments[pageID]!.blocks[0].content == .heading(level: .one, text: draftText))
+    precondition(state.pageDocuments[pageID]!.blocks[0].content == .heading(level: .one, text: .plain(draftText)))
     precondition(state.pageDocuments[pageID]!.undoStack.count == 2)
 }
 
@@ -243,8 +243,8 @@ private extension ProjectState {
             pageID: pageID,
             contentVersion: 1,
             blocks: [
-                Block(id: firstID, content: .paragraph(text: "Hello"), createdAt: now, updatedAt: now),
-                Block(id: secondID, content: .paragraph(text: "World"), createdAt: now, updatedAt: now)
+                Block(id: firstID, content: .paragraph(text: .plain("Hello")), createdAt: now, updatedAt: now),
+                Block(id: secondID, content: .paragraph(text: .plain("World")), createdAt: now, updatedAt: now)
             ]
         )
         return state

@@ -158,21 +158,26 @@ public struct ProjectState: Equatable, Sendable {
     public var manifest: ProjectManifest
     public var pageDocuments: [UUID: PageDocument]
     public var pageIssues: [UUID: ProjectIssue]
+    /// Page IDs upgraded from schema v1→v2 during load; not persisted.
+    public var schemaMigratedPageIDs: Set<UUID>
 
     public init(
         manifest: ProjectManifest,
         pageDocuments: [UUID: PageDocument] = [:],
-        pageIssues: [UUID: ProjectIssue] = [:]
+        pageIssues: [UUID: ProjectIssue] = [:],
+        schemaMigratedPageIDs: Set<UUID> = []
     ) {
         self.manifest = manifest
         self.pageDocuments = pageDocuments
         self.pageIssues = pageIssues
+        self.schemaMigratedPageIDs = schemaMigratedPageIDs
     }
 
     public init(snapshot: ProjectSnapshot, pageIssues: [UUID: ProjectIssue] = [:]) {
         self.manifest = snapshot.manifest
         self.pageDocuments = snapshot.pages.merging(snapshot.trashedPages) { active, _ in active }
         self.pageIssues = pageIssues
+        self.schemaMigratedPageIDs = []
     }
 
     public var snapshot: ProjectSnapshot {

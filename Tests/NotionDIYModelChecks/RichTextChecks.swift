@@ -8,6 +8,8 @@ func runRichTextChecks() throws {
     checkNormalizeDropsOutOfBoundsAndMergesAdjacent()
     checkConcatShiftsMarks()
     checkUTF16EmojiBoundary()
+    try checkPackageMigratorAcceptsPageSchemaVersions()
+    try checkLegacyStringParagraphDecodesAsRichText()
 }
 
 func checkToggleBoldAddsAndRemovesMark() {
@@ -68,4 +70,81 @@ func checkUTF16EmojiBoundary() {
     var rich = RichText(plain: plain, marks: [])
     rich = RichTextEditing.toggle(rich, type: .bold, start: 2, end: 3)
     precondition(rich.marks[0].start == 2 && rich.marks[0].end == 3)
+}
+
+func checkPackageMigratorAcceptsPageSchemaVersions() throws {
+    try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 1)
+    try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 1)
+    try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 2)
+
+    do {
+        try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 3)
+        throw CheckFailure(description: "Page schema v3 must be rejected")
+    } catch ProjectPackageError.schemaUnsupported(let found, let supported) {
+        try check(found == 3, "Unsupported page schema found version must be 3")
+        try check(supported == PageDocument.currentSchemaVersion, "Supported page schema must be current")
+    }
+
+    do {
+        try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 2)
+        throw CheckFailure(description: "Manifest schema v2 must be rejected")
+    } catch ProjectPackageError.schemaUnsupported(let found, let supported) {
+        try check(found == 2, "Unsupported manifest schema found version must be 2")
+        try check(supported == ProjectManifest.currentSchemaVersion, "Supported manifest schema must stay at 1")
+    }
+}
+
+func checkLegacyStringParagraphDecodesAsRichText() throws {
+    let pageID = fixedUUID("00000000-0000-0000-0000-000000000701")
+    let blockID = fixedUUID("00000000-0000-0000-0000-000000000702")
+    let legacyJSON = """
+    {
+      "schemaVersion": 1,
+      "pageID": "\(pageID.uuidString)",
+      "contentVersion": 1,
+      "blocks": [
+        {
+          "id": "\(blockID.uuidString)",
+          "content": {
+            "paragraph": {
+              "text": "Legacy plain text"
+            }
+          },
+          "children": [],
+          "createdAt": "2024-11-14T22:13:20Z",
+          "updatedAt": "2024-11-14T22:13:20Z"
+        }
+      ],
+      "undoStack": []
+    }
+    """
+
+    let document = try JSONDecoder.projectDecoder.decode(
+        PageDocument.self,
+        from: Data(legacyJSON.utf8)
+    )
+    try check(document.schemaVersion == 1, "Legacy JSON should decode with schema v1")
+    try check(document.blocks.count == 1, "Legacy page should decode one block")
+    try check(
+        document.blocks[0].content == .paragraph(text: .plain("Legacy plain text")),
+        "Legacy string paragraph text should decode as RichText.plain"
+    )
+    try check(document.blocks[0].content.plainString == "Legacy plain text", "plainString should expose legacy text")
+
+    let blockJSON = """
+    {
+      "id": "\(blockID.uuidString)",
+      "content": {
+        "quote": {
+          "text": "Still a string"
+        }
+      },
+      "children": [],
+      "createdAt": "2024-11-14T22:13:20Z",
+      "updatedAt": "2024-11-14T22:13:20Z"
+    }
+    """
+    let block = try JSONDecoder.projectDecoder.decode(Block.self, from: Data(blockJSON.utf8))
+    try check(block.content == .quote(text: .plain("Still a string")), "Legacy quote text should decode as RichText")
+    try check(block.content.supportsInlineRichText, "Quote blocks should support inline rich text")
 }

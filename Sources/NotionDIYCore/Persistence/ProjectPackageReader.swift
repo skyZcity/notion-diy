@@ -9,11 +9,15 @@ public enum ProjectPackageReader {
 
         var pageDocuments: [UUID: PageDocument] = [:]
         var pageIssues: [UUID: ProjectIssue] = [:]
+        var schemaMigratedPageIDs: Set<UUID> = []
 
         for record in manifest.pages {
             switch loadPageDocument(pageID: record.id, packageURL: packageURL, isTrashed: false) {
-            case .success(let document):
+            case .success(let document, let migrated):
                 pageDocuments[record.id] = document
+                if migrated {
+                    schemaMigratedPageIDs.insert(record.id)
+                }
             case .failure(let issue):
                 pageIssues[record.id] = issue
             }
@@ -21,8 +25,11 @@ public enum ProjectPackageReader {
 
         for record in manifest.trash {
             switch loadPageDocument(pageID: record.id, packageURL: packageURL, isTrashed: true) {
-            case .success(let document):
+            case .success(let document, let migrated):
                 pageDocuments[record.id] = document
+                if migrated {
+                    schemaMigratedPageIDs.insert(record.id)
+                }
             case .failure(let issue):
                 pageIssues[record.id] = issue
             }
@@ -31,7 +38,8 @@ public enum ProjectPackageReader {
         return ProjectState(
             manifest: manifest,
             pageDocuments: pageDocuments,
-            pageIssues: pageIssues
+            pageIssues: pageIssues,
+            schemaMigratedPageIDs: schemaMigratedPageIDs
         )
     }
 
@@ -44,7 +52,7 @@ public enum ProjectPackageReader {
         do {
             let data = try Data(contentsOf: manifestURL)
             let manifest = try JSONDecoder.projectDecoder.decode(ProjectManifest.self, from: data)
-            try ProjectPackageMigrator.prepareForOpen(schemaVersion: manifest.schemaVersion)
+            try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: manifest.schemaVersion)
             return manifest
         } catch let error as ProjectPackageError {
             throw error
@@ -53,11 +61,16 @@ public enum ProjectPackageReader {
         }
     }
 
+    private enum PageLoadResult {
+        case success(PageDocument, migrated: Bool)
+        case failure(ProjectIssue)
+    }
+
     private static func loadPageDocument(
         pageID: UUID,
         packageURL: URL,
         isTrashed: Bool
-    ) -> Result<PageDocument, ProjectIssue> {
+    ) -> PageLoadResult {
         let fileURL = ProjectPackagePaths.pageURL(pageID: pageID, in: packageURL, isTrashed: isTrashed)
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return .failure(.missingDocument)
@@ -70,13 +83,17 @@ public enum ProjectPackageReader {
 
         do {
             let data = try Data(contentsOf: fileURL)
-            let document = try JSONDecoder.projectDecoder.decode(PageDocument.self, from: data)
+            var document = try JSONDecoder.projectDecoder.decode(PageDocument.self, from: data)
+            let needsSchemaMigration = document.schemaVersion == 1
             try ProjectPackageValidator.validatePageDocument(
                 document,
                 expectedPageID: pageID,
                 fileURL: fileURL
             )
-            return .success(document)
+            if needsSchemaMigration {
+                document.schemaVersion = PageDocument.currentSchemaVersion
+            }
+            return .success(document, migrated: needsSchemaMigration)
         } catch let error as ProjectPackageError {
             switch error {
             case .pageIDMismatch(let expected, let found):

@@ -246,36 +246,24 @@ public enum BlockCommands {
     }
 
     private static func plainText(from content: BlockContent) -> String {
-        switch content {
-        case .paragraph(let text),
-             .heading(_, let text),
-             .bulletedListItem(let text),
-             .numberedListItem(let text),
-             .task(let text, _),
-             .quote(let text),
-             .code(_, let text):
-            return text
-        case .designTask(let prompt):
-            return prompt
-        case .prototypeReference:
-            return ""
-        }
+        content.plainString
     }
 
     private static func replacingText(in content: BlockContent, with text: String) -> BlockContent {
+        let richText = RichText.plain(text)
         switch content {
         case .paragraph:
-            return .paragraph(text: text)
+            return .paragraph(text: richText)
         case .heading(let level, _):
-            return .heading(level: level, text: text)
+            return .heading(level: level, text: richText)
         case .bulletedListItem:
-            return .bulletedListItem(text: text)
+            return .bulletedListItem(text: richText)
         case .numberedListItem:
-            return .numberedListItem(text: text)
+            return .numberedListItem(text: richText)
         case .task(_, let isCompleted):
-            return .task(text: text, isCompleted: isCompleted)
+            return .task(text: richText, isCompleted: isCompleted)
         case .quote:
-            return .quote(text: text)
+            return .quote(text: richText)
         case .code(let language, _):
             return .code(language: language, text: text)
         case .designTask:

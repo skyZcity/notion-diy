@@ -21,14 +21,14 @@ func checkFlattenRowsExposeParentAndIndex() {
     let blocks = [
         Block(
             id: parent,
-            content: .paragraph(text: "P"),
+            content: .paragraph(text: .plain("P")),
             children: [
-                Block(id: child, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+                Block(id: child, content: .paragraph(text: .plain("C")), createdAt: now, updatedAt: now)
             ],
             createdAt: now,
             updatedAt: now
         ),
-        Block(id: uncle, content: .paragraph(text: "U"), createdAt: now, updatedAt: now)
+        Block(id: uncle, content: .paragraph(text: .plain("U")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
     precondition(rows.count == 3)
@@ -43,9 +43,9 @@ func checkSiblingReorderBeforeAndAfter() {
     let c = UUID(uuidString: "00000000-0000-0000-0000-000000000612")!
     let now = Date.distantPast
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
-        Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now),
-        Block(id: c, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: now, updatedAt: now),
+        Block(id: b, content: .paragraph(text: .plain("B")), createdAt: now, updatedAt: now),
+        Block(id: c, content: .paragraph(text: .plain("C")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
 
@@ -75,8 +75,8 @@ func checkIndentBecomesLastChild() {
     let b = UUID(uuidString: "00000000-0000-0000-0000-000000000621")!
     let now = Date.distantPast
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
-        Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: now, updatedAt: now),
+        Block(id: b, content: .paragraph(text: .plain("B")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
     let indent = BlockDropResolver.resolve(
@@ -98,14 +98,14 @@ func checkOutdentPromotesAfterParent() {
     let blocks = [
         Block(
             id: parent,
-            content: .paragraph(text: "P"),
+            content: .paragraph(text: .plain("P")),
             children: [
-                Block(id: child, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+                Block(id: child, content: .paragraph(text: .plain("C")), createdAt: now, updatedAt: now)
             ],
             createdAt: now,
             updatedAt: now
         ),
-        Block(id: uncle, content: .paragraph(text: "U"), createdAt: now, updatedAt: now)
+        Block(id: uncle, content: .paragraph(text: .plain("U")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
     let outdent = BlockDropResolver.resolve(
@@ -126,9 +126,9 @@ func checkRejectDropOntoSelfOrDescendant() {
     let blocks = [
         Block(
             id: parent,
-            content: .paragraph(text: "P"),
+            content: .paragraph(text: .plain("P")),
             children: [
-                Block(id: child, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+                Block(id: child, content: .paragraph(text: .plain("C")), createdAt: now, updatedAt: now)
             ],
             createdAt: now,
             updatedAt: now
@@ -160,9 +160,9 @@ func checkSiblingMoveDownPastNextSibling() {
     let c = UUID(uuidString: "00000000-0000-0000-0000-000000000657")!
     let now = Date.distantPast
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
-        Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now),
-        Block(id: c, content: .paragraph(text: "C"), createdAt: now, updatedAt: now)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: now, updatedAt: now),
+        Block(id: b, content: .paragraph(text: .plain("B")), createdAt: now, updatedAt: now),
+        Block(id: c, content: .paragraph(text: .plain("C")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
 
@@ -192,8 +192,8 @@ func checkSamePositionReturnsNil() {
     let b = UUID(uuidString: "00000000-0000-0000-0000-000000000651")!
     let now = Date.distantPast
     let blocks = [
-        Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
-        Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now)
+        Block(id: a, content: .paragraph(text: .plain("A")), createdAt: now, updatedAt: now),
+        Block(id: b, content: .paragraph(text: .plain("B")), createdAt: now, updatedAt: now)
     ]
     let rows = BlockDropResolver.flatten(blocks)
     let same = BlockDropResolver.resolve(
@@ -216,8 +216,8 @@ func checkMoveBlockViaResolvedTargetUpdatesTreeAndUndo() {
         pageID: pageID,
         contentVersion: 1,
         blocks: [
-            Block(id: a, content: .paragraph(text: "A"), createdAt: now, updatedAt: now),
-            Block(id: b, content: .paragraph(text: "B"), createdAt: now, updatedAt: now)
+            Block(id: a, content: .paragraph(text: .plain("A")), createdAt: now, updatedAt: now),
+            Block(id: b, content: .paragraph(text: .plain("B")), createdAt: now, updatedAt: now)
         ]
     )
     let rows = BlockDropResolver.flatten(state.pageDocuments[pageID]!.blocks)

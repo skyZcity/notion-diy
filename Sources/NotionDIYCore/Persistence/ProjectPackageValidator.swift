@@ -36,7 +36,7 @@ public enum ProjectPackageValidator {
     }
 
     public static func validateManifestConsistency(_ manifest: ProjectManifest) throws {
-        try ProjectPackageMigrator.prepareForOpen(schemaVersion: manifest.schemaVersion)
+        try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: manifest.schemaVersion)
 
         let activeIDs = manifest.pages.map(\.id)
         let trashIDs = manifest.trash.map(\.id)
@@ -66,7 +66,7 @@ public enum ProjectPackageValidator {
         guard document.pageID == expectedPageID else {
             throw ProjectPackageError.pageIDMismatch(expected: expectedPageID, found: document.pageID)
         }
-        try ProjectPackageMigrator.prepareForOpen(schemaVersion: document.schemaVersion)
+        try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: document.schemaVersion)
 
         let blockErrors = ProjectValidation.validateBlockTree(document.blocks)
         if !blockErrors.isEmpty {

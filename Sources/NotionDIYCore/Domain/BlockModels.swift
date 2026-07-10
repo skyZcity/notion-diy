@@ -6,16 +6,235 @@ public enum HeadingLevel: Int, CaseIterable, Codable, Equatable, Sendable {
     case three = 3
 }
 
-public enum BlockContent: Codable, Equatable, Sendable {
-    case paragraph(text: String)
-    case heading(level: HeadingLevel, text: String)
-    case bulletedListItem(text: String)
-    case numberedListItem(text: String)
-    case task(text: String, isCompleted: Bool)
-    case quote(text: String)
+public enum BlockContent: Equatable, Sendable {
+    case paragraph(text: RichText)
+    case heading(level: HeadingLevel, text: RichText)
+    case bulletedListItem(text: RichText)
+    case numberedListItem(text: RichText)
+    case task(text: RichText, isCompleted: Bool)
+    case quote(text: RichText)
     case code(language: String?, text: String)
     case designTask(prompt: String)
     case prototypeReference(designDocumentID: UUID, isResolved: Bool)
+}
+
+extension BlockContent {
+    public var supportsInlineRichText: Bool {
+        switch self {
+        case .paragraph, .heading, .bulletedListItem, .numberedListItem, .task, .quote:
+            return true
+        case .code, .designTask, .prototypeReference:
+            return false
+        }
+    }
+
+    public var richText: RichText? {
+        switch self {
+        case .paragraph(let text):
+            return text
+        case .heading(_, let text):
+            return text
+        case .bulletedListItem(let text):
+            return text
+        case .numberedListItem(let text):
+            return text
+        case .task(let text, _):
+            return text
+        case .quote(let text):
+            return text
+        case .code, .designTask, .prototypeReference:
+            return nil
+        }
+    }
+
+    public var plainString: String {
+        switch self {
+        case .paragraph(let text),
+             .heading(_, let text),
+             .bulletedListItem(let text),
+             .numberedListItem(let text),
+             .task(let text, _),
+             .quote(let text):
+            return text.plain
+        case .code(_, let text):
+            return text
+        case .designTask(let prompt):
+            return prompt
+        case .prototypeReference:
+            return ""
+        }
+    }
+}
+
+extension BlockContent: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case paragraph
+        case heading
+        case bulletedListItem
+        case numberedListItem
+        case task
+        case quote
+        case code
+        case designTask
+        case prototypeReference
+    }
+
+    private enum TextCodingKeys: String, CodingKey {
+        case text
+    }
+
+    private enum HeadingCodingKeys: String, CodingKey {
+        case level
+        case text
+    }
+
+    private enum TaskCodingKeys: String, CodingKey {
+        case text
+        case isCompleted
+    }
+
+    private enum CodeCodingKeys: String, CodingKey {
+        case language
+        case text
+    }
+
+    private enum DesignTaskCodingKeys: String, CodingKey {
+        case prompt
+    }
+
+    private enum PrototypeReferenceCodingKeys: String, CodingKey {
+        case designDocumentID
+        case isResolved
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        if container.contains(.paragraph) {
+            let nested = try container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .paragraph)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            self = .paragraph(text: text)
+            return
+        }
+
+        if container.contains(.heading) {
+            let nested = try container.nestedContainer(keyedBy: HeadingCodingKeys.self, forKey: .heading)
+            let level = try nested.decode(HeadingLevel.self, forKey: .level)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            self = .heading(level: level, text: text)
+            return
+        }
+
+        if container.contains(.bulletedListItem) {
+            let nested = try container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .bulletedListItem)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            self = .bulletedListItem(text: text)
+            return
+        }
+
+        if container.contains(.numberedListItem) {
+            let nested = try container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .numberedListItem)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            self = .numberedListItem(text: text)
+            return
+        }
+
+        if container.contains(.task) {
+            let nested = try container.nestedContainer(keyedBy: TaskCodingKeys.self, forKey: .task)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            let isCompleted = try nested.decode(Bool.self, forKey: .isCompleted)
+            self = .task(text: text, isCompleted: isCompleted)
+            return
+        }
+
+        if container.contains(.quote) {
+            let nested = try container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .quote)
+            let text = try Self.decodeRichText(from: nested, forKey: .text)
+            self = .quote(text: text)
+            return
+        }
+
+        if container.contains(.code) {
+            let nested = try container.nestedContainer(keyedBy: CodeCodingKeys.self, forKey: .code)
+            let language = try nested.decodeIfPresent(String.self, forKey: .language)
+            let text = try nested.decode(String.self, forKey: .text)
+            self = .code(language: language, text: text)
+            return
+        }
+
+        if container.contains(.designTask) {
+            let nested = try container.nestedContainer(keyedBy: DesignTaskCodingKeys.self, forKey: .designTask)
+            let prompt = try nested.decode(String.self, forKey: .prompt)
+            self = .designTask(prompt: prompt)
+            return
+        }
+
+        if container.contains(.prototypeReference) {
+            let nested = try container.nestedContainer(
+                keyedBy: PrototypeReferenceCodingKeys.self,
+                forKey: .prototypeReference
+            )
+            let designDocumentID = try nested.decode(UUID.self, forKey: .designDocumentID)
+            let isResolved = try nested.decode(Bool.self, forKey: .isResolved)
+            self = .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
+            return
+        }
+
+        throw DecodingError.dataCorrupted(
+            DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unknown BlockContent case")
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+
+        switch self {
+        case .paragraph(let text):
+            var nested = container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .paragraph)
+            try nested.encode(text, forKey: .text)
+        case .heading(let level, let text):
+            var nested = container.nestedContainer(keyedBy: HeadingCodingKeys.self, forKey: .heading)
+            try nested.encode(level, forKey: .level)
+            try nested.encode(text, forKey: .text)
+        case .bulletedListItem(let text):
+            var nested = container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .bulletedListItem)
+            try nested.encode(text, forKey: .text)
+        case .numberedListItem(let text):
+            var nested = container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .numberedListItem)
+            try nested.encode(text, forKey: .text)
+        case .task(let text, let isCompleted):
+            var nested = container.nestedContainer(keyedBy: TaskCodingKeys.self, forKey: .task)
+            try nested.encode(text, forKey: .text)
+            try nested.encode(isCompleted, forKey: .isCompleted)
+        case .quote(let text):
+            var nested = container.nestedContainer(keyedBy: TextCodingKeys.self, forKey: .quote)
+            try nested.encode(text, forKey: .text)
+        case .code(let language, let text):
+            var nested = container.nestedContainer(keyedBy: CodeCodingKeys.self, forKey: .code)
+            try nested.encodeIfPresent(language, forKey: .language)
+            try nested.encode(text, forKey: .text)
+        case .designTask(let prompt):
+            var nested = container.nestedContainer(keyedBy: DesignTaskCodingKeys.self, forKey: .designTask)
+            try nested.encode(prompt, forKey: .prompt)
+        case .prototypeReference(let designDocumentID, let isResolved):
+            var nested = container.nestedContainer(
+                keyedBy: PrototypeReferenceCodingKeys.self,
+                forKey: .prototypeReference
+            )
+            try nested.encode(designDocumentID, forKey: .designDocumentID)
+            try nested.encode(isResolved, forKey: .isResolved)
+        }
+    }
+
+    private static func decodeRichText<K: CodingKey>(
+        from container: KeyedDecodingContainer<K>,
+        forKey key: K
+    ) throws -> RichText {
+        if let string = try? container.decode(String.self, forKey: key) {
+            return .plain(string)
+        }
+        return try container.decode(RichText.self, forKey: key)
+    }
 }
 
 public struct Block: Identifiable, Codable, Equatable, Sendable {
@@ -50,7 +269,7 @@ public struct PageUndoEntry: Codable, Equatable, Sendable {
 }
 
 public struct PageDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
     public static let maxUndoEntries = 20
 
     public var schemaVersion: Int

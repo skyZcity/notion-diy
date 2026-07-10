@@ -169,21 +169,21 @@ public enum BlockEditorActions {
     ) -> BlockContent {
         switch kind {
         case .paragraph:
-            return .paragraph(text: text)
+            return .paragraph(text: .plain(text))
         case .heading1:
-            return .heading(level: .one, text: text)
+            return .heading(level: .one, text: .plain(text))
         case .heading2:
-            return .heading(level: .two, text: text)
+            return .heading(level: .two, text: .plain(text))
         case .heading3:
-            return .heading(level: .three, text: text)
+            return .heading(level: .three, text: .plain(text))
         case .bulleted:
-            return .bulletedListItem(text: text)
+            return .bulletedListItem(text: .plain(text))
         case .numbered:
-            return .numberedListItem(text: text)
+            return .numberedListItem(text: .plain(text))
         case .task:
-            return .task(text: text, isCompleted: false)
+            return .task(text: .plain(text), isCompleted: false)
         case .quote:
-            return .quote(text: text)
+            return .quote(text: .plain(text))
         case .code:
             return .code(language: nil, text: text)
         case .designTask:

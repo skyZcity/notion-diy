@@ -9,11 +9,11 @@ func runProjectModelChecks() throws {
     let blocks = [
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000010"),
-            content: .paragraph(text: "Overview"),
+            content: .paragraph(text: .plain("Overview")),
             children: [
                 Block(
                     id: nestedBlockID,
-                    content: .quote(text: "Nested quote"),
+                    content: .quote(text: .plain("Nested quote")),
                     createdAt: timestamp,
                     updatedAt: timestamp
                 )
@@ -23,25 +23,25 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000012"),
-            content: .heading(level: .two, text: "Details"),
+            content: .heading(level: .two, text: .plain("Details")),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000013"),
-            content: .bulletedListItem(text: "Bullet"),
+            content: .bulletedListItem(text: .plain("Bullet")),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000014"),
-            content: .numberedListItem(text: "Number"),
+            content: .numberedListItem(text: .plain("Number")),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000015"),
-            content: .task(text: "Ship", isCompleted: false),
+            content: .task(text: .plain("Ship"), isCompleted: false),
             createdAt: timestamp,
             updatedAt: timestamp
         ),
@@ -65,7 +65,7 @@ func runProjectModelChecks() throws {
         ),
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000019"),
-            content: .heading(level: .three, text: "Summary"),
+            content: .heading(level: .three, text: .plain("Summary")),
             createdAt: timestamp,
             updatedAt: timestamp
         )
@@ -86,7 +86,7 @@ func runProjectModelChecks() throws {
     let documentData = try JSONEncoder.projectEncoder.encode(document)
     let decodedDocument = try JSONDecoder.projectDecoder.decode(PageDocument.self, from: documentData)
     try check(decodedDocument == document, "PageDocument should survive a JSON round trip")
-    try check(decodedDocument.blocks[0].children[0].content == .quote(text: "Nested quote"), "Nested block content should survive decoding")
+    try check(decodedDocument.blocks[0].children[0].content == .quote(text: .plain("Nested quote")), "Nested block content should survive decoding")
     try check(
         document.flattenedBlocks.map(\.id) == [blocks[0].id, nestedBlockID] + blocks.dropFirst().map(\.id),
         "Flattened blocks should use depth-first pre-order"
@@ -150,8 +150,8 @@ func runProjectModelChecks() throws {
     try check(json.contains("\"text\""), "BlockContent JSON should use named text keys")
     try check(json.contains("\"prompt\""), "Design task JSON should use a named prompt key")
     try check(!json.contains("\"_0\""), "BlockContent JSON should not use positional _0 keys")
-    try check(ProjectManifest.currentSchemaVersion == 1, "Project schema version should start at 1")
-    try check(PageDocument.currentSchemaVersion == 1, "Page document schema version should start at 1")
+    try check(ProjectManifest.currentSchemaVersion == 1, "Project schema version should stay at 1")
+    try check(PageDocument.currentSchemaVersion == 2, "Page document schema version should be 2")
     try check(HeadingLevel.allCases.map(\.rawValue) == [1, 2, 3], "Heading levels should use stable integer values")
 
     try checkPageMoveRejectsCycles()
@@ -390,11 +390,11 @@ func checkBlockDeleteAndUndoPreservesSubtree() throws {
         blocks: [
             Block(
                 id: parentBlockID,
-                content: .paragraph(text: "Parent"),
+                content: .paragraph(text: .plain("Parent")),
                 children: [
                     Block(
                         id: childBlockID,
-                        content: .quote(text: "Child"),
+                        content: .quote(text: .plain("Child")),
                         createdAt: now,
                         updatedAt: now
                     )
@@ -432,11 +432,11 @@ func checkMoveBlockRejectsCycles() throws {
     let originalBlocks = [
         Block(
             id: parentID,
-            content: .paragraph(text: "Parent"),
+            content: .paragraph(text: .plain("Parent")),
             children: [
                 Block(
                     id: childID,
-                    content: .quote(text: "Child"),
+                    content: .quote(text: .plain("Child")),
                     createdAt: now,
                     updatedAt: now
                 )
@@ -480,15 +480,15 @@ func checkMoveBlockPreservesSubtree() throws {
         blocks: [
             Block(
                 id: rootA,
-                content: .paragraph(text: "A"),
+                content: .paragraph(text: .plain("A")),
                 children: [
                     Block(
                         id: childID,
-                        content: .quote(text: "Child"),
+                        content: .quote(text: .plain("Child")),
                         children: [
                             Block(
                                 id: grandChildID,
-                                content: .paragraph(text: "Grandchild"),
+                                content: .paragraph(text: .plain("Grandchild")),
                                 createdAt: now,
                                 updatedAt: now
                             )
@@ -502,7 +502,7 @@ func checkMoveBlockPreservesSubtree() throws {
             ),
             Block(
                 id: rootB,
-                content: .paragraph(text: "B"),
+                content: .paragraph(text: .plain("B")),
                 createdAt: now,
                 updatedAt: now
             )
@@ -559,7 +559,7 @@ func checkInsertBlockRejectsDuplicateNestedIDs() throws {
         blocks: [
             Block(
                 id: existingID,
-                content: .paragraph(text: "Existing"),
+                content: .paragraph(text: .plain("Existing")),
                 createdAt: now,
                 updatedAt: now
             )
@@ -568,11 +568,11 @@ func checkInsertBlockRejectsDuplicateNestedIDs() throws {
 
     let duplicateNested = Block(
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000313")!,
-        content: .paragraph(text: "Outer"),
+        content: .paragraph(text: .plain("Outer")),
         children: [
             Block(
                 id: existingID,
-                content: .quote(text: "Duplicate nested ID"),
+                content: .quote(text: .plain("Duplicate nested ID")),
                 createdAt: now,
                 updatedAt: now
             )

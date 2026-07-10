@@ -76,7 +76,7 @@ public enum ProjectPackageWriter {
         from state: ProjectState,
         packageURL: URL
     ) throws {
-        try ProjectPackageMigrator.prepareForSave(schemaVersion: state.manifest.schemaVersion)
+        try ProjectPackageMigrator.prepareManifestForSave(schemaVersion: state.manifest.schemaVersion)
         try ProjectPackageValidator.validatePackageStructure(at: packageURL)
         try ProjectPackageValidator.validateManifestConsistency(state.manifest)
 
@@ -190,25 +190,25 @@ public enum ProjectPackageWriter {
     private static func makeSampleHomeBlocks(now: Date) -> [Block] {
         let heading = Block(
             id: UUID(),
-            content: .heading(level: .one, text: "Welcome"),
+            content: .heading(level: .one, text: .plain("Welcome")),
             createdAt: now,
             updatedAt: now
         )
         let paragraph = Block(
             id: UUID(),
-            content: .paragraph(text: "This is your local Notion DIY project."),
+            content: .paragraph(text: .plain("This is your local Notion DIY project.")),
             createdAt: now,
             updatedAt: now
         )
         let taskChild = Block(
             id: UUID(),
-            content: .paragraph(text: "Break the design into clear sections."),
+            content: .paragraph(text: .plain("Break the design into clear sections.")),
             createdAt: now,
             updatedAt: now
         )
         let task = Block(
             id: UUID(),
-            content: .task(text: "Sketch the first screen", isCompleted: false),
+            content: .task(text: .plain("Sketch the first screen"), isCompleted: false),
             children: [taskChild],
             createdAt: now,
             updatedAt: now

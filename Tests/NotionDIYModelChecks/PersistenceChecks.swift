@@ -1,7 +1,7 @@
 import Foundation
 import NotionDIYCore
 
-func runPersistenceChecks() throws {
+func runPersistenceChecks() async throws {
     try checkAtomicWriterReplacesTargetContentOnSuccess()
     try checkAtomicWriterPreservesExistingFileOnFailure()
     try checkAtomicWriterSucceedsWithSpacedDirectory()
@@ -14,6 +14,8 @@ func runPersistenceChecks() throws {
     try checkProjectPackageSavesHealthyPagesWhenOneIsCorrupt()
     try checkProjectPackageTrashAndRestoreMoves()
     try checkIsValidPackageDetectsStructure()
+    try checkPageSchemaV1MigratesToV2OnLoad()
+    try await checkPageSchemaMigrationMarksSessionDirty()
 }
 
 func checkAtomicWriterReplacesTargetContentOnSuccess() throws {
@@ -227,7 +229,7 @@ func checkProjectPackageSelectivePageWrite() throws {
     state.pageDocuments[secondID]?.blocks = [
         Block(
             id: fixedUUID("00000000-0000-0000-0000-000000000304"),
-            content: .paragraph(text: "Updated second page"),
+            content: .paragraph(text: .plain("Updated second page")),
             createdAt: now,
             updatedAt: now
         )
@@ -402,7 +404,7 @@ func checkProjectPackageSavesHealthyPagesWhenOneIsCorrupt() throws {
     loaded.pageDocuments[healthyPageID]?.blocks = [
         Block(
             id: fixedUUID("00000000-0000-0000-0000-00000000030C"),
-            content: .paragraph(text: "Healthy page updated while sibling is corrupt"),
+            content: .paragraph(text: .plain("Healthy page updated while sibling is corrupt")),
             createdAt: now,
             updatedAt: now
         )
@@ -502,6 +504,99 @@ func checkIsValidPackageDetectsStructure() throws {
     try check(
         ProjectPackageValidator.isValidPackage(at: packageURL),
         "Created default project must count as a valid package"
+    )
+}
+
+func checkPageSchemaV1MigratesToV2OnLoad() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_710)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000711")
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Schema Migrate",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000710"),
+        homePageID: homeID
+    )
+
+    let legacyPageJSON = """
+    {
+      "schemaVersion": 1,
+      "pageID": "\(homeID.uuidString)",
+      "contentVersion": 1,
+      "blocks": [
+        {
+          "id": "\(fixedUUID("00000000-0000-0000-0000-000000000712").uuidString)",
+          "content": {
+            "paragraph": {
+              "text": "Legacy page body"
+            }
+          },
+          "children": [],
+          "createdAt": "2024-11-14T22:13:20Z",
+          "updatedAt": "2024-11-14T22:13:20Z"
+        }
+      ],
+      "undoStack": []
+    }
+    """
+    try AtomicFileWriter.write(
+        Data(legacyPageJSON.utf8),
+        to: ProjectPackagePaths.pageURL(pageID: homeID, in: packageURL, isTrashed: false)
+    )
+
+    let loaded = try ProjectPackageReader.load(from: packageURL)
+    try check(
+        loaded.pageDocuments[homeID]?.schemaVersion == PageDocument.currentSchemaVersion,
+        "Loaded v1 page should be bumped to current schema in memory"
+    )
+    try check(
+        loaded.schemaMigratedPageIDs.contains(homeID),
+        "Reader should record schema-migrated page IDs"
+    )
+    try check(
+        loaded.pageDocuments[homeID]?.blocks[0].content.plainString == "Legacy page body",
+        "Legacy paragraph text should survive schema migration"
+    )
+}
+
+@MainActor
+func checkPageSchemaMigrationMarksSessionDirty() async throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_720)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000721")
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Dirty Migrate",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000720"),
+        homePageID: homeID
+    )
+
+    let legacyPageJSON = """
+    {
+      "schemaVersion": 1,
+      "pageID": "\(homeID.uuidString)",
+      "contentVersion": 1,
+      "blocks": [],
+      "undoStack": []
+    }
+    """
+    try AtomicFileWriter.write(
+        Data(legacyPageJSON.utf8),
+        to: ProjectPackagePaths.pageURL(pageID: homeID, in: packageURL, isTrashed: false)
+    )
+
+    let session = try ProjectSession.open(at: packageURL)
+    try check(session.isDirty, "Opening a v1 page should mark the session dirty for autosave")
+    try check(session.dirtyPageIDs.contains(homeID), "Migrated page ID should be tracked as dirty")
+    try check(
+        session.state.pageDocuments[homeID]?.schemaVersion == PageDocument.currentSchemaVersion,
+        "Session state should hold bumped page schema version"
     )
 }
 

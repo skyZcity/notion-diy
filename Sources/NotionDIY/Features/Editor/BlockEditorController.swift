@@ -290,13 +290,13 @@ final class BlockEditorController: ObservableObject {
         let content: BlockContent
         switch block.content {
         case .bulletedListItem:
-            content = .bulletedListItem(text: "")
+            content = .bulletedListItem(text: .plain(""))
         case .numberedListItem:
-            content = .numberedListItem(text: "")
+            content = .numberedListItem(text: .plain(""))
         case .task:
-            content = .task(text: "", isCompleted: false)
+            content = .task(text: .plain(""), isCompleted: false)
         default:
-            content = .paragraph(text: "")
+            content = .paragraph(text: .plain(""))
         }
 
         let inserted = Block(id: newID, content: content, createdAt: now, updatedAt: now)
@@ -351,20 +351,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     private static func plainText(from content: BlockContent) -> String {
-        switch content {
-        case .paragraph(let text),
-             .heading(_, let text),
-             .bulletedListItem(let text),
-             .numberedListItem(let text),
-             .task(let text, _),
-             .quote(let text),
-             .code(_, let text):
-            return text
-        case .designTask(let prompt):
-            return prompt
-        case .prototypeReference:
-            return ""
-        }
+        content.plainString
     }
 
     private struct BlockLocation {
