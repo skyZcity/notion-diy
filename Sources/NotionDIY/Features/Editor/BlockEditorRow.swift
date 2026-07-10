@@ -116,18 +116,17 @@ struct BlockEditorRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .padding(.leading, CGFloat(depth) * 18)
+        .padding(.leading, CGFloat(depth) * CGFloat(BlockDropResolver.indentWidthPoints))
         .opacity(isInDraggingSubtree ? 0.35 : 1)
         .overlay(alignment: indicatorAlignment) {
             if showsDropIndicator {
+                let proposal = controller.dropProposal
+                let targetDepth = proposal?.indentDepth ?? depth
+                let relative = CGFloat(targetDepth - depth) * CGFloat(BlockDropResolver.indentWidthPoints)
                 Rectangle()
                     .fill(Color.accentColor)
                     .frame(height: 2)
-                    .padding(
-                        .leading,
-                        CGFloat(controller.dropProposal?.indentDepth ?? depth)
-                            * CGFloat(BlockDropResolver.indentWidthPoints)
-                    )
+                    .offset(x: relative)
             }
         }
         .background(
