@@ -33,7 +33,7 @@ private struct OpenedProjectWorkspaceView: View {
             Divider()
 
             HStack(spacing: 0) {
-                pageTreePlaceholder
+                PageTreePane(store: store)
                     .frame(width: 260)
                     .background(.bar)
 
@@ -76,24 +76,6 @@ private struct OpenedProjectWorkspaceView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .background(.bar)
-    }
-
-    private var pageTreePlaceholder: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("页面")
-                .font(.headline)
-            Text("页面树将在后续任务接入。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Text("当前选中：\(store.selectedPageTitle ?? "无")")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(16)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("页面树占位")
     }
 
     private var previewPlaceholder: some View {

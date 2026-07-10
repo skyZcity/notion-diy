@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct NotionDIYApp: App {
     @StateObject private var appModel = AppWorkspaceModel()
+    @FocusedValue(\.pageTreeCommands) private var pageTreeCommands
 
     var body: some Scene {
         WindowGroup {
@@ -21,10 +22,29 @@ struct NotionDIYApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("新建项目") {
-                    appModel.createProject()
+                if pageTreeCommands != nil {
+                    Button("新建同级页面") {
+                        pageTreeCommands?.createSibling()
+                    }
+                    .keyboardShortcut("n")
+
+                    Button("新建子页面") {
+                        pageTreeCommands?.createChild()
+                    }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                    Divider()
+
+                    Button("新建项目") {
+                        appModel.createProject()
+                    }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                } else {
+                    Button("新建项目") {
+                        appModel.createProject()
+                    }
+                    .keyboardShortcut("n")
                 }
-                .keyboardShortcut("n")
 
                 Button("打开项目") {
                     appModel.openProject()
