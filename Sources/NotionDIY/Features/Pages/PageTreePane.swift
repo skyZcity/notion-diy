@@ -117,8 +117,8 @@ struct PageTreePane: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(.borderless)
-            .help("新建同级页面 (⌘N)")
-            .accessibilityLabel("新建同级页面")
+            .help("\(L10n.tr("menu.newSiblingPage")) (⇧⌘N)")
+            .accessibilityLabel(L10n.tr("menu.newSiblingPage"))
 
             Button {
                 store.createChildPage()
@@ -126,8 +126,8 @@ struct PageTreePane: View {
                 Image(systemName: "plus.square.on.square")
             }
             .buttonStyle(.borderless)
-            .help("新建子页面 (⌘⇧N)")
-            .accessibilityLabel("新建子页面")
+            .help("\(L10n.tr("menu.newChildPage")) (⌥⌘N)")
+            .accessibilityLabel(L10n.tr("menu.newChildPage"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

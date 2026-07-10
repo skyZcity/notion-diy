@@ -7,7 +7,7 @@ import NotionDIYCore
 final class AppWorkspaceModel: ObservableObject {
     @Published private(set) var session: ProjectSession?
     @Published private(set) var recentProjects: [URL] = []
-    @Published private(set) var lastErrorMessage: String?
+    @Published var lastErrorMessage: String?
 
     /// Active workspace flush hook (autosave). Cleared when no project view is mounted.
     var flushHandler: (() async -> Bool)?
@@ -15,7 +15,7 @@ final class AppWorkspaceModel: ObservableObject {
     private let recentStore: RecentProjectsStore
 
     var windowTitle: String {
-        session?.state.manifest.title ?? "NotionDIY"
+        session?.state.manifest.title ?? L10n.tr("app.name")
     }
 
     init(recentStore: RecentProjectsStore = RecentProjectsStore()) {
@@ -26,21 +26,37 @@ final class AppWorkspaceModel: ObservableObject {
     func createProject() {
         Task {
             guard await prepareForProjectSwitch() else { return }
-            guard let packageURL = ProjectFilePanels.pickCreateLocation() else {
+            switch ProjectFilePanels.pickCreateLocation() {
+            case .success(let packageURL):
+                let title = packageURL.deletingPathExtension().lastPathComponent
+                await createProject(at: packageURL, title: title, flushFirst: false)
+            case .failure(.cancelled):
                 return
+            case .failure(.pathExists):
+                lastErrorMessage = L10n.tr("panel.error.exists")
+                presentErrorAlert(lastErrorMessage!)
+            case .failure(.invalidPackage):
+                lastErrorMessage = L10n.tr("panel.error.invalidPackage")
+                presentErrorAlert(lastErrorMessage!)
             }
-            let title = packageURL.deletingPathExtension().lastPathComponent
-            await createProject(at: packageURL, title: title, flushFirst: false)
         }
     }
 
     func openProject() {
         Task {
             guard await prepareForProjectSwitch() else { return }
-            guard let packageURL = ProjectFilePanels.pickOpenPackage() else {
+            switch ProjectFilePanels.pickOpenPackage() {
+            case .success(let packageURL):
+                await openProject(at: packageURL, flushFirst: false)
+            case .failure(.cancelled):
                 return
+            case .failure(.pathExists):
+                lastErrorMessage = L10n.tr("panel.error.exists")
+                presentErrorAlert(lastErrorMessage!)
+            case .failure(.invalidPackage):
+                lastErrorMessage = L10n.tr("panel.error.invalidPackage")
+                presentErrorAlert(lastErrorMessage!)
             }
-            await openProject(at: packageURL, flushFirst: false)
         }
     }
 
@@ -53,7 +69,8 @@ final class AppWorkspaceModel: ObservableObject {
             let created = try ProjectSession.create(at: packageURL, title: title)
             adopt(created)
         } catch {
-            lastErrorMessage = String(describing: error)
+            lastErrorMessage = L10n.tr("panel.error.createFailed", String(describing: error))
+            presentErrorAlert(lastErrorMessage!)
         }
     }
 
@@ -68,7 +85,8 @@ final class AppWorkspaceModel: ObservableObject {
         } catch {
             recentStore.remove(packageURL)
             refreshRecents()
-            lastErrorMessage = String(describing: error)
+            lastErrorMessage = L10n.tr("panel.error.openFailed", String(describing: error))
+            presentErrorAlert(lastErrorMessage!)
         }
     }
 
@@ -103,7 +121,7 @@ final class AppWorkspaceModel: ObservableObject {
             }
 
             switch NotionDIYAppDelegate.presentFlushFailureAlert(
-                informativeText: "切换或关闭项目前保存失败。请重试保存，或取消以继续当前项目。"
+                informativeText: L10n.tr("flush.switchFailed")
             ) {
             case .retry:
                 continue
@@ -130,5 +148,14 @@ final class AppWorkspaceModel: ObservableObject {
         for window in NSApp.windows where window.isVisible || window.isKeyWindow {
             window.title = title
         }
+    }
+
+    private func presentErrorAlert(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = L10n.tr("app.name")
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 }

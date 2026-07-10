@@ -4,6 +4,7 @@ import SwiftUI
 struct NotionDIYApp: App {
     @NSApplicationDelegateAdaptor(NotionDIYAppDelegate.self) private var appDelegate
     @StateObject private var appModel = AppWorkspaceModel()
+    @StateObject private var languageStore = AppLanguageStore.shared
     @FocusedValue(\.pageTreeCommands) private var pageTreeCommands
 
     var body: some Scene {
@@ -13,6 +14,8 @@ struct NotionDIYApp: App {
                 .background {
                     AppActivationView()
                 }
+                .environmentObject(languageStore)
+                .id(languageStore.language)
                 .onAppear {
                     appDelegate.prepareToClose = {
                         await appModel.flushPendingSaves()
@@ -26,34 +29,44 @@ struct NotionDIYApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                if pageTreeCommands != nil {
-                    Button("新建同级页面") {
-                        pageTreeCommands?.createSibling()
-                    }
-                    .keyboardShortcut("n")
-
-                    Button("新建子页面") {
-                        pageTreeCommands?.createChild()
-                    }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-
-                    Divider()
-
-                    Button("新建项目") {
-                        appModel.createProject()
-                    }
-                    .keyboardShortcut("n", modifiers: [.command, .option])
-                } else {
-                    Button("新建项目") {
-                        appModel.createProject()
-                    }
-                    .keyboardShortcut("n")
+                Button(L10n.tr("menu.newProject")) {
+                    appModel.createProject()
                 }
+                .keyboardShortcut("n")
 
-                Button("打开项目") {
+                Button(L10n.tr("menu.openProject")) {
                     appModel.openProject()
                 }
                 .keyboardShortcut("o")
+
+                if pageTreeCommands != nil {
+                    Divider()
+
+                    Button(L10n.tr("menu.newSiblingPage")) {
+                        pageTreeCommands?.createSibling()
+                    }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                    Button(L10n.tr("menu.newChildPage")) {
+                        pageTreeCommands?.createChild()
+                    }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                }
+            }
+
+            CommandMenu(L10n.tr("menu.language")) {
+                ForEach(AppLanguage.allCases) { language in
+                    Button {
+                        languageStore.setLanguage(language)
+                    } label: {
+                        HStack {
+                            Text(language.menuTitle)
+                            if languageStore.language == language {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
             }
         }
     }

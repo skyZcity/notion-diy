@@ -26,7 +26,9 @@ struct ProjectWorkspaceView: View {
 
 private struct OpenedProjectWorkspaceView: View {
     @ObservedObject var appModel: AppWorkspaceModel
+    @EnvironmentObject private var languageStore: AppLanguageStore
     @StateObject private var store: ProjectWorkspaceStore
+    @StateObject private var chatStore = AIChatStore()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -58,11 +60,12 @@ private struct OpenedProjectWorkspaceView: View {
 
                 Divider()
 
-                aiPanelPlaceholder
+                AIChatPanel(store: chatStore, pageTitle: store.selectedPageTitle)
                     .frame(width: 320)
                     .background(.bar)
             }
         }
+        .id(languageStore.language)
         .onAppear {
             let workspaceStore = store
             appModel.flushHandler = { [weak workspaceStore] in
@@ -100,46 +103,14 @@ private struct OpenedProjectWorkspaceView: View {
         .background(.bar)
     }
 
-    private var aiPanelPlaceholder: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("AI Designer", systemImage: "sparkles")
-                    .font(.title3.weight(.semibold))
-                Text(aiContextHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-
-            Divider()
-
-            Text("AI 对话面板占位。后续可基于当前页面继续设计迭代。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(16)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("AI 面板占位")
-    }
-
-    private var aiContextHint: String {
-        if let title = store.selectedPageTitle {
-            return "当前页面：\(title)"
-        }
-        return "选择一个页面后，可在此描述设计意图。"
-    }
-
     private var saveStatusText: String {
         switch store.saveStatus {
         case .saved:
-            return "已保存"
+            return L10n.tr("status.saved")
         case .saving:
-            return "保存中…"
+            return L10n.tr("status.saving")
         case .failed(let reason):
-            return "保存失败：\(reason)"
+            return L10n.tr("status.failed", reason)
         }
     }
 
@@ -169,34 +140,33 @@ private struct OpenedProjectWorkspaceView: View {
 
 private struct EmptyProjectWorkspaceView: View {
     @ObservedObject var appModel: AppWorkspaceModel
+    @EnvironmentObject private var languageStore: AppLanguageStore
 
     var body: some View {
         VStack(spacing: 28) {
             VStack(spacing: 8) {
-                Text("NotionDIY")
+                Text(L10n.tr("app.name"))
                     .font(.largeTitle.weight(.semibold))
-                Text("创建或打开本地 .notdiy 项目，开始页面与原型工作。")
+                Text(L10n.tr("empty.subtitle"))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
 
             HStack(spacing: 12) {
-                Button("新建项目") {
+                Button(L10n.tr("empty.create")) {
                     appModel.createProject()
                 }
-                .keyboardShortcut("n")
                 .buttonStyle(.borderedProminent)
 
-                Button("打开项目") {
+                Button(L10n.tr("empty.open")) {
                     appModel.openProject()
                 }
-                .keyboardShortcut("o")
             }
 
             if !appModel.recentProjects.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("最近项目")
+                    Text(L10n.tr("empty.recent"))
                         .font(.headline)
 
                     ForEach(appModel.recentProjects, id: \.path) { url in
@@ -235,6 +205,7 @@ private struct EmptyProjectWorkspaceView: View {
                     .frame(maxWidth: 480)
             }
         }
+        .id(languageStore.language)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
         .background(Color(nsColor: .windowBackgroundColor))

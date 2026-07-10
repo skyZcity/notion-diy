@@ -49,14 +49,14 @@ final class NotionDIYAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func presentFlushFailureAlert(
-        informativeText: String = "关闭前保存失败。请重试保存，或取消关闭以继续编辑。"
+        informativeText: String = L10n.tr("flush.switchFailed")
     ) -> FlushAlertChoice {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "无法保存项目"
+        alert.messageText = L10n.tr("app.name")
         alert.informativeText = informativeText
-        alert.addButton(withTitle: "重试")
-        alert.addButton(withTitle: "取消关闭")
+        alert.addButton(withTitle: L10n.tr("flush.retry"))
+        alert.addButton(withTitle: L10n.tr("flush.cancel"))
         let response = alert.runModal()
         return response == .alertFirstButtonReturn ? .retry : .cancel
     }
