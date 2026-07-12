@@ -333,51 +333,70 @@ private struct BlockEditorBlockList: View {
     let onCreateFirst: () -> Void
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
-                if rows.isEmpty {
-                    emptyPageState
-                }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if rows.isEmpty {
+                        emptyPageState
+                    }
 
-                ForEach(rows) { row in
-                    BlockEditorRow(
-                        block: row.block,
-                        depth: row.depth,
-                        controller: controller,
-                        store: store,
-                        isInDraggingSubtree: draggingSubtree.contains(row.block.id)
-                    )
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: BlockRowFrameKey.self,
-                                value: [row.block.id: geo.frame(in: .named("blockEditor"))]
-                            )
-                        }
-                    )
-                }
+                    ForEach(rows) { row in
+                        BlockEditorRow(
+                            block: row.block,
+                            depth: row.depth,
+                            controller: controller,
+                            store: store,
+                            isInDraggingSubtree: draggingSubtree.contains(row.block.id)
+                        )
+                        .id(row.block.id)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: BlockRowFrameKey.self,
+                                    value: [row.block.id: geo.frame(in: .named("blockEditor"))]
+                                )
+                            }
+                        )
+                    }
 
-                BacklinksSection(
-                    refs: store.backlinksForSelectedPage,
-                    titleForPage: { id in
-                        store.pageTitle(for: id) ?? L10n.tr("editor.mentionBroken")
-                    },
-                    onSelect: { store.selectPage($0) }
+                    BacklinksSection(
+                        refs: store.backlinksForSelectedPage,
+                        titleForPage: { id in
+                            store.pageTitle(for: id) ?? L10n.tr("editor.mentionBroken")
+                        },
+                        onSelect: { store.selectPage($0) }
+                    )
+                    .padding(.top, rows.isEmpty ? 4 : 16)
+                }
+                .coordinateSpace(name: "blockEditor")
+                .onPreferenceChange(BlockRowFrameKey.self) { controller.rowFrames = $0 }
+                .onDrop(
+                    of: [UTType.text, UTType.plainText, UTType.utf8PlainText],
+                    delegate: BlockEditorDropDelegate(
+                        rows: rows,
+                        documentBlocks: documentBlocks,
+                        controller: controller
+                    )
                 )
-                .padding(.top, rows.isEmpty ? 4 : 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 80)
             }
-            .coordinateSpace(name: "blockEditor")
-            .onPreferenceChange(BlockRowFrameKey.self) { controller.rowFrames = $0 }
-            .onDrop(
-                of: [UTType.text, UTType.plainText, UTType.utf8PlainText],
-                delegate: BlockEditorDropDelegate(
-                    rows: rows,
-                    documentBlocks: documentBlocks,
-                    controller: controller
-                )
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 80)
+            .onAppear {
+                scrollToSearchBlock(controller.searchScrollBlockID, proxy: proxy)
+            }
+            .onChange(of: controller.searchScrollBlockID) { _, blockID in
+                scrollToSearchBlock(blockID, proxy: proxy)
+            }
+        }
+    }
+
+    private func scrollToSearchBlock(_ blockID: UUID?, proxy: ScrollViewProxy) {
+        guard let blockID else { return }
+        DispatchQueue.main.async {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                proxy.scrollTo(blockID, anchor: .center)
+            }
+            controller.searchScrollBlockID = nil
         }
     }
 

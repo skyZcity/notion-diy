@@ -33,6 +33,7 @@ final class BlockEditorController: ObservableObject {
     @Published var linkEditor: LinkEditorState?
     @Published var typingMarks: [UUID: Set<TextMarkType>] = [:]
     @Published private(set) var textFocusRestoreGeneration = 0
+    @Published var searchScrollBlockID: UUID?
     var rowFrames: [UUID: CGRect] = [:]
     var overlayContainerSize: CGSize = .zero
 
@@ -590,6 +591,7 @@ final class BlockEditorController: ObservableObject {
     func focusBlockFromSearch(_ blockID: UUID) {
         guard findBlock(id: blockID) != nil else { return }
         focusedBlockID = blockID
+        searchScrollBlockID = blockID
         textFocusRestoreGeneration += 1
     }
 
