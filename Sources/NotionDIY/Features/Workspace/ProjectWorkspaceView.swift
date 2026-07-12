@@ -71,6 +71,13 @@ private struct OpenedProjectWorkspaceView: View {
         .onDisappear {
             appModel.flushHandler = nil
         }
+        .overlay {
+            if store.isSearchPalettePresented {
+                SearchPalette(store: store)
+                    .transition(.opacity)
+                    .zIndex(100)
+            }
+        }
     }
 
     private var workspaceHeader: some View {
