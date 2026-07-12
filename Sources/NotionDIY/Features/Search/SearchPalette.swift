@@ -37,7 +37,10 @@ struct SearchPalette: View {
             VStack(spacing: 0) {
                 SearchPaletteField(
                     text: $model.query,
-                    placeholder: L10n.tr("search.placeholder")
+                    placeholder: L10n.tr("search.placeholder"),
+                    onCancel: { store.closeSearchPalette() },
+                    onMoveSelection: { moveSelection(by: $0) },
+                    onConfirm: { selectCurrentHit() }
                 )
                 .font(.body)
                 .padding(.horizontal, 14)
@@ -63,21 +66,6 @@ struct SearchPalette: View {
         }
         .onAppear {
             model.reset()
-        }
-        .onExitCommand {
-            store.closeSearchPalette()
-        }
-        .onKeyPress(.upArrow) {
-            moveSelection(by: -1)
-            return .handled
-        }
-        .onKeyPress(.downArrow) {
-            moveSelection(by: 1)
-            return .handled
-        }
-        .onKeyPress(.return) {
-            selectCurrentHit()
-            return .handled
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.tr("menu.search"))
@@ -174,9 +162,17 @@ struct SearchPalette: View {
 private struct SearchPaletteField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    let onCancel: () -> Void
+    let onMoveSelection: (Int) -> Void
+    let onConfirm: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+        Coordinator(
+            text: $text,
+            onCancel: onCancel,
+            onMoveSelection: onMoveSelection,
+            onConfirm: onConfirm
+        )
     }
 
     func makeNSView(context: Context) -> NSTextField {
@@ -192,6 +188,10 @@ private struct SearchPaletteField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.onCancel = onCancel
+        context.coordinator.onMoveSelection = onMoveSelection
+        context.coordinator.onConfirm = onConfirm
+
         if field.stringValue != text {
             field.stringValue = text
         }
@@ -203,11 +203,22 @@ private struct SearchPaletteField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         @Binding var text: String
+        var onCancel: () -> Void
+        var onMoveSelection: (Int) -> Void
+        var onConfirm: () -> Void
         weak var field: NSTextField?
         private var didFocus = false
 
-        init(text: Binding<String>) {
+        init(
+            text: Binding<String>,
+            onCancel: @escaping () -> Void,
+            onMoveSelection: @escaping (Int) -> Void,
+            onConfirm: @escaping () -> Void
+        ) {
             _text = text
+            self.onCancel = onCancel
+            self.onMoveSelection = onMoveSelection
+            self.onConfirm = onConfirm
         }
 
         func focusIfNeeded(in field: NSTextField) {
@@ -221,6 +232,25 @@ private struct SearchPaletteField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             text = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            switch commandSelector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                onCancel()
+                return true
+            case #selector(NSResponder.moveUp(_:)):
+                onMoveSelection(-1)
+                return true
+            case #selector(NSResponder.moveDown(_:)):
+                onMoveSelection(1)
+                return true
+            case #selector(NSResponder.insertNewline(_:)):
+                onConfirm()
+                return true
+            default:
+                return false
+            }
         }
     }
 }
