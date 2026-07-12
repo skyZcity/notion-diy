@@ -4,10 +4,20 @@ import NotionDIYCore
 func runSearchChecks() throws {
     checkSearchTitleHitRanksBeforeBody()
     checkSearchBodyHitIncludesSnippet()
+    checkSearchSameKindOrderingIsDeterministic()
     checkSearchExcludesTrashOnlyActivePagesPassedIn()
     checkSearchEmptyQueryReturnsNoHits()
     checkSearchRespectsLimit()
     checkSearchReindexAndRemovePage()
+}
+
+private func assertSnippetMatchOffsets(hit: SearchHit, needle: String) {
+    guard let start = hit.matchUTF16Start, let length = hit.matchUTF16Length else {
+        preconditionFailure("Expected match UTF16 offsets in snippet")
+    }
+    let snippetNS = hit.snippet as NSString
+    let matched = snippetNS.substring(with: NSRange(location: start, length: length))
+    precondition(matched.caseInsensitiveCompare(needle) == .orderedSame)
 }
 
 func checkSearchTitleHitRanksBeforeBody() {
@@ -43,6 +53,61 @@ func checkSearchBodyHitIncludesSnippet() {
     precondition(hits.count == 1)
     precondition(hits[0].snippet.contains("TARGET"))
     precondition(hits[0].snippet.count < plain.count)
+    assertSnippetMatchOffsets(hit: hits[0], needle: "TARGET")
+}
+
+func checkSearchSameKindOrderingIsDeterministic() {
+    checkSearchTitleHitOrderFollowsPageInputOrder()
+    checkSearchBodyHitOrderFollowsDepthFirstTraversal()
+}
+
+func checkSearchTitleHitOrderFollowsPageInputOrder() {
+    let pageA = UUID(uuidString: "00000000-0000-0000-0000-000000000940")!
+    let pageB = UUID(uuidString: "00000000-0000-0000-0000-000000000941")!
+    let now = Date.distantPast
+    let index = SearchIndex.build(pages: [
+        (pageA, "Hit Alpha", [
+            Block(id: UUID(), content: .paragraph(text: .plain("x")), createdAt: now, updatedAt: now)
+        ]),
+        (pageB, "Hit Beta", [
+            Block(id: UUID(), content: .paragraph(text: .plain("y")), createdAt: now, updatedAt: now)
+        ])
+    ])
+    let hits = index.search(query: "Hit")
+    precondition(hits.count == 2)
+    precondition(hits.allSatisfy { $0.kind == .pageTitle })
+    precondition(hits[0].pageID == pageA)
+    precondition(hits[1].pageID == pageB)
+}
+
+func checkSearchBodyHitOrderFollowsDepthFirstTraversal() {
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000942")!
+    let parentID = UUID(uuidString: "00000000-0000-0000-0000-000000000943")!
+    let childID = UUID(uuidString: "00000000-0000-0000-0000-000000000944")!
+    let now = Date.distantPast
+    let index = SearchIndex.build(pages: [
+        (pageID, "Page", [
+            Block(
+                id: parentID,
+                content: .paragraph(text: .plain("needle parent")),
+                children: [
+                    Block(
+                        id: childID,
+                        content: .paragraph(text: .plain("needle child")),
+                        createdAt: now,
+                        updatedAt: now
+                    )
+                ],
+                createdAt: now,
+                updatedAt: now
+            )
+        ])
+    ])
+    let hits = index.search(query: "needle")
+    precondition(hits.count == 2)
+    precondition(hits.allSatisfy { $0.kind == .blockBody })
+    precondition(hits[0].blockID == parentID)
+    precondition(hits[1].blockID == childID)
 }
 
 func checkSearchExcludesTrashOnlyActivePagesPassedIn() {
