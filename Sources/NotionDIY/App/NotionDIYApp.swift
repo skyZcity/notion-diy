@@ -7,6 +7,7 @@ struct NotionDIYApp: App {
     @StateObject private var languageStore = AppLanguageStore.shared
     @FocusedValue(\.pageTreeCommands) private var pageTreeCommands
     @FocusedValue(\.blockEditorCommands) private var blockEditorCommands
+    @FocusedValue(\.searchCommands) private var searchCommands
 
     var body: some Scene {
         WindowGroup {
@@ -53,6 +54,14 @@ struct NotionDIYApp: App {
                     }
                     .keyboardShortcut("n", modifiers: [.command, .option])
                 }
+            }
+
+            CommandGroup(after: .textEditing) {
+                Button(L10n.tr("menu.search")) {
+                    searchCommands?.openSearch()
+                }
+                .keyboardShortcut("k")
+                .disabled(searchCommands == nil)
             }
 
             CommandGroup(replacing: .undoRedo) {

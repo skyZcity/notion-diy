@@ -71,6 +71,7 @@ struct BlockEditorView: View {
         )
         .onAppear {
             controller.store = store
+            applyPendingSearchFocus()
         }
         .onChange(of: store.selectedPageID) { _, _ in
             controller.flushDraft(for: controller.focusedBlockID)
@@ -84,6 +85,10 @@ struct BlockEditorView: View {
             controller.draftRichText = [:]
             controller.typingMarks = [:]
             controller.store = store
+            applyPendingSearchFocus()
+        }
+        .onChange(of: store.pendingFocusBlockID) { _, _ in
+            applyPendingSearchFocus()
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
@@ -255,6 +260,17 @@ struct BlockEditorView: View {
         let minX = padding + half
         let maxX = max(minX, containerWidth - padding - half)
         return min(max(midX, minX), maxX)
+    }
+
+    private func applyPendingSearchFocus() {
+        guard let id = store.pendingFocusBlockID else { return }
+        guard let document = store.selectedPageDocument,
+              Self.findBlock(id: id, in: document.blocks) != nil
+        else {
+            return
+        }
+        _ = store.consumePendingFocusBlockID()
+        controller.focusBlockFromSearch(id)
     }
 
     private func createFirstParagraph() {

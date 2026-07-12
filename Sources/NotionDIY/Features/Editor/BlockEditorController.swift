@@ -587,6 +587,12 @@ final class BlockEditorController: ObservableObject {
         store?.undoBlockChange()
     }
 
+    func focusBlockFromSearch(_ blockID: UUID) {
+        guard findBlock(id: blockID) != nil else { return }
+        focusedBlockID = blockID
+        textFocusRestoreGeneration += 1
+    }
+
     // MARK: - Private
 
     private func reconcileSelectionAnchor(for blockID: UUID) {

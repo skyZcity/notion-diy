@@ -15,6 +15,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-3 实施计划](docs/superpowers/plans/2026-07-10-m1b3-rich-text.md)
 - [M1B-4 @提及与反向链接设计](docs/superpowers/specs/2026-07-10-m1b4-mentions-design.md)
 - [M1B-4 实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)
+- [M1B-5 全局搜索设计](docs/superpowers/specs/2026-07-11-m1b5-search-design.md)
+- [M1B-5 实施计划](docs/superpowers/plans/2026-07-11-m1b5-search.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -86,7 +88,7 @@ M1B-1 把中央区升级为可编辑块列表：
 - 选区富文本：粗体 / 斜体 / 行内代码 / 链接（⌘B/I/E/K + 浮条）
 - 问题页仍为只读诊断
 
-本轮明确不做：全文搜索、重做栈（`⇧⌘Z` 暂不可用）。
+本轮明确不做：重做栈（`⇧⌘Z` 暂不可用）。
 
 ### M1B-4 范围
 
@@ -98,6 +100,15 @@ M1B-4 在富文本块中支持 `@` 页面提及与反向链接：
 - 当前页编辑区底部展示「反向链接 · N」列表，点击跳转到来源页
 
 详见 [M1B-4 设计](docs/superpowers/specs/2026-07-10-m1b4-mentions-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)。
+
+### M1B-5 范围
+
+M1B-5 在已打开项目中提供全局搜索：
+
+- `⌘K` 或菜单 **编辑 → 搜索…** 打开搜索浮层
+- 搜索页面标题与块正文；命中标题跳转页面，命中块则跳转并聚焦对应块
+
+详见 [M1B-5 设计](docs/superpowers/specs/2026-07-11-m1b5-search-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-11-m1b5-search.md)。
 
 ## 验证
 

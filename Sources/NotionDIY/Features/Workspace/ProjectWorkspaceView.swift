@@ -1,6 +1,22 @@
 import NotionDIYCore
 import SwiftUI
 
+/// Focused actions so app-level commands can open search while a project is open.
+struct SearchCommandActions {
+    var openSearch: () -> Void
+}
+
+private struct SearchCommandActionsKey: FocusedValueKey {
+    typealias Value = SearchCommandActions
+}
+
+extension FocusedValues {
+    var searchCommands: SearchCommandActions? {
+        get { self[SearchCommandActionsKey.self] }
+        set { self[SearchCommandActionsKey.self] = newValue }
+    }
+}
+
 struct ProjectWorkspaceView: View {
     @ObservedObject var appModel: AppWorkspaceModel
 
@@ -78,6 +94,12 @@ private struct OpenedProjectWorkspaceView: View {
                     .zIndex(100)
             }
         }
+        .focusedSceneValue(
+            \.searchCommands,
+            SearchCommandActions(openSearch: {
+                store.openSearchPalette()
+            })
+        )
     }
 
     private var workspaceHeader: some View {
