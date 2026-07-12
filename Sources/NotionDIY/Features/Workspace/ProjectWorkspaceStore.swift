@@ -12,6 +12,9 @@ final class ProjectWorkspaceStore: ObservableObject {
     @Published private(set) var saveStatus: ProjectSession.SaveStatus = .saved
     @Published private(set) var lastCommandError: ProjectDomainError?
     @Published private(set) var backlinksByTarget: [UUID: [BacklinkRef]] = [:]
+    @Published private(set) var searchIndex = SearchIndex.build(pages: [])
+    @Published var isSearchPalettePresented = false
+    @Published var pendingFocusBlockID: UUID?
 
     private let autosave: ProjectAutosaveController
     private var saveStatusMonitor: Task<Void, Never>?
@@ -59,6 +62,7 @@ final class ProjectWorkspaceStore: ObservableObject {
             session.state.manifest.pages.compactMap(\.parentID)
         )
         rebuildBacklinkIndex()
+        rebuildSearchIndex()
     }
 
     func pageTitle(for id: UUID) -> String? {
@@ -78,6 +82,39 @@ final class ProjectWorkspaceStore: ObservableObject {
             return (record.id, record.title, document.blocks)
         }
         backlinksByTarget = BacklinkIndex.build(pages: pages, activePageIDs: activeIDs)
+    }
+
+    func rebuildSearchIndex() {
+        let active = session.state.manifest.pages
+        let pages: [(id: UUID, title: String, blocks: [Block])] = active.compactMap { record in
+            guard let document = session.state.pageDocuments[record.id] else { return nil }
+            return (record.id, record.title, document.blocks)
+        }
+        searchIndex = SearchIndex.build(pages: pages)
+    }
+
+    func search(query: String, limit: Int = 50) -> [SearchHit] {
+        searchIndex.search(query: query, limit: limit)
+    }
+
+    func openSearchPalette() {
+        isSearchPalettePresented = true
+    }
+
+    func closeSearchPalette() {
+        isSearchPalettePresented = false
+    }
+
+    func selectSearchHit(_ hit: SearchHit) {
+        pendingFocusBlockID = hit.blockID
+        selectPage(hit.pageID)
+        closeSearchPalette()
+    }
+
+    func consumePendingFocusBlockID() -> UUID? {
+        let id = pendingFocusBlockID
+        pendingFocusBlockID = nil
+        return id
     }
 
     func selectPage(_ id: UUID?) {
@@ -352,6 +389,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         lastCommandError = nil
         session.markDirty(from: result)
         rebuildBacklinkIndex()
+        rebuildSearchIndex()
         objectWillChange.send()
         autosave.scheduleSave()
         beginMonitoringSaveStatus()
