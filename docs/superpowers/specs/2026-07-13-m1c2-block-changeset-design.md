@@ -92,7 +92,7 @@ struct PageContextSummary {
 }
 ```
 
-- 总字符上限（如 8k–12k，计划中定数）；超出则截断靠后块并标记 truncated。
+- 总字符上限固定为 **10_000**（标题+所有块 plain 累计）；超出则截断靠后块并标记 truncated。
 
 ### 4.5 Schema
 
