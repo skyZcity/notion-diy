@@ -160,7 +160,9 @@ enum L10n {
         "design.selectPage": "Select a page to preview its design.",
         "design.previewPlaceholder": "Design preview will render here in a later update.",
         "design.error": "Could not load design: %@",
-        "design.error.missingDocument": "The design file is missing."
+        "design.error.missingDocument": "The design file is missing.",
+        "design.error.renderer": "The design renderer reported an error.",
+        "design.error.rendererMissing": "The design renderer could not be loaded."
     ]
 
     private static let zhHans: [String: String] = [
@@ -292,6 +294,8 @@ enum L10n {
         "design.selectPage": "选择一个页面以预览其设计。",
         "design.previewPlaceholder": "设计预览将在后续版本中在此渲染。",
         "design.error": "无法加载设计：%@",
-        "design.error.missingDocument": "设计文件缺失。"
+        "design.error.missingDocument": "设计文件缺失。",
+        "design.error.renderer": "设计渲染器报告了错误。",
+        "design.error.rendererMissing": "无法加载设计渲染器。"
     ]
 }

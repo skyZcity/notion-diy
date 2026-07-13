@@ -1,0 +1,118 @@
+import NotionDIYCore
+import SwiftUI
+import WebKit
+
+struct DesignWebView: NSViewRepresentable {
+    let design: DesignDocument
+    var onRendererError: ((String) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onRendererError: onRendererError)
+    }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(context.coordinator, name: "designBridge")
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.setValue(false, forKey: "drawsBackground")
+        context.coordinator.webView = webView
+        context.coordinator.design = design
+
+        if let htmlURL = Self.rendererHTMLURL() {
+            webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
+        } else {
+            onRendererError?(L10n.tr("design.error.rendererMissing"))
+        }
+
+        return webView
+    }
+
+    func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.onRendererError = onRendererError
+        context.coordinator.design = design
+        context.coordinator.pushDesignIfReady()
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "designBridge")
+        coordinator.webView = nil
+    }
+
+    private static func rendererHTMLURL() -> URL? {
+        if let url = Bundle.module.url(
+            forResource: "index",
+            withExtension: "html",
+            subdirectory: "DesignRenderer"
+        ) {
+            return url
+        }
+        if let url = Bundle.main.url(
+            forResource: "index",
+            withExtension: "html",
+            subdirectory: "DesignRenderer"
+        ) {
+            return url
+        }
+        return Bundle.main.url(forResource: "index", withExtension: "html")
+    }
+}
+
+extension DesignWebView {
+    @MainActor
+    final class Coordinator: NSObject, WKScriptMessageHandler {
+        weak var webView: WKWebView?
+        var design: DesignDocument?
+        var onRendererError: ((String) -> Void)?
+        private var isReady = false
+
+        init(onRendererError: ((String) -> Void)?) {
+            self.onRendererError = onRendererError
+        }
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == "designBridge",
+                  let body = message.body as? [String: Any],
+                  let type = body["type"] as? String
+            else {
+                return
+            }
+
+            switch type {
+            case "ready":
+                isReady = true
+                pushDesignIfReady()
+            case "error":
+                let messageText = body["message"] as? String ?? L10n.tr("design.error.renderer")
+                onRendererError?(messageText)
+            default:
+                break
+            }
+        }
+
+        func pushDesignIfReady() {
+            guard isReady, let webView, let design else { return }
+
+            do {
+                let data = try JSONEncoder.projectEncoder.encode(design)
+                guard let jsonString = String(data: data, encoding: .utf8) else {
+                    onRendererError?(L10n.tr("design.error.renderer"))
+                    return
+                }
+                let script = "window.__notiondiy.setDesign(\(jsonString))"
+                webView.evaluateJavaScript(script) { _, error in
+                    if let error {
+                        Task { @MainActor in
+                            self.onRendererError?(error.localizedDescription)
+                        }
+                    }
+                }
+            } catch {
+                onRendererError?(error.localizedDescription)
+            }
+        }
+    }
+}

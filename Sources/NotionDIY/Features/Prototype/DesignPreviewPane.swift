@@ -77,9 +77,9 @@ struct DesignPreviewPane: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(design.name)
                 .font(.headline)
-            Text(L10n.tr("design.previewPlaceholder"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
+
+            DesignWebView(design: design)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
     }

@@ -24,7 +24,10 @@ let package = Package(
         .executableTarget(
             name: "NotionDIY",
             dependencies: ["NotionDIYCore", "NotionDIYEditor"],
-            path: "Sources/NotionDIY"
+            path: "Sources/NotionDIY",
+            resources: [
+                .copy("Resources/DesignRenderer")
+            ]
         ),
         .executableTarget(
             name: "NotionDIYModelChecks",
