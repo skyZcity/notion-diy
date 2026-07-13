@@ -14,6 +14,11 @@ func runChangeSetChecks() throws {
     try checkValidateRejectsEmptyPlain()
     try checkValidateRejectsBadHeadingLevel()
     try checkValidateAcceptsInsertAndUpdate()
+    try checkPageContextBuilderTruncatesAtBudget()
+    try checkApplierInsertsParagraphAtEnd()
+    try checkApplierUpdatesPlain()
+    try checkApplierInsertHeading()
+    try checkApplierUndoRestores()
 }
 
 private func sampleDocument() -> PageDocument {
@@ -139,4 +144,111 @@ func checkValidateAcceptsInsertAndUpdate() throws {
         try check(false, "Valid insert and update should be accepted")
         return
     }
+}
+
+private func sampleProjectState() -> ProjectState {
+    var state = ProjectState.sample(pages: [(changeSetPageID, nil, "ChangeSet Page")])
+    state.pageDocuments[changeSetPageID] = sampleDocument()
+    return state
+}
+
+func checkPageContextBuilderTruncatesAtBudget() throws {
+    let filler = String(repeating: "x", count: 500)
+    var blocks: [Block] = []
+    for index in 0..<30 {
+        blocks.append(
+            Block(
+                id: fixedUUID(String(format: "00000000-0000-0000-0000-00000000c3%02x", index)),
+                content: .paragraph(text: .plain(filler)),
+                createdAt: .distantPast,
+                updatedAt: .distantPast
+            )
+        )
+    }
+
+    let built = PageContextBuilder.build(
+        pageID: changeSetPageID,
+        title: "Long Page",
+        blocks: blocks
+    )
+
+    try check(built.truncated, "Page context should truncate when exceeding the default budget")
+    try check(built.text.count <= PageContextBuilder.defaultBudget, "Built text should stay within budget")
+    try check(built.text.contains("|page|Long Page"), "Page context should include the page title line")
+}
+
+func checkApplierInsertsParagraphAtEnd() throws {
+    var state = sampleProjectState()
+    let changeSet = BlockChangeSet(
+        pageID: changeSetPageID,
+        operations: [.insertParagraph(afterBlockID: nil, plain: "Appended")]
+    )
+
+    let result = ChangeSetApplier.apply(changeSet, in: &state, now: .distantFuture)
+    try check(result.succeeded, "Insert paragraph at end should succeed")
+
+    let blocks = state.pageDocuments[changeSetPageID]!.blocks
+    try check(blocks.count == 2, "Apply should append a root-level paragraph")
+    try check(blocks[1].content == .paragraph(text: .plain("Appended")), "Appended block should match inserted plain text")
+}
+
+func checkApplierUpdatesPlain() throws {
+    var state = sampleProjectState()
+    let changeSet = BlockChangeSet(
+        pageID: changeSetPageID,
+        operations: [.updateBlockPlain(blockID: sampleBlockID, plain: "Revised")]
+    )
+
+    let result = ChangeSetApplier.apply(changeSet, in: &state, now: .distantFuture)
+    try check(result.succeeded, "Update plain should succeed")
+
+    let block = state.pageDocuments[changeSetPageID]!.blocks[0]
+    try check(block.content == .paragraph(text: .plain("Revised")), "Block plain text should update while keeping paragraph type")
+}
+
+func checkApplierInsertHeading() throws {
+    var state = sampleProjectState()
+    let changeSet = BlockChangeSet(
+        pageID: changeSetPageID,
+        operations: [.insertHeading(level: 2, afterBlockID: sampleBlockID, plain: "Section")]
+    )
+
+    let result = ChangeSetApplier.apply(changeSet, in: &state, now: .distantFuture)
+    try check(result.succeeded, "Insert heading should succeed")
+
+    let blocks = state.pageDocuments[changeSetPageID]!.blocks
+    try check(blocks.count == 2, "Apply should insert a heading sibling")
+    try check(
+        blocks[1].content == .heading(level: .two, text: .plain("Section")),
+        "Inserted block should be a level-2 heading"
+    )
+}
+
+func checkApplierUndoRestores() throws {
+    var state = sampleProjectState()
+    let originalBlocks = state.pageDocuments[changeSetPageID]!.blocks
+    let changeSet = BlockChangeSet(
+        pageID: changeSetPageID,
+        operations: [
+            .updateBlockPlain(blockID: sampleBlockID, plain: "Revised"),
+            .insertParagraph(afterBlockID: nil, plain: "Appended")
+        ]
+    )
+
+    let applyResult = ChangeSetApplier.apply(changeSet, in: &state, now: .distantFuture)
+    try check(applyResult.succeeded, "Apply should succeed before undo")
+
+    let undoInsert = BlockCommands.undoLastBlockChange(pageID: changeSetPageID, in: &state)
+    try check(undoInsert.succeeded, "Undo after insert should succeed")
+    try check(
+        state.pageDocuments[changeSetPageID]!.blocks.count == 1,
+        "Undo should remove the inserted paragraph"
+    )
+
+    let undoUpdate = BlockCommands.undoLastBlockChange(pageID: changeSetPageID, in: &state)
+    try check(undoUpdate.succeeded, "Undo after update should succeed")
+    try check(
+        state.pageDocuments[changeSetPageID]!.blocks == originalBlocks,
+        "Undo should restore the original block content"
+    )
 }
