@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Notification.Name {
+    static let openAISettings = Notification.Name("NotionDIY.openAISettings")
+}
+
 @main
 struct NotionDIYApp: App {
     @NSApplicationDelegateAdaptor(NotionDIYAppDelegate.self) private var appDelegate
@@ -15,6 +19,7 @@ struct NotionDIYApp: App {
                 .frame(minWidth: 960, minHeight: 640)
                 .background {
                     AppActivationView()
+                    OpenAISettingsWindowBridge()
                 }
                 .environmentObject(languageStore)
                 .id(languageStore.language)
@@ -62,6 +67,10 @@ struct NotionDIYApp: App {
                 }
                 .keyboardShortcut("k")
                 .disabled(searchCommands == nil)
+
+                Button(L10n.tr("menu.aiSettings")) {
+                    NotificationCenter.default.post(name: .openAISettings, object: nil)
+                }
             }
 
             CommandGroup(replacing: .undoRedo) {
@@ -93,5 +102,25 @@ struct NotionDIYApp: App {
                 }
             }
         }
+
+        Window(L10n.tr("ai.settings.title"), id: "ai-settings") {
+            AISettingsView()
+                .environmentObject(AIProviderSettingsStore.shared)
+                .environmentObject(languageStore)
+                .id(languageStore.language)
+        }
+        .defaultSize(width: 420, height: 360)
+    }
+}
+
+private struct OpenAISettingsWindowBridge: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(NotificationCenter.default.publisher(for: .openAISettings)) { _ in
+                openWindow(id: "ai-settings")
+            }
     }
 }
