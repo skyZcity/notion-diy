@@ -355,6 +355,23 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    func selectedPageContext() -> (pageID: UUID, title: String, blocks: [Block])? {
+        guard let pageID = selectedPageID,
+              let title = selectedPageTitle,
+              let document = selectedPageDocument
+        else {
+            return nil
+        }
+        return (pageID, title, document.blocks)
+    }
+
+    @discardableResult
+    func applyBlockChangeSet(_ changeSet: BlockChangeSet) -> Bool {
+        guard selectedPageID == changeSet.pageID else { return false }
+        let result = apply { ChangeSetApplier.apply(changeSet, in: &$0) }
+        return result.succeeded
+    }
+
     /// Redo is deferred until a page-level redo stack exists; keep a no-op API for menu wiring.
     func redoBlockChange() {
         // Intentionally no-op for M1B-1. Redo stack lands in a later milestone.

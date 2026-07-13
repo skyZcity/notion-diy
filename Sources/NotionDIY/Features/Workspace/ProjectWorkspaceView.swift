@@ -48,7 +48,9 @@ private struct OpenedProjectWorkspaceView: View {
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
-        _store = StateObject(wrappedValue: ProjectWorkspaceStore(session: session))
+        let workspaceStore = ProjectWorkspaceStore(session: session)
+        _store = StateObject(wrappedValue: workspaceStore)
+        _chatStore = StateObject(wrappedValue: AIChatStore(workspace: workspaceStore))
     }
 
     var body: some View {
@@ -71,7 +73,11 @@ private struct OpenedProjectWorkspaceView: View {
 
                 Divider()
 
-                AIChatPanel(store: chatStore, pageTitle: store.selectedPageTitle)
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID
+                )
                     .frame(width: 320)
                     .background(.bar)
             }

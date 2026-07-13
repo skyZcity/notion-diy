@@ -8,19 +8,36 @@ final class AIChatStore: ObservableObject {
     @Published private(set) var isSending = false
     @Published var lastError: String?
     @Published var needsSettings = false
+    @Published private(set) var pendingChangeSets: [UUID: PendingChangeSet] = [:]
 
     private let settings: AIProviderSettingsStore
     private let provider: any AIProvider
+    private weak var workspace: ProjectWorkspaceStore?
     private var streamTask: Task<Void, Never>?
 
     init(
         welcomeMessage: String = L10n.tr("ai.welcome"),
         settings: AIProviderSettingsStore = .shared,
-        provider: any AIProvider = OpenAICompatibleProvider()
+        provider: any AIProvider = OpenAICompatibleProvider(),
+        workspace: ProjectWorkspaceStore? = nil
     ) {
         self.messages = [ChatMessage(role: .assistant, body: welcomeMessage)]
         self.settings = settings
         self.provider = provider
+        self.workspace = workspace
+    }
+
+    func bindWorkspace(_ workspace: ProjectWorkspaceStore) {
+        self.workspace = workspace
+    }
+
+    func syncPendingChangeSetStatuses(selectedPageID: UUID?) {
+        for (messageID, pending) in pendingChangeSets {
+            guard pending.status == .pending else { continue }
+            if pending.changeSet.pageID != selectedPageID {
+                pendingChangeSets[messageID]?.status = .blockedPageMismatch
+            }
+        }
     }
 
     func cancel() {
@@ -46,8 +63,55 @@ final class AIChatStore: ObservableObject {
             return
         }
 
+        if let pageContext = workspace?.selectedPageContext() {
+            sendWithTools(
+                pageContext: pageContext,
+                userText: trimmed,
+                configuration: configuration,
+                apiKey: apiKey
+            )
+        } else {
+            sendStreaming(
+                pageTitle: pageTitle,
+                userText: trimmed,
+                configuration: configuration,
+                apiKey: apiKey
+            )
+        }
+    }
+
+    func applyPendingChangeSet(messageID: UUID) {
+        guard var pending = pendingChangeSets[messageID],
+              pending.status == .pending,
+              let workspace
+        else {
+            return
+        }
+        guard workspace.selectedPageID == pending.changeSet.pageID else {
+            pending.status = .blockedPageMismatch
+            pendingChangeSets[messageID] = pending
+            return
+        }
+        guard workspace.applyBlockChangeSet(pending.changeSet) else { return }
+        pending.status = .applied
+        pendingChangeSets[messageID] = pending
+    }
+
+    func dismissPendingChangeSet(messageID: UUID) {
+        guard var pending = pendingChangeSets[messageID] else { return }
+        guard pending.status == .pending || pending.status == .blockedPageMismatch else { return }
+        pending.status = .dismissed
+        pendingChangeSets[messageID] = pending
+    }
+
+    private func sendStreaming(
+        pageTitle: String?,
+        userText: String,
+        configuration: AIProviderConfiguration,
+        apiKey: String
+    ) {
         isSending = true
-        messages.append(ChatMessage(role: .user, body: trimmed))
+        messages.append(ChatMessage(role: .user, body: userText))
         draft = ""
         let assistantID = UUID()
         messages.append(ChatMessage(id: assistantID, role: .assistant, body: ""))
@@ -56,7 +120,7 @@ final class AIChatStore: ObservableObject {
         let payload = AIChatMessageBuilder.build(
             pageTitle: pageTitle,
             history: history,
-            userText: trimmed
+            userText: userText
         )
 
         streamTask = Task { @MainActor in
@@ -95,6 +159,151 @@ final class AIChatStore: ObservableObject {
         }
     }
 
+    private func sendWithTools(
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        userText: String,
+        configuration: AIProviderConfiguration,
+        apiKey: String
+    ) {
+        isSending = true
+        messages.append(ChatMessage(role: .user, body: userText))
+        draft = ""
+        let assistantID = UUID()
+        messages.append(ChatMessage(id: assistantID, role: .assistant, body: ""))
+
+        let history = providerHistory(excludingAssistantID: assistantID)
+        let payload = buildToolsPayload(
+            pageContext: pageContext,
+            history: history,
+            userText: userText
+        )
+
+        streamTask = Task { @MainActor in
+            do {
+                let result = try await provider.completeWithTools(
+                    messages: payload,
+                    configuration: configuration,
+                    apiKey: apiKey,
+                    tools: [.proposeBlockChangeSet]
+                )
+                try Task.checkCancellation()
+                switch result {
+                case .message(let text):
+                    if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
+                        messages[idx].body = text
+                    }
+                case .toolCalls(let calls):
+                    handleToolCalls(
+                        calls,
+                        assistantID: assistantID,
+                        pageContext: pageContext
+                    )
+                }
+            } catch is CancellationError {
+                // keep partial state
+            } catch let error as AIProviderError {
+                if case .cancelled = error {
+                    // keep partial state
+                } else {
+                    lastError = Self.userFacingError(error)
+                    if case .missingAPIKey = error { needsSettings = true }
+                    if case .invalidConfiguration = error { needsSettings = true }
+                    if case .httpStatus(401, _) = error { needsSettings = true }
+                    removeEmptyAssistantMessage(id: assistantID)
+                }
+            } catch {
+                lastError = L10n.tr("ai.error.network")
+                removeEmptyAssistantMessage(id: assistantID)
+            }
+            isSending = false
+            streamTask = nil
+        }
+    }
+
+    private func handleToolCalls(
+        _ calls: [AIToolCall],
+        assistantID: UUID,
+        pageContext: (pageID: UUID, title: String, blocks: [Block])
+    ) {
+        guard let call = calls.first(where: { $0.name == AIToolDefinition.proposeBlockChangeSet.name }) else {
+            if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
+                messages[idx].body = L10n.tr("ai.changeset.error.noTool")
+            }
+            return
+        }
+
+        do {
+            let changeSet = try BlockChangeSetDecoding.decode(fromArgumentsJSON: call.argumentsJSON)
+            guard let document = workspace?.selectedPageDocument else {
+                setAssistantError(assistantID, L10n.tr("ai.changeset.error.noPage"))
+                return
+            }
+            switch ChangeSetValidator.validate(
+                changeSet,
+                selectedPageID: pageContext.pageID,
+                document: document
+            ) {
+            case .success:
+                if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
+                    messages[idx].body = L10n.tr("ai.changeset.proposed")
+                }
+                pendingChangeSets[assistantID] = PendingChangeSet(
+                    id: assistantID,
+                    changeSet: changeSet,
+                    status: .pending
+                )
+            case .failure(let error):
+                setAssistantError(assistantID, Self.validationErrorMessage(error))
+            }
+        } catch {
+            setAssistantError(assistantID, L10n.tr("ai.changeset.error.decode"))
+        }
+    }
+
+    private func buildToolsPayload(
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        history: [AIChatMessage],
+        userText: String
+    ) -> [AIChatMessage] {
+        let built = PageContextBuilder.build(
+            pageID: pageContext.pageID,
+            title: pageContext.title,
+            blocks: pageContext.blocks
+        )
+        var system = AIChatMessageBuilder.defaultSystemPrompt
+        system += " Current page title: \(pageContext.title)."
+        system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageContext.pageID.uuidString). For general questions, reply with text only."
+        system += "\n\nPage blocks (id|kind|plain):\n" + built.text
+        if built.truncated {
+            system += "\n\n(Additional blocks omitted — context truncated.)"
+        }
+
+        let recent: [AIChatMessage]
+        if history.count > 20 {
+            recent = Array(history.suffix(20))
+        } else {
+            recent = history
+        }
+
+        return [AIChatMessage(role: .system, content: system)]
+            + recent
+            + [AIChatMessage(role: .user, content: userText)]
+    }
+
+    private func setAssistantError(_ assistantID: UUID, _ message: String) {
+        if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
+            messages[idx].body = message
+        }
+    }
+
+    private func removeEmptyAssistantMessage(id: UUID) {
+        if let idx = messages.firstIndex(where: { $0.id == id }),
+           messages[idx].body.isEmpty
+        {
+            messages.remove(at: idx)
+        }
+    }
+
     private func providerHistory(excludingAssistantID assistantID: UUID) -> [AIChatMessage] {
         messages
             .filter { $0.id != assistantID }
@@ -110,6 +319,21 @@ final class AIChatStore: ObservableObject {
                     return nil
                 }
             }
+    }
+
+    private static func validationErrorMessage(_ error: ChangeSetValidationError) -> String {
+        switch error {
+        case .emptyOperations:
+            return L10n.tr("ai.changeset.error.empty")
+        case .pageMismatch:
+            return L10n.tr("ai.changeset.error.pageMismatch")
+        case .unknownBlockID:
+            return L10n.tr("ai.changeset.error.unknownBlock")
+        case .unsupportedHeadingLevel(let level):
+            return L10n.tr("ai.changeset.error.headingLevel", level)
+        case .emptyPlain:
+            return L10n.tr("ai.changeset.error.emptyPlain")
+        }
     }
 
     private static func userFacingError(_ error: AIProviderError) -> String {
@@ -129,6 +353,7 @@ final class AIChatStore: ObservableObject {
 struct AIChatPanel: View {
     @ObservedObject var store: AIChatStore
     var pageTitle: String?
+    var selectedPageID: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -138,8 +363,20 @@ struct AIChatPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(store.messages) { message in
-                            MessageBubble(message: message)
-                                .id(message.id)
+                            VStack(alignment: .leading, spacing: 8) {
+                                if !message.body.isEmpty {
+                                    MessageBubble(message: message)
+                                }
+                                if let pending = store.pendingChangeSets[message.id] {
+                                    ChangeSetCardView(
+                                        pending: pending,
+                                        selectedPageID: selectedPageID,
+                                        onApply: { store.applyPendingChangeSet(messageID: message.id) },
+                                        onDismiss: { store.dismissPendingChangeSet(messageID: message.id) }
+                                    )
+                                }
+                            }
+                            .id(message.id)
                         }
                     }
                     .padding(16)
@@ -150,6 +387,9 @@ struct AIChatPanel: View {
                 .onChange(of: store.messages.last?.body) { _, _ in
                     scrollToBottom(proxy: proxy)
                 }
+                .onChange(of: store.pendingChangeSets.count) { _, _ in
+                    scrollToBottom(proxy: proxy)
+                }
             }
 
             if let lastError = store.lastError {
@@ -157,6 +397,12 @@ struct AIChatPanel: View {
             }
 
             composer
+        }
+        .onChange(of: selectedPageID) { _, newValue in
+            store.syncPendingChangeSetStatuses(selectedPageID: newValue)
+        }
+        .onAppear {
+            store.syncPendingChangeSetStatuses(selectedPageID: selectedPageID)
         }
     }
 
