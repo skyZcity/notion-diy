@@ -5,6 +5,7 @@ func runAIProviderChecks() throws {
     checkSSEParserEmitsDeltasAndFinished()
     checkSSEParserSkipsBadChunks()
     checkMockProviderStreamsFullText()
+    checkMockProviderRejectsEmptyAPIKey()
     checkMessageBuilderIncludesPageTitleAndRecentTurns()
     checkMessageBuilderOmitsTitleWhenNil()
 }
@@ -39,6 +40,18 @@ func checkMockProviderStreamsFullText() {
     let mock = MockAIProvider(deltas: ["A", "B"], delayNanoseconds: 0)
     let text = try! mock.collectAllDeltasSync(apiKey: "test")
     precondition(text == "AB")
+}
+
+func checkMockProviderRejectsEmptyAPIKey() {
+    let mock = MockAIProvider(deltas: ["A"], delayNanoseconds: 0)
+    do {
+        _ = try mock.collectAllDeltasSync(apiKey: "")
+        preconditionFailure("Expected missingAPIKey for empty apiKey")
+    } catch let error as AIProviderError {
+        precondition(error == .missingAPIKey)
+    } catch {
+        preconditionFailure("Unexpected error: \(error)")
+    }
 }
 
 func checkMessageBuilderIncludesPageTitleAndRecentTurns() {
