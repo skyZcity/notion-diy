@@ -26,6 +26,7 @@ try runRichTextChecks()
 try runMentionChecks()
 try runSearchChecks()
 try runAIProviderChecks()
+try runChangeSetChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")
