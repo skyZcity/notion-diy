@@ -1,13 +1,15 @@
 import Foundation
 import NotionDIYCore
 
-func runAIProviderChecks() throws {
+func runAIProviderChecks() async throws {
     checkSSEParserEmitsDeltasAndFinished()
     checkSSEParserSkipsBadChunks()
     checkMockProviderStreamsFullText()
     checkMockProviderRejectsEmptyAPIKey()
     checkMessageBuilderIncludesPageTitleAndRecentTurns()
     checkMessageBuilderOmitsTitleWhenNil()
+    try await checkMockProviderCompleteWithToolsReturnsToolCall()
+    try checkToolArgumentsDecodeToBlockChangeSet()
 }
 
 func checkSSEParserEmitsDeltasAndFinished() {
@@ -86,4 +88,49 @@ func checkMessageBuilderOmitsTitleWhenNil() {
     precondition(built[0].role == .system)
     precondition(built[0].content.contains("首页") == false)
     precondition(built[1].content == "hi")
+}
+
+func checkMockProviderCompleteWithToolsReturnsToolCall() async throws {
+    let pageID = fixedUUID("00000000-0000-0000-0000-00000000c201")
+    let blockID = fixedUUID("00000000-0000-0000-0000-00000000c202")
+    let argumentsJSON = """
+    {"pageID":"\(pageID.uuidString)","operations":[{"type":"updateBlockPlain","blockID":"\(blockID.uuidString)","plain":"Revised"}]}
+    """
+    let mock = MockAIProvider(
+        deltas: [],
+        toolCompletionResult: .toolCalls([
+            AIToolCall(id: "call_1", name: "propose_block_changeset", argumentsJSON: argumentsJSON)
+        ])
+    )
+    let result = try await mock.completeWithTools(
+        messages: [AIChatMessage(role: .user, content: "update the block")],
+        configuration: AIProviderConfiguration(
+            baseURL: URL(string: "https://api.openai.com/v1")!,
+            model: "gpt-4o-mini"
+        ),
+        apiKey: "test",
+        tools: [.proposeBlockChangeSet]
+    )
+    guard case .toolCalls(let calls) = result else {
+        preconditionFailure("Expected toolCalls from mock completeWithTools")
+    }
+    precondition(calls.count == 1)
+    precondition(calls[0].name == "propose_block_changeset")
+    precondition(calls[0].argumentsJSON == argumentsJSON)
+}
+
+func checkToolArgumentsDecodeToBlockChangeSet() throws {
+    let pageID = fixedUUID("00000000-0000-0000-0000-00000000c201")
+    let blockID = fixedUUID("00000000-0000-0000-0000-00000000c202")
+    let argumentsJSON = """
+    {"pageID":"\(pageID.uuidString)","operations":[{"type":"insertParagraph","afterBlockID":"\(blockID.uuidString)","plain":"New paragraph"}]}
+    """
+    let decoded = try BlockChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
+    precondition(decoded.pageID == pageID)
+    precondition(decoded.operations.count == 1)
+    guard case .insertParagraph(let afterBlockID, let plain) = decoded.operations[0] else {
+        preconditionFailure("Expected insertParagraph operation")
+    }
+    precondition(afterBlockID == blockID)
+    precondition(plain == "New paragraph")
 }

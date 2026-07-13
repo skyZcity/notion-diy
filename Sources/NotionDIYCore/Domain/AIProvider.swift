@@ -36,6 +36,85 @@ public enum AIProviderError: Error, Equatable, Sendable {
     case decoding
     case cancelled
     case transport(String)
+    case unsupported
+}
+
+public struct AIToolCall: Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var argumentsJSON: String
+
+    public init(id: String, name: String, argumentsJSON: String) {
+        self.id = id
+        self.name = name
+        self.argumentsJSON = argumentsJSON
+    }
+}
+
+public enum AIToolCompletionResult: Equatable, Sendable {
+    case message(String)
+    case toolCalls([AIToolCall])
+}
+
+public struct AIToolDefinition: Equatable, Sendable {
+    public var name: String
+    public var description: String
+    public var parametersJSONSchema: String
+
+    public init(name: String, description: String, parametersJSONSchema: String) {
+        self.name = name
+        self.description = description
+        self.parametersJSONSchema = parametersJSONSchema
+    }
+
+    public static let proposeBlockChangeSet = AIToolDefinition(
+        name: "propose_block_changeset",
+        description: "Propose structured block edits for the current page as a validated ChangeSet.",
+        parametersJSONSchema: """
+        {
+          "type": "object",
+          "properties": {
+            "pageID": { "type": "string", "format": "uuid" },
+            "operations": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": { "const": "insertParagraph" },
+                      "afterBlockID": { "type": ["string", "null"], "format": "uuid" },
+                      "plain": { "type": "string" }
+                    },
+                    "required": ["type", "plain"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": { "const": "insertHeading" },
+                      "level": { "type": "integer", "minimum": 1, "maximum": 3 },
+                      "afterBlockID": { "type": ["string", "null"], "format": "uuid" },
+                      "plain": { "type": "string" }
+                    },
+                    "required": ["type", "level", "plain"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": { "const": "updateBlockPlain" },
+                      "blockID": { "type": "string", "format": "uuid" },
+                      "plain": { "type": "string" }
+                    },
+                    "required": ["type", "blockID", "plain"]
+                  }
+                ]
+              }
+            }
+          },
+          "required": ["pageID", "operations"]
+        }
+        """
+    )
 }
 
 public protocol AIProvider: Sendable {
@@ -44,4 +123,22 @@ public protocol AIProvider: Sendable {
         configuration: AIProviderConfiguration,
         apiKey: String
     ) -> AsyncThrowingStream<AIStreamEvent, Error>
+
+    func completeWithTools(
+        messages: [AIChatMessage],
+        configuration: AIProviderConfiguration,
+        apiKey: String,
+        tools: [AIToolDefinition]
+    ) async throws -> AIToolCompletionResult
+}
+
+public extension AIProvider {
+    func completeWithTools(
+        messages: [AIChatMessage],
+        configuration: AIProviderConfiguration,
+        apiKey: String,
+        tools: [AIToolDefinition]
+    ) async throws -> AIToolCompletionResult {
+        throw AIProviderError.unsupported
+    }
 }

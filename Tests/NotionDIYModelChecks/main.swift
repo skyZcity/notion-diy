@@ -25,7 +25,7 @@ try runBlockDropChecks()
 try runRichTextChecks()
 try runMentionChecks()
 try runSearchChecks()
-try runAIProviderChecks()
+try await runAIProviderChecks()
 try runChangeSetChecks()
 runRichTextCodecChecks()
 
