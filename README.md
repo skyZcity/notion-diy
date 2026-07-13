@@ -19,6 +19,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-5 实施计划](docs/superpowers/plans/2026-07-11-m1b5-search.md)
 - [M1C-1 AI Provider 设计](docs/superpowers/specs/2026-07-13-m1c1-ai-provider-design.md)
 - [M1C-1 实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)
+- [M1C-2 块级 ChangeSet 设计](docs/superpowers/specs/2026-07-13-m1c2-block-changeset-design.md)
+- [M1C-2 实施计划](docs/superpowers/plans/2026-07-13-m1c2-block-changeset.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -89,6 +91,19 @@ M1C-1 将右侧 AI 对话接入 OpenAI 兼容流式 Chat Completions：
 本轮**不**产出块级 ChangeSet 或画板预览（见后续 M1C-2 / M1D 里程碑）。
 
 详见 [M1C-1 设计](docs/superpowers/specs/2026-07-13-m1c1-ai-provider-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)。
+
+### M1C-2 范围
+
+M1C-2 在 M1C-1 对话之上，让 AI 通过 OpenAI tools 提出针对当前页的块级变更：
+
+- **Tools 提案**：模型调用 `propose_block_changeset` 返回结构化 `BlockChangeSet`（插入段落/标题、更新块正文）
+- **校验**：客户端校验 pageID、块引用与操作合法性；失败时在对话中显示错误
+- **变更卡片**：校验通过后展示建议操作列表，用户可 **应用** 或 **忽略**；切换页面后禁用应用
+- **应用与撤销**：确认后经现有 `BlockCommands` 写入文档，可用 **编辑 → 撤销**（`⌘Z`）还原
+
+本轮不做：删除/移动/转换块、Design JSON、自动应用、跨页变更。
+
+详见 [M1C-2 设计](docs/superpowers/specs/2026-07-13-m1c2-block-changeset-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1c2-block-changeset.md)。
 
 ### M1B-1 范围
 
