@@ -21,6 +21,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1C-1 实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)
 - [M1C-2 块级 ChangeSet 设计](docs/superpowers/specs/2026-07-13-m1c2-block-changeset-design.md)
 - [M1C-2 实施计划](docs/superpowers/plans/2026-07-13-m1c2-block-changeset.md)
+- [M1D-1 Design JSON 与只读画板预览设计](docs/superpowers/specs/2026-07-13-m1d1-design-preview-design.md)
+- [M1D-1 实施计划](docs/superpowers/plans/2026-07-13-m1d1-design-preview.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -64,6 +66,7 @@ swift run NotionDIY
 Project.notdiy/
   project.json
   pages/
+  designs/
   trash/
   assets/
 ```
@@ -104,6 +107,19 @@ M1C-2 在 M1C-1 对话之上，让 AI 通过 OpenAI tools 提出针对当前页�
 本轮不做：删除/移动/转换块、Design JSON、自动应用、跨页变更。
 
 详见 [M1C-2 设计](docs/superpowers/specs/2026-07-13-m1c2-block-changeset-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1c2-block-changeset.md)。
+
+### M1D-1 范围
+
+M1D-1 为每页关联最小 Design JSON，并在中央区分栏只读预览画板：
+
+- **每页 Design JSON**：可选关联 `frame` / `text` / `rect` 节点（`PageRecord.designID`）
+- **`designs/`**：设计文档持久化到项目包 `designs/<id>.json`
+- **WKWebView 只读预览**：笔记与画板并排（Notes | Design preview | AI）；无选中、无拖拽编辑
+- **创建示例**：空态一键生成示例画板（标题 text + 蓝色 rect）
+
+本轮不做：AI Design ChangeSet、检查器编辑、多设备、导出。
+
+详见 [M1D-1 设计](docs/superpowers/specs/2026-07-13-m1d1-design-preview-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1d1-design-preview.md)。
 
 ### M1B-1 范围
 
