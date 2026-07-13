@@ -152,7 +152,15 @@ enum L10n {
         "block.quote": "Quote",
         "block.code": "Code",
         "block.designTask": "Design task",
-        "block.prototypeReference": "Prototype reference"
+        "block.prototypeReference": "Prototype reference",
+        "design.title": "Design",
+        "design.subtitle": "Read-only canvas preview",
+        "design.empty": "This page has no design board yet.",
+        "design.createSample": "Create Sample Board",
+        "design.selectPage": "Select a page to preview its design.",
+        "design.previewPlaceholder": "Design preview will render here in a later update.",
+        "design.error": "Could not load design: %@",
+        "design.error.missingDocument": "The design file is missing."
     ]
 
     private static let zhHans: [String: String] = [
@@ -276,6 +284,14 @@ enum L10n {
         "block.quote": "引用",
         "block.code": "代码",
         "block.designTask": "AI 设计任务",
-        "block.prototypeReference": "原型引用"
+        "block.prototypeReference": "原型引用",
+        "design.title": "设计",
+        "design.subtitle": "只读画板预览",
+        "design.empty": "此页面还没有设计画板。",
+        "design.createSample": "创建示例画板",
+        "design.selectPage": "选择一个页面以预览其设计。",
+        "design.previewPlaceholder": "设计预览将在后续版本中在此渲染。",
+        "design.error": "无法加载设计：%@",
+        "design.error.missingDocument": "设计文件缺失。"
     ]
 }

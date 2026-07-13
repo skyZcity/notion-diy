@@ -67,7 +67,14 @@ private struct OpenedProjectWorkspaceView: View {
                 Divider()
 
                 BlockEditorView(store: store)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(18)
+                    .background(workspaceBackground)
+
+                Divider()
+
+                DesignPreviewPane(store: store)
+                    .frame(minWidth: 280, idealWidth: 360, maxHeight: .infinity)
                     .padding(18)
                     .background(workspaceBackground)
 

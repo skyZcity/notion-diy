@@ -42,6 +42,11 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.pageIssues[selectedPageID]
     }
 
+    var selectedPageDesignIssue: ProjectIssue? {
+        guard let designID = selectedPageDesignID else { return nil }
+        return session.state.designIssues[designID]
+    }
+
     var backlinksForSelectedPage: [BacklinkRef] {
         guard let id = selectedPageID else { return [] }
         return backlinksByTarget[id] ?? []
@@ -355,6 +360,39 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    func designForSelectedPage() -> DesignDocument? {
+        guard let designID = selectedPageDesignID else { return nil }
+        if session.state.designIssues[designID] != nil {
+            return nil
+        }
+        return session.state.designDocuments[designID]
+    }
+
+    func createSampleDesignForSelectedPage() {
+        guard let pageID = selectedPageID,
+              let pageTitle = selectedPageTitle
+        else {
+            return
+        }
+
+        let design = DesignDocument.sample(pageID: pageID, name: pageTitle)
+        apply(
+            { state in
+                guard let index = state.manifest.pages.firstIndex(where: { $0.id == pageID }) else {
+                    return .failure(.targetNotFound)
+                }
+                state.designDocuments[design.id] = design
+                state.manifest.pages[index].designID = design.id
+                state.designIssues.removeValue(forKey: design.id)
+                let now = Date()
+                state.manifest.pages[index].updatedAt = now
+                state.manifest.updatedAt = now
+                return .success(dirtyManifest: true)
+            },
+            dirtyDesignIDs: [design.id]
+        )
+    }
+
     func selectedPageContext() -> (pageID: UUID, title: String, blocks: [Block])? {
         guard let pageID = selectedPageID,
               let title = selectedPageTitle,
@@ -394,9 +432,15 @@ final class ProjectWorkspaceStore: ObservableObject {
         return result
     }
 
+    private var selectedPageDesignID: UUID? {
+        guard let selectedPageID else { return nil }
+        return session.state.manifest.pages.first(where: { $0.id == selectedPageID })?.designID
+    }
+
     @discardableResult
     private func apply(
-        _ mutate: (inout ProjectState) -> CommandResult
+        _ mutate: (inout ProjectState) -> CommandResult,
+        dirtyDesignIDs: Set<UUID> = []
     ) -> CommandResult {
         let result = mutate(&session.state)
         guard result.succeeded else {
@@ -405,6 +449,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
         lastCommandError = nil
         session.markDirty(from: result)
+        session.markDesignsDirty(dirtyDesignIDs)
         rebuildBacklinkIndex()
         rebuildSearchIndex()
         objectWillChange.send()

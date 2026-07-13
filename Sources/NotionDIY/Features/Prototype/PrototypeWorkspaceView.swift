@@ -14,7 +14,8 @@ struct PrototypeWorkspaceView: View {
             Divider()
 
             HStack(spacing: 14) {
-                DesignPreviewPane(workspace: workspace)
+                Text("Design preview is available in the project workspace.")
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 FileTreePane(files: workspace.files)

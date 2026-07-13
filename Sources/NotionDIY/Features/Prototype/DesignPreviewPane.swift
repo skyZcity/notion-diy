@@ -2,132 +2,114 @@ import NotionDIYCore
 import SwiftUI
 
 struct DesignPreviewPane: View {
-    var workspace: PrototypeWorkspace
+    @ObservedObject var store: ProjectWorkspaceStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             previewToolbar
 
-            GlassPanel(padding: 0) {
-                VStack(spacing: 0) {
-                    macWindowChrome
-                    canvasContent
-                }
+            GlassPanel {
+                previewContent
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var previewToolbar: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(workspace.title)
+                Text(L10n.tr("design.title"))
                     .font(.title2.weight(.semibold))
-                Text("Live macOS prototype preview")
+                Text(L10n.tr("design.subtitle"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
-
-            IconPill(systemName: "rectangle.3.group", label: "Canvas")
-            IconPill(systemName: "slider.horizontal.3", label: "Inspect")
         }
     }
 
-    private var macWindowChrome: some View {
-        HStack(spacing: 8) {
-            Circle().fill(.red.opacity(0.75)).frame(width: 12, height: 12)
-            Circle().fill(.yellow.opacity(0.75)).frame(width: 12, height: 12)
-            Circle().fill(.green.opacity(0.75)).frame(width: 12, height: 12)
-            Spacer()
-            Text("Preview")
-                .font(.caption.weight(.medium))
+    @ViewBuilder
+    private var previewContent: some View {
+        if store.selectedPageID == nil {
+            selectPageState
+        } else if let issue = store.selectedPageDesignIssue {
+            errorState(issue)
+        } else if let design = store.designForSelectedPage() {
+            designState(design)
+        } else {
+            emptyState
+        }
+    }
+
+    private var selectPageState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "sidebar.left")
+                .font(.largeTitle)
                 .foregroundStyle(.secondary)
-            Spacer()
+            Text(L10n.tr("design.selectPage"))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(Color.primary.opacity(0.05))
+        .frame(maxWidth: .infinity, minHeight: 240)
     }
 
-    private var canvasContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 14) {
-                prototypeRail
-                prototypeBoard
-            }
+    private var emptyState: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "rectangle.on.rectangle.angled")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text(L10n.tr("design.empty"))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
 
-            HStack(spacing: 10) {
-                ForEach(workspace.elements) { element in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Image(systemName: iconName(for: element.kind))
-                            .font(.headline)
-                        Text(element.title)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                        Text(element.subtitle)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
-                    .padding(12)
-                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
+            Button(L10n.tr("design.createSample")) {
+                store.createSampleDesignForSelectedPage()
             }
+            .buttonStyle(.borderedProminent)
         }
-        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 240)
     }
 
-    private var prototypeRail: some View {
+    private func designState(_ design: DesignDocument) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Prompt Stack", systemImage: "text.bubble")
+            Text(design.name)
                 .font(.headline)
-            Text("Intent, constraints, states, and references stay visible while the preview evolves.")
-                .font(.caption)
+            Text(L10n.tr("design.previewPlaceholder"))
+                .font(.callout)
                 .foregroundStyle(.secondary)
-            Spacer()
-            IconPill(systemName: "keyboard", label: "Command first")
         }
-        .frame(width: 170, alignment: .topLeading)
-        .frame(minHeight: 280, alignment: .topLeading)
-        .padding(14)
-        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
     }
 
-    private var prototypeBoard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Generated Workspace")
-                    .font(.headline)
-                Spacer()
-                Image(systemName: "play.circle")
+    private func errorState(_ issue: ProjectIssue) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.largeTitle)
+                .foregroundStyle(.orange)
+            Text(L10n.tr("design.error", designIssueMessage(issue)))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Button(L10n.tr("design.createSample")) {
+                store.createSampleDesignForSelectedPage()
             }
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.08))
-                .overlay(alignment: .topLeading) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Liquid Glass Surface")
-                            .font(.title3.weight(.semibold))
-                        Text("Preview UI updates as the AI conversation changes screens, files, and component states.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(18)
-                }
+            .buttonStyle(.borderedProminent)
         }
-        .frame(maxWidth: .infinity, minHeight: 280, alignment: .topLeading)
-        .padding(14)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 240)
     }
 
-    private func iconName(for kind: PrototypeElement.ElementKind) -> String {
-        switch kind {
-        case .window: "macwindow"
-        case .sidebar: "sidebar.left"
-        case .toolbar: "toolbar"
-        case .card: "rectangle.on.rectangle"
-        case .control: "switch.2"
+    private func designIssueMessage(_ issue: ProjectIssue) -> String {
+        switch issue {
+        case .missingDocument:
+            return L10n.tr("design.error.missingDocument")
+        case .decodeFailed(let message):
+            return message
+        case .validationFailed(let error):
+            return String(describing: error)
         }
     }
 }
