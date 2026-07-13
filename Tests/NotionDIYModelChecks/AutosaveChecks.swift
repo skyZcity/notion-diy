@@ -392,6 +392,7 @@ private final class RecordingProjectPackageSaver: ProjectPackageSaving, @uncheck
     func save(
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
+        dirtyDesignIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -428,6 +429,7 @@ private final class RecordingProjectPackageSaver: ProjectPackageSaving, @uncheck
         try ProjectPackageWriter.save(
             dirtyManifest: dirtyManifest,
             dirtyPageIDs: dirtyPageIDs,
+            dirtyDesignIDs: dirtyDesignIDs,
             movedToTrash: movedToTrash,
             restoredFromTrash: restoredFromTrash,
             from: state,

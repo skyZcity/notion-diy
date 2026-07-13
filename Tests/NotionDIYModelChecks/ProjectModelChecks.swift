@@ -150,7 +150,7 @@ func runProjectModelChecks() throws {
     try check(json.contains("\"text\""), "BlockContent JSON should use named text keys")
     try check(json.contains("\"prompt\""), "Design task JSON should use a named prompt key")
     try check(!json.contains("\"_0\""), "BlockContent JSON should not use positional _0 keys")
-    try check(ProjectManifest.currentSchemaVersion == 1, "Project schema version should stay at 1")
+    try check(ProjectManifest.currentSchemaVersion == 2, "Project schema version should be 2")
     try check(PageDocument.currentSchemaVersion == 3, "Page document schema version should be 3")
     try check(HeadingLevel.allCases.map(\.rawValue) == [1, 2, 3], "Heading levels should use stable integer values")
 

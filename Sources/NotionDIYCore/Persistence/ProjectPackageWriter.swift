@@ -71,6 +71,7 @@ public enum ProjectPackageWriter {
     public static func save(
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
+        dirtyDesignIDs: Set<UUID> = [],
         movedToTrash: Set<UUID> = [],
         restoredFromTrash: Set<UUID> = [],
         from state: ProjectState,
@@ -116,6 +117,21 @@ public enum ProjectPackageWriter {
             try writePageDocument(document, to: packageURL, isTrashed: isTrashed)
         }
 
+        for designID in dirtyDesignIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let document = state.designDocuments[designID] else {
+                throw ProjectPackageError.validationFailed("Missing design document for \(designID.uuidString)")
+            }
+            switch document.validate() {
+            case .success:
+                break
+            case .failure(let error):
+                throw ProjectPackageError.validationFailed(
+                    "Design \(designID) invalid: \(String(describing: error))"
+                )
+            }
+            try writeDesignDocument(document, to: packageURL)
+        }
+
         if dirtyManifest {
             try writeManifest(state.manifest, to: packageURL)
         }
@@ -126,7 +142,8 @@ public enum ProjectPackageWriter {
         for name in [
             ProjectPackagePaths.pagesDirectoryName,
             ProjectPackagePaths.trashDirectoryName,
-            ProjectPackagePaths.assetsDirectoryName
+            ProjectPackagePaths.assetsDirectoryName,
+            ProjectPackagePaths.designsDirectoryName
         ] {
             try FileManager.default.createDirectory(
                 at: packageURL.appendingPathComponent(name, isDirectory: true),
@@ -158,6 +175,21 @@ public enum ProjectPackageWriter {
                 in: packageURL,
                 isTrashed: isTrashed
             )
+            try AtomicFileWriter.write(data, to: destination)
+        } catch let error as ProjectPackageError {
+            throw error
+        } catch {
+            throw ProjectPackageError.writeFailed(String(describing: error))
+        }
+    }
+
+    private static func writeDesignDocument(
+        _ document: DesignDocument,
+        to packageURL: URL
+    ) throws {
+        do {
+            let data = try JSONEncoder.projectEncoder.encode(document)
+            let destination = ProjectPackagePaths.designURL(designID: document.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)
         } catch let error as ProjectPackageError {
             throw error

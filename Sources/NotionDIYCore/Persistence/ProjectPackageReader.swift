@@ -4,7 +4,12 @@ public enum ProjectPackageReader {
     public static func load(from packageURL: URL) throws -> ProjectState {
         try ProjectPackageValidator.validatePackageStructure(at: packageURL)
 
-        let manifest = try loadManifest(from: packageURL)
+        var manifest = try loadManifest(from: packageURL)
+        var schemaMigratedManifest = false
+        if manifest.schemaVersion < ProjectManifest.currentSchemaVersion {
+            manifest.schemaVersion = ProjectManifest.currentSchemaVersion
+            schemaMigratedManifest = true
+        }
         try ProjectPackageValidator.validateManifestConsistency(manifest)
 
         var pageDocuments: [UUID: PageDocument] = [:]
@@ -35,11 +40,19 @@ public enum ProjectPackageReader {
             }
         }
 
+        let (designDocuments, designIssues) = try loadDesignDocuments(
+            packageURL: packageURL,
+            manifest: manifest
+        )
+
         return ProjectState(
             manifest: manifest,
             pageDocuments: pageDocuments,
+            designDocuments: designDocuments,
             pageIssues: pageIssues,
-            schemaMigratedPageIDs: schemaMigratedPageIDs
+            designIssues: designIssues,
+            schemaMigratedPageIDs: schemaMigratedPageIDs,
+            schemaMigratedManifest: schemaMigratedManifest
         )
     }
 
@@ -111,5 +124,96 @@ public enum ProjectPackageReader {
         } catch {
             return .failure(.decodeFailed(String(describing: error)))
         }
+    }
+
+    private static func loadDesignDocuments(
+        packageURL: URL,
+        manifest: ProjectManifest
+    ) throws -> ([UUID: DesignDocument], [UUID: ProjectIssue]) {
+        let designsDirectory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.designsDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: designsDirectory.path) else {
+            return validateDesignLinks(
+                designDocuments: [:],
+                designIssues: [:],
+                manifest: manifest
+            )
+        }
+
+        var designDocuments: [UUID: DesignDocument] = [:]
+        var designIssues: [UUID: ProjectIssue] = [:]
+
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: designsDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for fileURL in fileURLs {
+            let designIDFromFileName = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
+            do {
+                let data = try Data(contentsOf: fileURL)
+                let document = try JSONDecoder.projectDecoder.decode(DesignDocument.self, from: data)
+                switch document.validate() {
+                case .success:
+                    if let expectedID = designIDFromFileName, document.id != expectedID {
+                        designIssues[document.id] = .decodeFailed(
+                            "designIDMismatch(file: \(expectedID.uuidString), document: \(document.id.uuidString))"
+                        )
+                    } else {
+                        designDocuments[document.id] = document
+                    }
+                case .failure(let error):
+                    designIssues[document.id] = .decodeFailed(String(describing: error))
+                }
+            } catch {
+                if let designID = designIDFromFileName {
+                    designIssues[designID] = .decodeFailed(String(describing: error))
+                }
+            }
+        }
+
+        return validateDesignLinks(
+            designDocuments: designDocuments,
+            designIssues: designIssues,
+            manifest: manifest
+        )
+    }
+
+    private static func validateDesignLinks(
+        designDocuments: [UUID: DesignDocument],
+        designIssues: [UUID: ProjectIssue],
+        manifest: ProjectManifest
+    ) -> ([UUID: DesignDocument], [UUID: ProjectIssue]) {
+        var documents = designDocuments
+        var issues = designIssues
+
+        let allRecords = manifest.pages + manifest.trash.map(\.page)
+        for record in allRecords {
+            guard let designID = record.designID else { continue }
+            if let issue = issues[designID] {
+                issues[record.id] = issue
+                continue
+            }
+            guard let design = documents[designID] else {
+                issues[designID] = .missingDocument
+                issues[record.id] = .missingDocument
+                continue
+            }
+            guard design.pageID == record.id else {
+                let message = "designPageMismatch(design: \(design.pageID.uuidString), page: \(record.id.uuidString))"
+                issues[designID] = .decodeFailed(message)
+                issues[record.id] = .decodeFailed(message)
+                documents.removeValue(forKey: designID)
+                continue
+            }
+        }
+
+        return (documents, issues)
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 public struct ProjectManifest: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public let id: UUID
@@ -35,6 +35,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
     public var title: String
     public var parentID: UUID?
     public var position: Int
+    public var designID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -43,6 +44,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         title: String,
         parentID: UUID?,
         position: Int,
+        designID: UUID? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -50,6 +52,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         self.title = title
         self.parentID = parentID
         self.position = position
+        self.designID = designID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -157,27 +160,40 @@ public struct CommandResult: Equatable, Sendable {
 public struct ProjectState: Equatable, Sendable {
     public var manifest: ProjectManifest
     public var pageDocuments: [UUID: PageDocument]
+    public var designDocuments: [UUID: DesignDocument]
     public var pageIssues: [UUID: ProjectIssue]
+    public var designIssues: [UUID: ProjectIssue]
     /// Page IDs upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedPageIDs: Set<UUID>
+    /// Manifest upgraded from schema v1→v2 during load; not persisted.
+    public var schemaMigratedManifest: Bool
 
     public init(
         manifest: ProjectManifest,
         pageDocuments: [UUID: PageDocument] = [:],
+        designDocuments: [UUID: DesignDocument] = [:],
         pageIssues: [UUID: ProjectIssue] = [:],
-        schemaMigratedPageIDs: Set<UUID> = []
+        designIssues: [UUID: ProjectIssue] = [:],
+        schemaMigratedPageIDs: Set<UUID> = [],
+        schemaMigratedManifest: Bool = false
     ) {
         self.manifest = manifest
         self.pageDocuments = pageDocuments
+        self.designDocuments = designDocuments
         self.pageIssues = pageIssues
+        self.designIssues = designIssues
         self.schemaMigratedPageIDs = schemaMigratedPageIDs
+        self.schemaMigratedManifest = schemaMigratedManifest
     }
 
     public init(snapshot: ProjectSnapshot, pageIssues: [UUID: ProjectIssue] = [:]) {
         self.manifest = snapshot.manifest
         self.pageDocuments = snapshot.pages.merging(snapshot.trashedPages) { active, _ in active }
+        self.designDocuments = [:]
         self.pageIssues = pageIssues
+        self.designIssues = [:]
         self.schemaMigratedPageIDs = []
+        self.schemaMigratedManifest = false
     }
 
     public var snapshot: ProjectSnapshot {

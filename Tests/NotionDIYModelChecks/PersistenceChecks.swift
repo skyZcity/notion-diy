@@ -17,6 +17,9 @@ func runPersistenceChecks() async throws {
     try checkPageSchemaV1MigratesToV2OnLoad()
     try checkPageSchemaV2MigratesToV3OnLoad()
     try await checkPageSchemaMigrationMarksSessionDirty()
+    try checkManifestSchemaV1MigratesToV2OnLoad()
+    try await checkManifestSchemaMigrationMarksSessionDirty()
+    try checkDesignDocumentRoundTrip()
 }
 
 func checkAtomicWriterReplacesTargetContentOnSuccess() throws {
@@ -92,6 +95,10 @@ func checkProjectPackagePaths() throws {
     try check(
         ProjectPackagePaths.assetsDirectoryName == "assets",
         "Assets directory name must be assets"
+    )
+    try check(
+        ProjectPackagePaths.designsDirectoryName == "designs",
+        "Designs directory name must be designs"
     )
     try check(
         ProjectPackagePaths.manifestURL(in: packageURL).lastPathComponent == "project.json",
@@ -172,6 +179,14 @@ func checkProjectPackageRoundTrip() throws {
     try check(
         fm.fileExists(atPath: packageURL.appendingPathComponent("trash", isDirectory: true).path),
         "trash/ must exist"
+    )
+    try check(
+        fm.fileExists(atPath: packageURL.appendingPathComponent("designs", isDirectory: true).path),
+        "designs/ must exist"
+    )
+    try check(
+        created.manifest.schemaVersion == ProjectManifest.currentSchemaVersion,
+        "Created project manifest must use current schema version"
     )
     try check(
         fm.fileExists(
@@ -657,6 +672,116 @@ func checkPageSchemaMigrationMarksSessionDirty() async throws {
         session.state.pageDocuments[homeID]?.schemaVersion == PageDocument.currentSchemaVersion,
         "Session state should hold bumped page schema version"
     )
+}
+
+func checkManifestSchemaV1MigratesToV2OnLoad() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_740)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000741")
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Manifest Migrate",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000740"),
+        homePageID: homeID
+    )
+
+    var diskManifest = try ProjectPackageReader.loadManifest(from: packageURL)
+    diskManifest.schemaVersion = 1
+    let data = try JSONEncoder.projectEncoder.encode(diskManifest)
+    try AtomicFileWriter.write(data, to: ProjectPackagePaths.manifestURL(in: packageURL))
+
+    let loaded = try ProjectPackageReader.load(from: packageURL)
+    try check(
+        loaded.manifest.schemaVersion == ProjectManifest.currentSchemaVersion,
+        "Loaded v1 manifest should be bumped to current schema in memory"
+    )
+    try check(loaded.schemaMigratedManifest, "Reader should record manifest schema migration")
+}
+
+@MainActor
+func checkManifestSchemaMigrationMarksSessionDirty() async throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_750)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000751")
+    _ = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Manifest Dirty",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000750"),
+        homePageID: homeID
+    )
+
+    var diskManifest = try ProjectPackageReader.loadManifest(from: packageURL)
+    diskManifest.schemaVersion = 1
+    let data = try JSONEncoder.projectEncoder.encode(diskManifest)
+    try AtomicFileWriter.write(data, to: ProjectPackagePaths.manifestURL(in: packageURL))
+
+    let session = try ProjectSession.open(at: packageURL)
+    try check(session.isDirty, "Opening a v1 manifest should mark the session dirty for autosave")
+    try check(session.dirtyManifest, "Migrated manifest should be tracked as dirty")
+    try check(
+        session.state.manifest.schemaVersion == ProjectManifest.currentSchemaVersion,
+        "Session state should hold bumped manifest schema version"
+    )
+}
+
+func checkDesignDocumentRoundTrip() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_760)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000761")
+    let designID = fixedUUID("00000000-0000-0000-0000-000000000762")
+    var state = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Design Round Trip",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000760"),
+        homePageID: homeID
+    )
+
+    let design = DesignDocument(
+        id: designID,
+        pageID: homeID,
+        name: "Home Screen",
+        root: DesignNode(
+            id: fixedUUID("00000000-0000-0000-0000-000000000763"),
+            type: .frame,
+            name: "Screen",
+            x: 0,
+            y: 0,
+            width: 390,
+            height: 844,
+            children: []
+        )
+    )
+    state.designDocuments[designID] = design
+    state.manifest.pages[0].designID = designID
+    state.manifest.updatedAt = Date(timeIntervalSince1970: 1_700_000_800)
+
+    try ProjectPackageWriter.save(
+        dirtyManifest: true,
+        dirtyPageIDs: [],
+        dirtyDesignIDs: [designID],
+        from: state,
+        packageURL: packageURL
+    )
+
+    let designURL = ProjectPackagePaths.designURL(designID: designID, in: packageURL)
+    try check(
+        FileManager.default.fileExists(atPath: designURL.path),
+        "Design JSON must exist under designs/"
+    )
+
+    let loaded = try ProjectPackageReader.load(from: packageURL)
+    try check(loaded.manifest.pages[0].designID == designID, "Loaded page must retain designID link")
+    try check(loaded.designDocuments[designID] == design, "Loaded design must match saved document")
+    try check(loaded.designIssues.isEmpty, "Healthy design link must have no issues")
 }
 
 private func makeTemporaryPackageURL() throws -> URL {

@@ -108,6 +108,7 @@ func checkUTF16EmojiBoundary() {
 
 func checkPackageMigratorAcceptsPageSchemaVersions() throws {
     try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 1)
+    try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 2)
     try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 1)
     try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 2)
     try ProjectPackageMigrator.preparePageDocumentForOpen(schemaVersion: 3)
@@ -121,11 +122,11 @@ func checkPackageMigratorAcceptsPageSchemaVersions() throws {
     }
 
     do {
-        try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 2)
-        throw CheckFailure(description: "Manifest schema v2 must be rejected")
+        try ProjectPackageMigrator.prepareManifestForOpen(schemaVersion: 3)
+        throw CheckFailure(description: "Manifest schema v3 must be rejected")
     } catch ProjectPackageError.schemaUnsupported(let found, let supported) {
-        try check(found == 2, "Unsupported manifest schema found version must be 2")
-        try check(supported == ProjectManifest.currentSchemaVersion, "Supported manifest schema must stay at 1")
+        try check(found == 3, "Unsupported manifest schema found version must be 3")
+        try check(supported == ProjectManifest.currentSchemaVersion, "Supported manifest schema must be current")
     }
 }
 

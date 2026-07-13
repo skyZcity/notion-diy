@@ -5,6 +5,7 @@ public protocol ProjectPackageSaving: Sendable {
     func save(
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
+        dirtyDesignIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -18,6 +19,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
     public func save(
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
+        dirtyDesignIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -26,6 +28,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
         try ProjectPackageWriter.save(
             dirtyManifest: dirtyManifest,
             dirtyPageIDs: dirtyPageIDs,
+            dirtyDesignIDs: dirtyDesignIDs,
             movedToTrash: movedToTrash,
             restoredFromTrash: restoredFromTrash,
             from: state,
@@ -47,6 +50,7 @@ public final class ProjectSession {
     public private(set) var saveStatus: SaveStatus = .saved
     public private(set) var dirtyManifest = false
     public private(set) var dirtyPageIDs: Set<UUID> = []
+    public private(set) var dirtyDesignIDs: Set<UUID> = []
     public private(set) var movedToTrash: Set<UUID> = []
     public private(set) var restoredFromTrash: Set<UUID> = []
 
@@ -57,6 +61,7 @@ public final class ProjectSession {
     public var isDirty: Bool {
         dirtyManifest
             || !dirtyPageIDs.isEmpty
+            || !dirtyDesignIDs.isEmpty
             || !movedToTrash.isEmpty
             || !restoredFromTrash.isEmpty
     }
@@ -86,6 +91,9 @@ public final class ProjectSession {
         let session = ProjectSession(packageURL: packageURL, state: state, saver: saver)
         if !state.schemaMigratedPageIDs.isEmpty {
             session.markPagesDirty(state.schemaMigratedPageIDs)
+        }
+        if state.schemaMigratedManifest {
+            session.dirtyManifest = true
         }
         return session
     }
@@ -123,6 +131,11 @@ public final class ProjectSession {
         dirtyPageIDs.formUnion(pageIDs)
     }
 
+    public func markDesignsDirty(_ designIDs: Set<UUID>) {
+        guard !designIDs.isEmpty else { return }
+        dirtyDesignIDs.formUnion(designIDs)
+    }
+
     /// Immediately persists any dirty state. Safe to call from autosave or UI flush paths.
     /// Session-level mutex: concurrent callers never overlap `Task.detached` package writes.
     public func saveNow() async {
@@ -153,6 +166,7 @@ public final class ProjectSession {
 
             let dirtyManifestSnapshot = dirtyManifest
             let dirtyPageIDsSnapshot = dirtyPageIDs
+            let dirtyDesignIDsSnapshot = dirtyDesignIDs
             let movedToTrashSnapshot = movedToTrash
             let restoredFromTrashSnapshot = restoredFromTrash
             let stateSnapshot = state
@@ -161,6 +175,7 @@ public final class ProjectSession {
 
             dirtyManifest = false
             dirtyPageIDs = []
+            dirtyDesignIDs = []
             movedToTrash = []
             restoredFromTrash = []
 
@@ -169,6 +184,7 @@ public final class ProjectSession {
                     try saver.save(
                         dirtyManifest: dirtyManifestSnapshot,
                         dirtyPageIDs: dirtyPageIDsSnapshot,
+                        dirtyDesignIDs: dirtyDesignIDsSnapshot,
                         movedToTrash: movedToTrashSnapshot,
                         restoredFromTrash: restoredFromTrashSnapshot,
                         from: stateSnapshot,
@@ -187,6 +203,7 @@ public final class ProjectSession {
             } catch {
                 dirtyManifest = dirtyManifest || dirtyManifestSnapshot
                 dirtyPageIDs.formUnion(dirtyPageIDsSnapshot)
+                dirtyDesignIDs.formUnion(dirtyDesignIDsSnapshot)
                 movedToTrash.formUnion(movedToTrashSnapshot)
                 restoredFromTrash.formUnion(restoredFromTrashSnapshot)
                 saveStatus = .failed(Self.failureReason(from: error))

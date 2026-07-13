@@ -1,15 +1,15 @@
 import Foundation
 
 public enum ProjectPackageMigrator {
-    public static let supportedManifestSchemaVersion = ProjectManifest.currentSchemaVersion
+    public static let supportedManifestSchemaVersions: Set<Int> = [1, 2]
     public static let supportedPageDocumentSchemaVersions: Set<Int> = [1, 2, 3]
 
-    /// Ensures the package manifest schema is supported. Manifest stays at v1.
+    /// Ensures the package manifest schema is supported for open (legacy v1 and current v2).
     public static func prepareManifestForOpen(schemaVersion: Int) throws {
-        guard schemaVersion == supportedManifestSchemaVersion else {
+        guard supportedManifestSchemaVersions.contains(schemaVersion) else {
             throw ProjectPackageError.schemaUnsupported(
                 found: schemaVersion,
-                supported: supportedManifestSchemaVersion
+                supported: ProjectManifest.currentSchemaVersion
             )
         }
     }
@@ -24,8 +24,13 @@ public enum ProjectPackageMigrator {
         }
     }
 
-    /// Ensures the in-memory manifest can be persisted.
+    /// Ensures the in-memory manifest can be persisted (must be at current schema).
     public static func prepareManifestForSave(schemaVersion: Int) throws {
-        try prepareManifestForOpen(schemaVersion: schemaVersion)
+        guard schemaVersion == ProjectManifest.currentSchemaVersion else {
+            throw ProjectPackageError.schemaUnsupported(
+                found: schemaVersion,
+                supported: ProjectManifest.currentSchemaVersion
+            )
+        }
     }
 }
