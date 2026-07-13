@@ -1,0 +1,151 @@
+import Foundation
+
+public enum DesignNodeType: String, Codable, Equatable, Sendable {
+    case frame
+    case text
+    case rect
+}
+
+public struct DesignNode: Equatable, Sendable, Codable {
+    public var id: UUID
+    public var type: DesignNodeType
+    public var name: String?
+    public var x: Double
+    public var y: Double
+    public var width: Double
+    public var height: Double
+    public var text: String?
+    public var fontSize: Double?
+    public var fill: String?
+    public var cornerRadius: Double?
+    public var children: [DesignNode]
+
+    public init(
+        id: UUID,
+        type: DesignNodeType,
+        name: String? = nil,
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+        text: String? = nil,
+        fontSize: Double? = nil,
+        fill: String? = nil,
+        cornerRadius: Double? = nil,
+        children: [DesignNode] = []
+    ) {
+        self.id = id
+        self.type = type
+        self.name = name
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.text = text
+        self.fontSize = fontSize
+        self.fill = fill
+        self.cornerRadius = cornerRadius
+        self.children = children
+    }
+}
+
+public enum DesignValidationError: Error, Equatable, Sendable {
+    case unsupportedSchemaVersion(Int)
+    case rootMustBeFrame
+    case duplicateID(UUID)
+}
+
+public struct DesignDocument: Equatable, Sendable, Codable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var id: UUID
+    public var pageID: UUID
+    public var name: String
+    public var root: DesignNode
+
+    public init(
+        schemaVersion: Int = DesignDocument.currentSchemaVersion,
+        id: UUID,
+        pageID: UUID,
+        name: String,
+        root: DesignNode
+    ) {
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.pageID = pageID
+        self.name = name
+        self.root = root
+    }
+
+    public func validate() -> Result<Void, DesignValidationError> {
+        guard schemaVersion == Self.currentSchemaVersion else {
+            return .failure(.unsupportedSchemaVersion(schemaVersion))
+        }
+        guard root.type == .frame else {
+            return .failure(.rootMustBeFrame)
+        }
+
+        var seen = Set<UUID>()
+
+        func walk(_ node: DesignNode) -> DesignValidationError? {
+            guard seen.insert(node.id).inserted else {
+                return .duplicateID(node.id)
+            }
+            for child in node.children {
+                if let error = walk(child) {
+                    return error
+                }
+            }
+            return nil
+        }
+
+        if let error = walk(root) {
+            return .failure(error)
+        }
+        return .success(())
+    }
+
+    public static func sample(pageID: UUID, name: String) -> DesignDocument {
+        let titleText = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sample" : name
+        return DesignDocument(
+            id: UUID(),
+            pageID: pageID,
+            name: name,
+            root: DesignNode(
+                id: UUID(),
+                type: .frame,
+                name: "Screen",
+                x: 0,
+                y: 0,
+                width: 390,
+                height: 844,
+                fill: "#F5F5F5",
+                children: [
+                    DesignNode(
+                        id: UUID(),
+                        type: .text,
+                        name: "Title",
+                        x: 24,
+                        y: 80,
+                        width: 342,
+                        height: 40,
+                        text: titleText,
+                        fontSize: 28
+                    ),
+                    DesignNode(
+                        id: UUID(),
+                        type: .rect,
+                        name: "Button",
+                        x: 24,
+                        y: 200,
+                        width: 342,
+                        height: 48,
+                        fill: "#2563EB",
+                        cornerRadius: 8
+                    )
+                ]
+            )
+        )
+    }
+}

@@ -27,6 +27,7 @@ try runMentionChecks()
 try runSearchChecks()
 try await runAIProviderChecks()
 try runChangeSetChecks()
+try runDesignChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")
