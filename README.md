@@ -17,6 +17,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-4 实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)
 - [M1B-5 全局搜索设计](docs/superpowers/specs/2026-07-11-m1b5-search-design.md)
 - [M1B-5 实施计划](docs/superpowers/plans/2026-07-11-m1b5-search.md)
+- [M1C-1 AI Provider 设计](docs/superpowers/specs/2026-07-13-m1c1-ai-provider-design.md)
+- [M1C-1 实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -74,7 +76,19 @@ Project.notdiy/
 
 ### M1A 范围
 
-M1A 支持页面创建、重命名、层级调整、回收站恢复，以及项目包自动保存与关闭前 flush。右侧 AI 对话框可本地输入与回复（完整 Provider 接入在后续里程碑）。
+M1A 支持页面创建、重命名、层级调整、回收站恢复，以及项目包自动保存与关闭前 flush。
+
+### M1C-1 范围
+
+M1C-1 将右侧 AI 对话接入 OpenAI 兼容流式 Chat Completions：
+
+- **AI 设置**：独立窗口配置 Base URL、模型与 API Key（菜单 **NotionDIY → AI 设置…**）
+- **Keychain**：API Key 仅存于系统钥匙串，不写入项目包或日志
+- **流式对话**：发送后实时追加助手回复，支持停止并保留已收到文本；缺 Key 或配置无效时提示并引导打开设置
+
+本轮**不**产出块级 ChangeSet 或画板预览（见后续 M1C-2 / M1D 里程碑）。
+
+详见 [M1C-1 设计](docs/superpowers/specs/2026-07-13-m1c1-ai-provider-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)。
 
 ### M1B-1 范围
 
