@@ -15,6 +15,24 @@
     post("error", { message: String(message) });
   }
 
+  function effectiveLinkURL(node) {
+    if (!node.linkURL) return null;
+    var raw = String(node.linkURL).trim();
+    if (!raw) return null;
+    var lower = raw.toLowerCase();
+    if (lower.indexOf("http://") === 0 || lower.indexOf("https://") === 0) return raw;
+    if (raw.indexOf("#") === 0) return raw;
+    return null;
+  }
+
+  function openLink(url) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.designBridge) {
+      post("openURL", { url: url });
+    } else {
+      window.open(url, "_blank");
+    }
+  }
+
   function renderNode(node, parent) {
     const el = document.createElement("div");
     el.style.position = "absolute";
@@ -53,6 +71,16 @@
         break;
       default:
         throw new Error("Unknown node type: " + node.type);
+    }
+
+    var link = effectiveLinkURL(node);
+    if (link) {
+      el.style.cursor = "pointer";
+      el.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        openLink(link);
+      });
     }
 
     parent.appendChild(el);

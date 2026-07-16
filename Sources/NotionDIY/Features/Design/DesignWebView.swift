@@ -1,3 +1,4 @@
+import AppKit
 import NotionDIYCore
 import SwiftUI
 import WebKit
@@ -103,6 +104,11 @@ extension DesignWebView {
             case "error":
                 let messageText = body["message"] as? String ?? L10n.tr("design.error.renderer")
                 onRendererError?(messageText)
+            case "openURL":
+                if let urlString = body["url"] as? String,
+                   let url = URL(string: urlString) {
+                    NSWorkspace.shared.open(url)
+                }
             default:
                 break
             }
