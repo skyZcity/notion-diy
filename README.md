@@ -25,6 +25,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1D-1 实施计划](docs/superpowers/plans/2026-07-13-m1d1-design-preview.md)
 - [M1D-2 AI Design ChangeSet 设计](docs/superpowers/specs/2026-07-14-m1d2-design-changeset-design.md)
 - [M1D-2 实施计划](docs/superpowers/plans/2026-07-14-m1d2-design-changeset.md)
+- [M2-1 多设备只读预览设计](docs/superpowers/specs/2026-07-17-m2-1-multi-device-preview-design.md)
+- [M2-1 实施计划](docs/superpowers/plans/2026-07-17-m2-1-multi-device-preview.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -137,6 +139,20 @@ M1D-2 在 M1D-1 只读预览与 M1C-2 块级 ChangeSet 之上，让 AI 通过 Op
 本轮不做：节点级 Diff、检查器编辑、多设备、导出、自动应用。
 
 详见 [M1D-2 设计](docs/superpowers/specs/2026-07-14-m1d2-design-changeset-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-14-m1d2-design-changeset.md)。
+
+### M2-1 范围
+
+M2-1 在 M1D 只读 Design 预览之上，用 **Phone / Tablet / Desktop** 分段切换同一份 `DesignDocument`：
+
+- **三档 Fit 预览**：390×844 / 768×1024 / 1280×800 逻辑视口，contain 缩放，简易圆角标注框与尺寸标签
+- **单 WebView**：切换设备仅更新 `setViewport`，不重载 HTML
+- **Pending 并排**：「当前 | 提案」两侧共用同一设备选中
+- **默认 Phone**；设备选中仅会话内内存，不持久化
+- **空态 / 错误 / 未选页**：不展示设备切换
+
+本轮不做：schema 变更、HTML 导出、多 Screen、真响应式重排、检查器编辑。
+
+详见 [M2-1 设计](docs/superpowers/specs/2026-07-17-m2-1-multi-device-preview-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-1-multi-device-preview.md)。
 
 ### M1B-1 范围
 
