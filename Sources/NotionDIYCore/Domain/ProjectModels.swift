@@ -188,6 +188,8 @@ public struct ProjectState: Equatable, Sendable {
     public var schemaMigratedPageIDs: Set<UUID>
     /// Manifest upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedManifest: Bool
+    /// Design IDs upgraded from schema v1→v2 during load; not persisted.
+    public var schemaMigratedDesignIDs: Set<UUID>
     /// Design undo stack; not persisted.
     public var designUndoStack: [DesignUndoEntry]
     /// Last mutation kind for undo routing; not persisted.
@@ -201,6 +203,7 @@ public struct ProjectState: Equatable, Sendable {
         designIssues: [UUID: ProjectIssue] = [:],
         schemaMigratedPageIDs: Set<UUID> = [],
         schemaMigratedManifest: Bool = false,
+        schemaMigratedDesignIDs: Set<UUID> = [],
         designUndoStack: [DesignUndoEntry] = [],
         lastMutationKind: LastMutationKind = .block
     ) {
@@ -211,6 +214,7 @@ public struct ProjectState: Equatable, Sendable {
         self.designIssues = designIssues
         self.schemaMigratedPageIDs = schemaMigratedPageIDs
         self.schemaMigratedManifest = schemaMigratedManifest
+        self.schemaMigratedDesignIDs = schemaMigratedDesignIDs
         self.designUndoStack = designUndoStack
         self.lastMutationKind = lastMutationKind
     }
@@ -223,6 +227,7 @@ public struct ProjectState: Equatable, Sendable {
         self.designIssues = [:]
         self.schemaMigratedPageIDs = []
         self.schemaMigratedManifest = false
+        self.schemaMigratedDesignIDs = []
         self.designUndoStack = []
         self.lastMutationKind = .block
     }

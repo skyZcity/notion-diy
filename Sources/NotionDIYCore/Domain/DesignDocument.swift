@@ -18,6 +18,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var fontSize: Double?
     public var fill: String?
     public var cornerRadius: Double?
+    public var linkURL: String?
     public var children: [DesignNode]
 
     public init(
@@ -32,6 +33,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         fontSize: Double? = nil,
         fill: String? = nil,
         cornerRadius: Double? = nil,
+        linkURL: String? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -45,7 +47,25 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.fontSize = fontSize
         self.fill = fill
         self.cornerRadius = cornerRadius
+        self.linkURL = linkURL
         self.children = children
+    }
+
+    /// Trimmed link URL when safe to open (http/https or `#` anchor only).
+    public var effectiveLinkURL: String? {
+        guard let raw = linkURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty
+        else {
+            return nil
+        }
+        let lower = raw.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return raw
+        }
+        if raw.hasPrefix("#") {
+            return raw
+        }
+        return nil
     }
 }
 
@@ -56,7 +76,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var id: UUID
@@ -79,7 +99,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
     }
 
     public func validate() -> Result<Void, DesignValidationError> {
-        guard schemaVersion == Self.currentSchemaVersion else {
+        guard (1...Self.currentSchemaVersion).contains(schemaVersion) else {
             return .failure(.unsupportedSchemaVersion(schemaVersion))
         }
         guard root.type == .frame else {
@@ -142,7 +162,8 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 48,
                         fill: "#2563EB",
-                        cornerRadius: 8
+                        cornerRadius: 8,
+                        linkURL: "https://example.com"
                     )
                 ]
             )

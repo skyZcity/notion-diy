@@ -95,6 +95,9 @@ public final class ProjectSession {
         if state.schemaMigratedManifest {
             session.dirtyManifest = true
         }
+        if !state.schemaMigratedDesignIDs.isEmpty {
+            session.markDesignsDirty(state.schemaMigratedDesignIDs)
+        }
         return session
     }
 

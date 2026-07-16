@@ -14,6 +14,10 @@ func runDesignChecks() throws {
     try checkDecodeRejectsUnknownNodeType()
     try checkValidateRejectsDuplicateIDs()
     try checkSampleValidates()
+    try checkDesignV1DecodeWithoutLinkURL()
+    try checkDesignLinkURLRoundTrip()
+    try checkDesignEffectiveLinkURL()
+    try checkSampleButtonHasLinkURL()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -178,8 +182,94 @@ func checkSampleValidates() throws {
     try check(sample.root.width == 390 && sample.root.height == 844, "Sample frame should be 390x844")
     try check(sample.root.children.contains { $0.type == .text }, "Sample should include a text node")
     try check(sample.root.children.contains { $0.type == .rect }, "Sample should include a rect node")
+    try check(sample.schemaVersion == DesignDocument.currentSchemaVersion, "Sample should use current schema")
     guard case .success = sample.validate() else {
         try check(false, "Sample design should validate")
         return
     }
+}
+
+func checkDesignV1DecodeWithoutLinkURL() throws {
+    let json = """
+    {
+      "schemaVersion": 1,
+      "id": "00000000-0000-0000-0000-00000000d102",
+      "pageID": "00000000-0000-0000-0000-00000000d101",
+      "name": "Home",
+      "root": {
+        "id": "00000000-0000-0000-0000-00000000d103",
+        "type": "frame",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "children": [
+          {
+            "id": "00000000-0000-0000-0000-00000000d105",
+            "type": "rect",
+            "x": 0,
+            "y": 0,
+            "width": 100,
+            "height": 40,
+            "fill": "#2563EB",
+            "children": []
+          }
+        ]
+      }
+    }
+    """
+    let data = Data(json.utf8)
+    let decoded = try JSONDecoder().decode(DesignDocument.self, from: data)
+    try check(decoded.schemaVersion == 1, "V1 JSON should decode with schemaVersion 1")
+    let button = decoded.root.children.first
+    try check(button?.linkURL == nil, "V1 node without linkURL should decode as nil")
+    guard case .success = decoded.validate() else {
+        try check(false, "V1 design without linkURL should validate")
+        return
+    }
+}
+
+func checkDesignLinkURLRoundTrip() throws {
+    var document = validDesignDocument()
+    document.schemaVersion = DesignDocument.currentSchemaVersion
+    if let index = document.root.children.firstIndex(where: { $0.type == .rect }) {
+        document.root.children[index].linkURL = "https://example.com/page"
+    }
+    let data = try JSONEncoder().encode(document)
+    let decoded = try JSONDecoder().decode(DesignDocument.self, from: data)
+    let button = decoded.root.children.first { $0.type == .rect }
+    try check(button?.linkURL == "https://example.com/page", "linkURL should round-trip through JSON")
+    try check(button?.effectiveLinkURL == "https://example.com/page", "effectiveLinkURL should match http link")
+}
+
+func checkDesignEffectiveLinkURL() throws {
+    var node = DesignNode(
+        id: buttonNodeID,
+        type: .rect,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 40
+    )
+    node.linkURL = "  https://example.com  "
+    try check(node.effectiveLinkURL == "https://example.com", "Should trim and accept https")
+
+    node.linkURL = "#section"
+    try check(node.effectiveLinkURL == "#section", "Should accept hash anchor")
+
+    node.linkURL = "javascript:alert(1)"
+    try check(node.effectiveLinkURL == nil, "Should reject javascript: URLs")
+
+    node.linkURL = "ftp://example.com"
+    try check(node.effectiveLinkURL == nil, "Should reject non-http schemes")
+
+    node.linkURL = "   "
+    try check(node.effectiveLinkURL == nil, "Whitespace-only linkURL should be nil")
+}
+
+func checkSampleButtonHasLinkURL() throws {
+    let sample = DesignDocument.sample(pageID: designPageID, name: "Welcome")
+    let button = sample.root.children.first { $0.type == .rect && $0.name == "Button" }
+    try check(button?.linkURL == "https://example.com", "Sample button should include example link")
+    try check(button?.effectiveLinkURL == "https://example.com", "Sample button link should be effective")
 }

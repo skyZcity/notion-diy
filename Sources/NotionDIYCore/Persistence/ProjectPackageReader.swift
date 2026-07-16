@@ -40,7 +40,7 @@ public enum ProjectPackageReader {
             }
         }
 
-        let (designDocuments, designIssues) = try loadDesignDocuments(
+        let (designDocuments, designIssues, schemaMigratedDesignIDs) = try loadDesignDocuments(
             packageURL: packageURL,
             manifest: manifest
         )
@@ -52,7 +52,8 @@ public enum ProjectPackageReader {
             pageIssues: pageIssues,
             designIssues: designIssues,
             schemaMigratedPageIDs: schemaMigratedPageIDs,
-            schemaMigratedManifest: schemaMigratedManifest
+            schemaMigratedManifest: schemaMigratedManifest,
+            schemaMigratedDesignIDs: schemaMigratedDesignIDs
         )
     }
 
@@ -129,21 +130,23 @@ public enum ProjectPackageReader {
     private static func loadDesignDocuments(
         packageURL: URL,
         manifest: ProjectManifest
-    ) throws -> ([UUID: DesignDocument], [UUID: ProjectIssue]) {
+    ) throws -> ([UUID: DesignDocument], [UUID: ProjectIssue], Set<UUID>) {
         let designsDirectory = packageURL.appendingPathComponent(
             ProjectPackagePaths.designsDirectoryName,
             isDirectory: true
         )
         guard FileManager.default.fileExists(atPath: designsDirectory.path) else {
-            return validateDesignLinks(
+            let (documents, issues) = validateDesignLinks(
                 designDocuments: [:],
                 designIssues: [:],
                 manifest: manifest
             )
+            return (documents, issues, [])
         }
 
         var designDocuments: [UUID: DesignDocument] = [:]
         var designIssues: [UUID: ProjectIssue] = [:]
+        var schemaMigratedDesignIDs: Set<UUID> = []
 
         let fileURLs = try FileManager.default.contentsOfDirectory(
             at: designsDirectory,
@@ -158,7 +161,11 @@ public enum ProjectPackageReader {
             let designIDFromFileName = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
             do {
                 let data = try Data(contentsOf: fileURL)
-                let document = try JSONDecoder.projectDecoder.decode(DesignDocument.self, from: data)
+                var document = try JSONDecoder.projectDecoder.decode(DesignDocument.self, from: data)
+                let needsSchemaMigration = document.schemaVersion < DesignDocument.currentSchemaVersion
+                if needsSchemaMigration {
+                    document.schemaVersion = DesignDocument.currentSchemaVersion
+                }
                 switch document.validate() {
                 case .success:
                     if let expectedID = designIDFromFileName, document.id != expectedID {
@@ -167,6 +174,9 @@ public enum ProjectPackageReader {
                         )
                     } else {
                         designDocuments[document.id] = document
+                        if needsSchemaMigration {
+                            schemaMigratedDesignIDs.insert(document.id)
+                        }
                     }
                 case .failure(let error):
                     designIssues[document.id] = .decodeFailed(String(describing: error))
@@ -178,11 +188,12 @@ public enum ProjectPackageReader {
             }
         }
 
-        return validateDesignLinks(
+        let (documents, issues) = validateDesignLinks(
             designDocuments: designDocuments,
             designIssues: designIssues,
             manifest: manifest
         )
+        return (documents, issues, schemaMigratedDesignIDs)
     }
 
     private static func validateDesignLinks(
