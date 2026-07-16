@@ -23,6 +23,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1C-2 实施计划](docs/superpowers/plans/2026-07-13-m1c2-block-changeset.md)
 - [M1D-1 Design JSON 与只读画板预览设计](docs/superpowers/specs/2026-07-13-m1d1-design-preview-design.md)
 - [M1D-1 实施计划](docs/superpowers/plans/2026-07-13-m1d1-design-preview.md)
+- [M1D-2 AI Design ChangeSet 设计](docs/superpowers/specs/2026-07-14-m1d2-design-changeset-design.md)
+- [M1D-2 实施计划](docs/superpowers/plans/2026-07-14-m1d2-design-changeset.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -120,6 +122,21 @@ M1D-1 为每页关联最小 Design JSON，并在中央区分栏只读预览画�
 本轮不做：AI Design ChangeSet、检查器编辑、多设备、导出。
 
 详见 [M1D-1 设计](docs/superpowers/specs/2026-07-13-m1d1-design-preview-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-13-m1d1-design-preview.md)。
+
+### M1D-2 范围
+
+M1D-2 在 M1D-1 只读预览与 M1C-2 块级 ChangeSet 之上，让 AI 通过 OpenAI tools 提出针对当前页的整份 Design 变更：
+
+- **Tools 提案**：模型调用 `propose_design_document` 返回结构化 `DesignChangeSet`（整份 `DesignDocument` 新建或覆盖）
+- **双 tool 并存**：与 `propose_block_changeset` 同轮可各出一张卡片，互不自动应用
+- **校验**：客户端校验 pageID、文档绑定与 `DesignDocument.validate()`；失败时在对话中显示错误
+- **变更卡片**：校验通过后展示建议操作，用户可 **应用** 或 **忽略**；切换页面后禁用应用
+- **并排预览**：pending 提案时 Design 窗格显示「当前 | 提案」；窄窗上下堆叠
+- **应用与撤销**：确认后写盘并刷新预览；无设计时自动新建并绑定 `page.designID`；**编辑 → 撤销**（`⌘Z`）走 Design undo 栈（与块分栈，由 `lastMutationKind` 路由）
+
+本轮不做：节点级 Diff、检查器编辑、多设备、导出、自动应用。
+
+详见 [M1D-2 设计](docs/superpowers/specs/2026-07-14-m1d2-design-changeset-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-14-m1d2-design-changeset.md)。
 
 ### M1B-1 范围
 
