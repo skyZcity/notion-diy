@@ -115,6 +115,31 @@ public struct AIToolDefinition: Equatable, Sendable {
         }
         """
     )
+
+    public static let proposeDesignDocument = AIToolDefinition(
+        name: "propose_design_document",
+        description: "Propose a full DesignDocument replacement or first design for the current page.",
+        parametersJSONSchema: """
+        {
+          "type": "object",
+          "properties": {
+            "pageID": { "type": "string", "format": "uuid" },
+            "document": {
+              "type": "object",
+              "properties": {
+                "schemaVersion": { "type": "integer" },
+                "id": { "type": "string", "format": "uuid" },
+                "pageID": { "type": "string", "format": "uuid" },
+                "name": { "type": "string" },
+                "root": { "type": "object" }
+              },
+              "required": ["schemaVersion", "id", "pageID", "name", "root"]
+            }
+          },
+          "required": ["pageID", "document"]
+        }
+        """
+    )
 }
 
 public protocol AIProvider: Sendable {

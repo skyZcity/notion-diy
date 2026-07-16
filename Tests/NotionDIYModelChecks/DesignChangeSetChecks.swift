@@ -14,6 +14,10 @@ func runDesignChangeSetChecks() throws {
     try checkDesignChangeSetApplyPreservesExistingID()
     try checkDesignChangeSetUndoRestoresPrevious()
     try checkDesignChangeSetUndoClearsWhenCreatedFromNil()
+    try checkDesignContextBuilderNullDesign()
+    try checkDesignContextBuilderOversizedDesignSummary()
+    try checkDesignContextBuilderIncludesDesignJSONWhenWithinBudget()
+    try checkProposeDesignDocumentToolDefinition()
 }
 
 private func sampleDesignProjectState(pageID: UUID = designChangeSetPageID) -> ProjectState {
@@ -152,4 +156,88 @@ func checkDesignChangeSetValidateAcceptsSample() throws {
         try check(false, "Valid sample design should be accepted")
         return
     }
+}
+
+func checkDesignContextBuilderNullDesign() throws {
+    let built = DesignContextBuilder.build(
+        pageID: designChangeSetPageID,
+        title: "Design Page",
+        blocks: [],
+        design: nil
+    )
+    try check(built.text.contains("design: null"), "Null design should emit design: null line")
+    try check(!built.truncated, "Null design should not mark context truncated")
+}
+
+func checkDesignContextBuilderOversizedDesignSummary() throws {
+    let filler = String(repeating: "x", count: 500)
+    var children: [DesignNode] = []
+    for index in 0..<60 {
+        children.append(
+            DesignNode(
+                id: fixedUUID(String(format: "00000000-0000-0000-0000-00000000d4%02x", index)),
+                type: .text,
+                name: "Node\(index)",
+                x: 0,
+                y: Double(index * 20),
+                width: 100,
+                height: 20,
+                text: filler,
+                fontSize: 14
+            )
+        )
+    }
+    let doc = DesignDocument(
+        id: fixedUUID("00000000-0000-0000-0000-00000000d401"),
+        pageID: designChangeSetPageID,
+        name: "Huge Design",
+        root: DesignNode(
+            id: fixedUUID("00000000-0000-0000-0000-00000000d400"),
+            type: .frame,
+            name: "Screen",
+            x: 0,
+            y: 0,
+            width: 390,
+            height: 844,
+            children: children
+        )
+    )
+
+    let built = DesignContextBuilder.build(
+        pageID: designChangeSetPageID,
+        title: "Design Page",
+        blocks: [],
+        design: doc,
+        designBudget: DesignContextBuilder.designBudget
+    )
+
+    try check(built.truncated, "Oversized design JSON should set truncated")
+    try check(
+        built.text.contains("designSummary: name=Huge Design root=390x844 nodes=61 truncated=true"),
+        "Oversized design should emit summary instead of JSON"
+    )
+    try check(!built.text.contains("designJSON:"), "Oversized design should not include designJSON")
+}
+
+func checkDesignContextBuilderIncludesDesignJSONWhenWithinBudget() throws {
+    let doc = DesignDocument.sample(pageID: designChangeSetPageID, name: "Compact")
+    let built = DesignContextBuilder.build(
+        pageID: designChangeSetPageID,
+        title: "Design Page",
+        blocks: [],
+        design: doc
+    )
+    try check(built.text.contains("designJSON:"), "Within-budget design should include designJSON")
+    try check(!built.truncated, "Compact design should not mark context truncated")
+}
+
+func checkProposeDesignDocumentToolDefinition() throws {
+    let tool = AIToolDefinition.proposeDesignDocument
+    try check(tool.name == "propose_design_document", "Tool name should match schema")
+    try check(
+        tool.description.contains("DesignDocument"),
+        "Tool description should mention DesignDocument"
+    )
+    try check(tool.parametersJSONSchema.contains("\"pageID\""), "Schema should require pageID")
+    try check(tool.parametersJSONSchema.contains("\"document\""), "Schema should require document")
 }
