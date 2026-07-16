@@ -185,7 +185,11 @@ enum L10n {
         "design.error": "Could not load design: %@",
         "design.error.missingDocument": "The design file is missing.",
         "design.error.renderer": "The design renderer reported an error.",
-        "design.error.rendererMissing": "The design renderer could not be loaded."
+        "design.error.rendererMissing": "The design renderer could not be loaded.",
+        "design.device.phone": "Phone",
+        "design.device.tablet": "Tablet",
+        "design.device.desktop": "Desktop",
+        "design.device.frameLabel": "%@ · %d×%d"
     ]
 
     private static let zhHans: [String: String] = [
@@ -342,6 +346,10 @@ enum L10n {
         "design.error": "无法加载设计：%@",
         "design.error.missingDocument": "设计文件缺失。",
         "design.error.renderer": "设计渲染器报告了错误。",
-        "design.error.rendererMissing": "无法加载设计渲染器。"
+        "design.error.rendererMissing": "无法加载设计渲染器。",
+        "design.device.phone": "手机",
+        "design.device.tablet": "平板",
+        "design.device.desktop": "桌面",
+        "design.device.frameLabel": "%@ · %d×%d"
     ]
 }

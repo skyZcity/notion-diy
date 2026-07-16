@@ -1,9 +1,19 @@
 import NotionDIYCore
 import SwiftUI
 
+@MainActor
+private final class PreviewDeviceState: ObservableObject {
+    @Published var previewDevice: DesignPreviewDevice = .phone
+}
+
 struct DesignPreviewPane: View {
     @ObservedObject var store: ProjectWorkspaceStore
     @ObservedObject var chatStore: AIChatStore
+    @StateObject private var previewDeviceState = PreviewDeviceState()
+
+    private var previewDevice: DesignPreviewDevice {
+        previewDeviceState.previewDevice
+    }
 
     private var activeProposal: DesignChangeSet? {
         chatStore.activeDesignProposalForSelectedPage
@@ -30,8 +40,24 @@ struct DesignPreviewPane: View {
                     .foregroundStyle(.secondary)
             }
 
+            if showsDevicePicker {
+                Picker("", selection: $previewDeviceState.previewDevice) {
+                    ForEach(DesignPreviewDevice.allCases, id: \.self) { device in
+                        Text(deviceTitle(device)).tag(device)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 280)
+            }
+
             Spacer()
         }
+    }
+
+    private var showsDevicePicker: Bool {
+        store.selectedPageID != nil
+            && (activeProposal != nil || store.designForSelectedPage() != nil)
+            && store.selectedPageDesignIssue == nil
     }
 
     @ViewBuilder
@@ -73,8 +99,9 @@ struct DesignPreviewPane: View {
             if let issue = store.selectedPageDesignIssue {
                 pendingCurrentIssueState(issue)
             } else if let design = store.designForSelectedPage() {
-                DesignWebView(design: design)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                deviceChrome {
+                    DesignWebView(design: design, device: previewDevice)
+                }
             } else {
                 pendingCurrentEmptyState
             }
@@ -88,8 +115,9 @@ struct DesignPreviewPane: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
 
-            DesignWebView(design: document)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            deviceChrome {
+                DesignWebView(design: document, device: previewDevice)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -156,10 +184,44 @@ struct DesignPreviewPane: View {
             Text(design.name)
                 .font(.headline)
 
-            DesignWebView(design: design)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            deviceChrome {
+                DesignWebView(design: design, device: previewDevice)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    private func deviceChrome<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let size = previewDevice.size
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr(
+                "design.device.frameLabel",
+                deviceTitle(previewDevice),
+                Int(size.width),
+                Int(size.height)
+            ))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.15))
+                )
+        }
+    }
+
+    private func deviceTitle(_ device: DesignPreviewDevice) -> String {
+        switch device {
+        case .phone:
+            return L10n.tr("design.device.phone")
+        case .tablet:
+            return L10n.tr("design.device.tablet")
+        case .desktop:
+            return L10n.tr("design.device.desktop")
+        }
     }
 
     private func errorState(_ issue: ProjectIssue) -> some View {
