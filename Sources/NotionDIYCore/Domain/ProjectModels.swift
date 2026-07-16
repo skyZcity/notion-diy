@@ -154,10 +154,31 @@ public struct CommandResult: Equatable, Sendable {
     }
 }
 
+public enum LastMutationKind: Equatable, Sendable {
+    case block
+    case design
+}
+
+public struct DesignUndoEntry: Equatable, Sendable {
+    public var pageID: UUID
+    /// `nil` = 应用前该页无设计（undo 时应清除绑定并删除 `boundDesignID` 文档）
+    public var previous: DesignDocument?
+    /// 应用后页上的 designID（新建或覆盖后的 id）
+    public var boundDesignID: UUID
+
+    public init(pageID: UUID, previous: DesignDocument?, boundDesignID: UUID) {
+        self.pageID = pageID
+        self.previous = previous
+        self.boundDesignID = boundDesignID
+    }
+}
+
 /// Mutable working copy for domain commands. `pageDocuments` holds both active and
 /// trashed page bodies; `manifest.pages` / `manifest.trash` are the source of truth
 /// for membership. Convert to `ProjectSnapshot` when a read-only split view is needed.
 public struct ProjectState: Equatable, Sendable {
+    public static let maxDesignUndoEntries = 20
+
     public var manifest: ProjectManifest
     public var pageDocuments: [UUID: PageDocument]
     public var designDocuments: [UUID: DesignDocument]
@@ -167,6 +188,10 @@ public struct ProjectState: Equatable, Sendable {
     public var schemaMigratedPageIDs: Set<UUID>
     /// Manifest upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedManifest: Bool
+    /// Design undo stack; not persisted.
+    public var designUndoStack: [DesignUndoEntry]
+    /// Last mutation kind for undo routing; not persisted.
+    public var lastMutationKind: LastMutationKind
 
     public init(
         manifest: ProjectManifest,
@@ -175,7 +200,9 @@ public struct ProjectState: Equatable, Sendable {
         pageIssues: [UUID: ProjectIssue] = [:],
         designIssues: [UUID: ProjectIssue] = [:],
         schemaMigratedPageIDs: Set<UUID> = [],
-        schemaMigratedManifest: Bool = false
+        schemaMigratedManifest: Bool = false,
+        designUndoStack: [DesignUndoEntry] = [],
+        lastMutationKind: LastMutationKind = .block
     ) {
         self.manifest = manifest
         self.pageDocuments = pageDocuments
@@ -184,6 +211,8 @@ public struct ProjectState: Equatable, Sendable {
         self.designIssues = designIssues
         self.schemaMigratedPageIDs = schemaMigratedPageIDs
         self.schemaMigratedManifest = schemaMigratedManifest
+        self.designUndoStack = designUndoStack
+        self.lastMutationKind = lastMutationKind
     }
 
     public init(snapshot: ProjectSnapshot, pageIssues: [UUID: ProjectIssue] = [:]) {
@@ -194,6 +223,8 @@ public struct ProjectState: Equatable, Sendable {
         self.designIssues = [:]
         self.schemaMigratedPageIDs = []
         self.schemaMigratedManifest = false
+        self.designUndoStack = []
+        self.lastMutationKind = .block
     }
 
     public var snapshot: ProjectSnapshot {
