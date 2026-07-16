@@ -43,21 +43,32 @@ struct DesignWebView: NSViewRepresentable {
     }
 
     private static func rendererHTMLURL() -> URL? {
+        rendererResourceURL(name: "index", extension: "html")
+    }
+
+    static func loadRendererJavaScript() -> String? {
+        guard let url = rendererResourceURL(name: "renderer", extension: "js") else {
+            return nil
+        }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    private static func rendererResourceURL(name: String, extension ext: String) -> URL? {
         if let url = Bundle.module.url(
-            forResource: "index",
-            withExtension: "html",
+            forResource: name,
+            withExtension: ext,
             subdirectory: "DesignRenderer"
         ) {
             return url
         }
         if let url = Bundle.main.url(
-            forResource: "index",
-            withExtension: "html",
+            forResource: name,
+            withExtension: ext,
             subdirectory: "DesignRenderer"
         ) {
             return url
         }
-        return Bundle.main.url(forResource: "index", withExtension: "html")
+        return Bundle.main.url(forResource: name, withExtension: ext)
     }
 }
 

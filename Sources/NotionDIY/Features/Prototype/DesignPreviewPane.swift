@@ -1,3 +1,4 @@
+import AppKit
 import NotionDIYCore
 import SwiftUI
 
@@ -50,6 +51,12 @@ struct DesignPreviewPane: View {
                 .frame(maxWidth: 280)
             }
 
+            if canExportDesign {
+                Button(L10n.tr("design.export.button")) {
+                    exportDesignHTML()
+                }
+            }
+
             Spacer()
         }
     }
@@ -57,6 +64,12 @@ struct DesignPreviewPane: View {
     private var showsDevicePicker: Bool {
         store.selectedPageID != nil
             && (activeProposal != nil || store.designForSelectedPage() != nil)
+            && store.selectedPageDesignIssue == nil
+    }
+
+    private var canExportDesign: Bool {
+        store.selectedPageID != nil
+            && store.designForSelectedPage() != nil
             && store.selectedPageDesignIssue == nil
     }
 
@@ -251,5 +264,58 @@ struct DesignPreviewPane: View {
         case .validationFailed(let error):
             return String(describing: error)
         }
+    }
+
+    private func exportDesignHTML() {
+        guard let design = store.designForSelectedPage() else { return }
+
+        guard let rendererJS = DesignWebView.loadRendererJavaScript() else {
+            presentExportError(L10n.tr("design.export.error.rendererMissing"))
+            return
+        }
+
+        switch ProjectFilePanels.pickExportDirectory() {
+        case .failure(.cancelled):
+            return
+        case .success(let directory):
+            do {
+                try DesignHTMLExporter.export(
+                    document: design,
+                    device: previewDevice,
+                    toDirectory: directory,
+                    rendererJavaScript: rendererJS
+                )
+                let indexURL = directory.appendingPathComponent("index.html")
+                NSWorkspace.shared.activateFileViewerSelecting([indexURL])
+            } catch let error as DesignHTMLExportError {
+                presentExportError(exportErrorMessage(error))
+            } catch {
+                presentExportError(String(describing: error))
+            }
+        case .failure:
+            return
+        }
+    }
+
+    private func exportErrorMessage(_ error: DesignHTMLExportError) -> String {
+        switch error {
+        case .directoryMissing:
+            return L10n.tr("design.export.error.directoryMissing")
+        case .outputExists:
+            return L10n.tr("design.export.error.outputExists")
+        case .encodingFailed:
+            return L10n.tr("design.export.error.encodingFailed")
+        case .writeFailed:
+            return L10n.tr("design.export.error.writeFailed")
+        }
+    }
+
+    private func presentExportError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = L10n.tr("design.export.error.title")
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 }

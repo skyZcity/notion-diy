@@ -69,6 +69,24 @@ enum ProjectFilePanels {
         return .success(packageURL)
     }
 
+    /// Presents an open panel for choosing an export destination directory.
+    @MainActor
+    static func pickExportDirectory() -> Result<URL, SelectionError> {
+        let panel = NSOpenPanel()
+        panel.title = L10n.tr("panel.export.title")
+        panel.message = L10n.tr("panel.export.message")
+        panel.prompt = L10n.tr("panel.export.prompt")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let chosen = panel.url else {
+            return .failure(.cancelled)
+        }
+        return .success(chosen)
+    }
+
     private static func normalizedPackageURL(from url: URL) -> URL {
         if url.pathExtension.lowercased() == packageExtension {
             return url

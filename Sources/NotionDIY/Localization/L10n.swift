@@ -47,6 +47,9 @@ enum L10n {
         "panel.open.title": "Open Project",
         "panel.open.message": "Choose a .notdiy project package",
         "panel.open.prompt": "Open",
+        "panel.export.title": "Export HTML",
+        "panel.export.message": "Choose a folder for index.html and renderer.js",
+        "panel.export.prompt": "Export",
         "panel.error.exists": "A file or folder already exists at that location. Choose a different name.",
         "panel.error.invalidPackage": "The selected item is not a valid .notdiy project package.",
         "panel.error.createFailed": "Could not create the project: %@",
@@ -189,7 +192,14 @@ enum L10n {
         "design.device.phone": "Phone",
         "design.device.tablet": "Tablet",
         "design.device.desktop": "Desktop",
-        "design.device.frameLabel": "%@ · %d×%d"
+        "design.device.frameLabel": "%@ · %d×%d",
+        "design.export.button": "Export HTML…",
+        "design.export.error.title": "Export Failed",
+        "design.export.error.outputExists": "index.html or renderer.js already exists in that folder. Choose another location.",
+        "design.export.error.directoryMissing": "The selected folder is missing or unavailable.",
+        "design.export.error.encodingFailed": "The design could not be encoded for export.",
+        "design.export.error.writeFailed": "Could not write export files to disk.",
+        "design.export.error.rendererMissing": "The design renderer could not be loaded."
     ]
 
     private static let zhHans: [String: String] = [
@@ -208,6 +218,9 @@ enum L10n {
         "panel.open.title": "打开项目",
         "panel.open.message": "选择一个 .notdiy 项目包",
         "panel.open.prompt": "打开",
+        "panel.export.title": "导出 HTML",
+        "panel.export.message": "选择用于保存 index.html 与 renderer.js 的文件夹",
+        "panel.export.prompt": "导出",
         "panel.error.exists": "该位置已存在同名文件或文件夹，请换一个名称。",
         "panel.error.invalidPackage": "所选内容不是有效的 .notdiy 项目包。",
         "panel.error.createFailed": "无法创建项目：%@",
@@ -350,6 +363,13 @@ enum L10n {
         "design.device.phone": "手机",
         "design.device.tablet": "平板",
         "design.device.desktop": "桌面",
-        "design.device.frameLabel": "%@ · %d×%d"
+        "design.device.frameLabel": "%@ · %d×%d",
+        "design.export.button": "导出 HTML…",
+        "design.export.error.title": "导出失败",
+        "design.export.error.outputExists": "该文件夹中已存在 index.html 或 renderer.js，请选择其他位置。",
+        "design.export.error.directoryMissing": "所选文件夹不存在或不可用。",
+        "design.export.error.encodingFailed": "无法将设计编码为导出内容。",
+        "design.export.error.writeFailed": "无法将导出文件写入磁盘。",
+        "design.export.error.rendererMissing": "无法加载设计渲染器。"
     ]
 }
