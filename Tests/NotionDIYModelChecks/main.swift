@@ -27,6 +27,7 @@ try runMentionChecks()
 try runSearchChecks()
 try await runAIProviderChecks()
 try runChangeSetChecks()
+try runDesignChangeSetChecks()
 try runDesignChecks()
 runRichTextCodecChecks()
 
