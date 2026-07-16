@@ -9,6 +9,7 @@ final class AIChatStore: ObservableObject {
     @Published var lastError: String?
     @Published var needsSettings = false
     @Published private(set) var pendingChangeSets: [UUID: PendingChangeSet] = [:]
+    @Published private(set) var pendingDesignChangeSets: [UUID: PendingDesignChangeSet] = [:]
 
     private let settings: AIProviderSettingsStore
     private let provider: any AIProvider
@@ -38,6 +39,27 @@ final class AIChatStore: ObservableObject {
                 pendingChangeSets[messageID]?.status = .blockedPageMismatch
             }
         }
+    }
+
+    func syncPendingDesignChangeSetStatuses(selectedPageID: UUID?) {
+        for (messageID, pending) in pendingDesignChangeSets {
+            guard pending.status == .pending else { continue }
+            if pending.changeSet.pageID != selectedPageID {
+                pendingDesignChangeSets[messageID]?.status = .blockedPageMismatch
+            }
+        }
+    }
+
+    var activeDesignProposalForSelectedPage: DesignChangeSet? {
+        guard let selectedPageID = workspace?.selectedPageID else { return nil }
+        for message in messages.reversed() {
+            guard let pending = pendingDesignChangeSets[message.id],
+                  pending.status == .pending,
+                  pending.changeSet.pageID == selectedPageID
+            else { continue }
+            return pending.changeSet
+        }
+        return nil
     }
 
     func cancel() {
@@ -102,6 +124,30 @@ final class AIChatStore: ObservableObject {
         guard pending.status == .pending || pending.status == .blockedPageMismatch else { return }
         pending.status = .dismissed
         pendingChangeSets[messageID] = pending
+    }
+
+    func applyPendingDesignChangeSet(messageID: UUID) {
+        guard var pending = pendingDesignChangeSets[messageID],
+              pending.status == .pending,
+              let workspace
+        else {
+            return
+        }
+        guard workspace.selectedPageID == pending.changeSet.pageID else {
+            pending.status = .blockedPageMismatch
+            pendingDesignChangeSets[messageID] = pending
+            return
+        }
+        guard workspace.applyDesignChangeSet(pending.changeSet) else { return }
+        pending.status = .applied
+        pendingDesignChangeSets[messageID] = pending
+    }
+
+    func dismissPendingDesignChangeSet(messageID: UUID) {
+        guard var pending = pendingDesignChangeSets[messageID] else { return }
+        guard pending.status == .pending || pending.status == .blockedPageMismatch else { return }
+        pending.status = .dismissed
+        pendingDesignChangeSets[messageID] = pending
     }
 
     private func sendStreaming(
@@ -184,7 +230,7 @@ final class AIChatStore: ObservableObject {
                     messages: payload,
                     configuration: configuration,
                     apiKey: apiKey,
-                    tools: [.proposeBlockChangeSet]
+                    tools: [.proposeBlockChangeSet, .proposeDesignDocument]
                 )
                 try Task.checkCancellation()
                 switch result {
@@ -225,18 +271,81 @@ final class AIChatStore: ObservableObject {
         assistantID: UUID,
         pageContext: (pageID: UUID, title: String, blocks: [Block])
     ) {
-        guard let call = calls.first(where: { $0.name == AIToolDefinition.proposeBlockChangeSet.name }) else {
-            if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
-                messages[idx].body = L10n.tr("ai.changeset.error.noTool")
+        var blockSuccess = false
+        var designSuccess = false
+        var lastErrorMessage: String?
+        var primaryMessageClaimed = false
+
+        func allocateCardMessageID() -> UUID {
+            if !primaryMessageClaimed {
+                primaryMessageClaimed = true
+                return assistantID
             }
+            let messageID = UUID()
+            messages.append(ChatMessage(id: messageID, role: .assistant, body: ""))
+            return messageID
+        }
+
+        for call in calls {
+            if call.name == AIToolDefinition.proposeBlockChangeSet.name {
+                switch processBlockToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
+                case .success:
+                    blockSuccess = true
+                case .failure(let message):
+                    lastErrorMessage = message
+                }
+            } else if call.name == AIToolDefinition.proposeDesignDocument.name {
+                switch processDesignToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
+                case .success:
+                    designSuccess = true
+                case .failure(let message):
+                    lastErrorMessage = message
+                }
+            }
+        }
+
+        guard blockSuccess || designSuccess else {
+            setAssistantError(
+                assistantID,
+                lastErrorMessage ?? L10n.tr("ai.changeset.error.noTool")
+            )
             return
         }
 
+        for message in messages where message.role == .assistant {
+            let hasBlock = pendingChangeSets[message.id] != nil
+            let hasDesign = pendingDesignChangeSets[message.id] != nil
+            guard hasBlock || hasDesign else { continue }
+            guard let idx = messages.firstIndex(where: { $0.id == message.id }) else { continue }
+
+            let body: String
+            if blockSuccess && designSuccess {
+                body = message.id == assistantID
+                    ? L10n.tr("ai.designChangeset.proposedBoth")
+                    : ""
+            } else if hasBlock {
+                body = L10n.tr("ai.changeset.proposed")
+            } else {
+                body = L10n.tr("ai.designChangeset.proposed")
+            }
+            messages[idx].body = body
+        }
+    }
+
+    private enum ToolCallProcessResult {
+        case success
+        case failure(String)
+    }
+
+    private func processBlockToolCall(
+        _ call: AIToolCall,
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        allocateMessageID: () -> UUID
+    ) -> ToolCallProcessResult {
         do {
             let changeSet = try BlockChangeSetDecoding.decode(fromArgumentsJSON: call.argumentsJSON)
             guard let document = workspace?.selectedPageDocument else {
-                setAssistantError(assistantID, L10n.tr("ai.changeset.error.noPage"))
-                return
+                return .failure(L10n.tr("ai.changeset.error.noPage"))
             }
             switch ChangeSetValidator.validate(
                 changeSet,
@@ -244,19 +353,47 @@ final class AIChatStore: ObservableObject {
                 document: document
             ) {
             case .success:
-                if let idx = messages.firstIndex(where: { $0.id == assistantID }) {
-                    messages[idx].body = L10n.tr("ai.changeset.proposed")
-                }
-                pendingChangeSets[assistantID] = PendingChangeSet(
-                    id: assistantID,
+                let messageID = allocateMessageID()
+                pendingChangeSets[messageID] = PendingChangeSet(
+                    id: messageID,
                     changeSet: changeSet,
                     status: .pending
                 )
+                return .success
             case .failure(let error):
-                setAssistantError(assistantID, Self.validationErrorMessage(error))
+                return .failure(Self.blockValidationErrorMessage(error))
             }
         } catch {
-            setAssistantError(assistantID, L10n.tr("ai.changeset.error.decode"))
+            return .failure(L10n.tr("ai.changeset.error.decode"))
+        }
+    }
+
+    private func processDesignToolCall(
+        _ call: AIToolCall,
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        allocateMessageID: () -> UUID
+    ) -> ToolCallProcessResult {
+        do {
+            let changeSet = try DesignChangeSetDecoding.decode(fromArgumentsJSON: call.argumentsJSON)
+            switch DesignChangeSetValidator.validate(
+                changeSet,
+                selectedPageID: pageContext.pageID
+            ) {
+            case .success:
+                let messageID = allocateMessageID()
+                let wasEmpty = workspace?.designForSelectedPage() == nil
+                pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
+                    id: messageID,
+                    changeSet: changeSet,
+                    status: .pending,
+                    wasEmpty: wasEmpty
+                )
+                return .success
+            case .failure(let error):
+                return .failure(Self.designValidationErrorMessage(error))
+            }
+        } catch {
+            return .failure(L10n.tr("ai.designChangeset.error.decode"))
         }
     }
 
@@ -265,17 +402,20 @@ final class AIChatStore: ObservableObject {
         history: [AIChatMessage],
         userText: String
     ) -> [AIChatMessage] {
-        let built = PageContextBuilder.build(
+        let built = DesignContextBuilder.build(
             pageID: pageContext.pageID,
             title: pageContext.title,
-            blocks: pageContext.blocks
+            blocks: pageContext.blocks,
+            design: workspace?.designForSelectedPage()
         )
         var system = AIChatMessageBuilder.defaultSystemPrompt
         system += " Current page title: \(pageContext.title)."
-        system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageContext.pageID.uuidString). For general questions, reply with text only."
-        system += "\n\nPage blocks (id|kind|plain):\n" + built.text
+        system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageContext.pageID.uuidString)."
+        system += " When the user asks to edit the design canvas, call propose_design_document with a full DesignDocument for the same pageID \(pageContext.pageID.uuidString)."
+        system += " For general questions, reply with text only."
+        system += "\n\nPage context:\n" + built.text
         if built.truncated {
-            system += "\n\n(Additional blocks omitted — context truncated.)"
+            system += "\n\n(Additional context omitted — truncated.)"
         }
 
         let recent: [AIChatMessage]
@@ -321,7 +461,7 @@ final class AIChatStore: ObservableObject {
             }
     }
 
-    private static func validationErrorMessage(_ error: ChangeSetValidationError) -> String {
+    private static func blockValidationErrorMessage(_ error: ChangeSetValidationError) -> String {
         switch error {
         case .emptyOperations:
             return L10n.tr("ai.changeset.error.empty")
@@ -333,6 +473,24 @@ final class AIChatStore: ObservableObject {
             return L10n.tr("ai.changeset.error.headingLevel", level)
         case .emptyPlain:
             return L10n.tr("ai.changeset.error.emptyPlain")
+        }
+    }
+
+    private static func designValidationErrorMessage(_ error: DesignChangeSetValidationError) -> String {
+        switch error {
+        case .pageMismatch:
+            return L10n.tr("ai.designChangeset.error.pageMismatch")
+        case .documentPageMismatch:
+            return L10n.tr("ai.designChangeset.error.documentPageMismatch")
+        case .invalidDocument(let documentError):
+            switch documentError {
+            case .unsupportedSchemaVersion(let version):
+                return L10n.tr("ai.designChangeset.error.unsupportedSchema", version)
+            case .rootMustBeFrame:
+                return L10n.tr("ai.designChangeset.error.rootMustBeFrame")
+            case .duplicateID:
+                return L10n.tr("ai.designChangeset.error.duplicateID")
+            }
         }
     }
 
@@ -375,6 +533,14 @@ struct AIChatPanel: View {
                                         onDismiss: { store.dismissPendingChangeSet(messageID: message.id) }
                                     )
                                 }
+                                if let pendingDesign = store.pendingDesignChangeSets[message.id] {
+                                    DesignChangeSetCardView(
+                                        pending: pendingDesign,
+                                        selectedPageID: selectedPageID,
+                                        onApply: { store.applyPendingDesignChangeSet(messageID: message.id) },
+                                        onDismiss: { store.dismissPendingDesignChangeSet(messageID: message.id) }
+                                    )
+                                }
                             }
                             .id(message.id)
                         }
@@ -390,6 +556,9 @@ struct AIChatPanel: View {
                 .onChange(of: store.pendingChangeSets.count) { _, _ in
                     scrollToBottom(proxy: proxy)
                 }
+                .onChange(of: store.pendingDesignChangeSets.count) { _, _ in
+                    scrollToBottom(proxy: proxy)
+                }
             }
 
             if let lastError = store.lastError {
@@ -400,9 +569,11 @@ struct AIChatPanel: View {
         }
         .onChange(of: selectedPageID) { _, newValue in
             store.syncPendingChangeSetStatuses(selectedPageID: newValue)
+            store.syncPendingDesignChangeSetStatuses(selectedPageID: newValue)
         }
         .onAppear {
             store.syncPendingChangeSetStatuses(selectedPageID: selectedPageID)
+            store.syncPendingDesignChangeSetStatuses(selectedPageID: selectedPageID)
         }
     }
 
