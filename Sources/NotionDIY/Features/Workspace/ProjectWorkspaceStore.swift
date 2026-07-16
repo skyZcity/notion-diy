@@ -404,9 +404,56 @@ final class ProjectWorkspaceStore: ObservableObject {
     }
 
     @discardableResult
+    func applyDesignChangeSet(_ changeSet: DesignChangeSet) -> Bool {
+        guard selectedPageID == changeSet.pageID else { return false }
+        let boundID = selectedPageDesignID ?? changeSet.document.id
+        let result = apply(
+            { DesignChangeSetApplier.apply(changeSet, in: &$0) },
+            dirtyDesignIDs: [boundID]
+        )
+        guard result.succeeded else { return false }
+        if let actualID = session.state.manifest.pages
+            .first(where: { $0.id == changeSet.pageID })?.designID,
+            actualID != boundID
+        {
+            session.markDesignsDirty([actualID])
+        }
+        return true
+    }
+
+    func undoDesignChange() {
+        guard let entry = session.state.designUndoStack.last else { return }
+        var dirtyDesignIDs: Set<UUID> = [entry.boundDesignID]
+        if let previousID = entry.previous?.id {
+            dirtyDesignIDs.insert(previousID)
+        }
+        apply(
+            { DesignChangeSetApplier.undoLast(in: &$0) },
+            dirtyDesignIDs: dirtyDesignIDs
+        )
+    }
+
+    func undoLastMutation() {
+        switch session.state.lastMutationKind {
+        case .design:
+            if session.state.designUndoStack.isEmpty {
+                undoBlockChange()
+            } else {
+                undoDesignChange()
+            }
+        case .block:
+            undoBlockChange()
+        }
+    }
+
+    @discardableResult
     func applyBlockChangeSet(_ changeSet: BlockChangeSet) -> Bool {
         guard selectedPageID == changeSet.pageID else { return false }
-        let result = apply { ChangeSetApplier.apply(changeSet, in: &$0) }
+        let result = apply {
+            let r = ChangeSetApplier.apply(changeSet, in: &$0)
+            if r.succeeded { $0.lastMutationKind = .block }
+            return r
+        }
         return result.succeeded
     }
 

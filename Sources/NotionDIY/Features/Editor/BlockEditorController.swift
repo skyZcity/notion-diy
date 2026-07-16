@@ -585,7 +585,7 @@ final class BlockEditorController: ObservableObject {
 
     func undo() {
         flushDraft(for: focusedBlockID)
-        store?.undoBlockChange()
+        store?.undoLastMutation()
     }
 
     func focusBlockFromSearch(_ blockID: UUID) {
