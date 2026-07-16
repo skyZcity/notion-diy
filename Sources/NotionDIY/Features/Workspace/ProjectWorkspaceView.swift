@@ -73,7 +73,7 @@ private struct OpenedProjectWorkspaceView: View {
 
                 Divider()
 
-                DesignPreviewPane(store: store)
+                DesignPreviewPane(store: store, chatStore: chatStore)
                     .frame(minWidth: 280, idealWidth: 360, maxHeight: .infinity)
                     .padding(18)
                     .background(workspaceBackground)
