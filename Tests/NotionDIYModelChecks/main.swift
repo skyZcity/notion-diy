@@ -29,6 +29,7 @@ try await runAIProviderChecks()
 try runChangeSetChecks()
 try runDesignChangeSetChecks()
 try runDesignChecks()
+try runDesignExportChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")
