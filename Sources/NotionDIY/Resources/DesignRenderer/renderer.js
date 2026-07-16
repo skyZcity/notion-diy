@@ -1,5 +1,8 @@
 (function () {
+  const stage = document.getElementById("stage");
   const viewport = document.getElementById("viewport");
+  let currentDesign = null;
+  let viewportSize = { width: 390, height: 844 };
 
   function post(type, payload) {
     if (!window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.designBridge) {
@@ -55,6 +58,33 @@
     parent.appendChild(el);
   }
 
+  function applyFit() {
+    if (!currentDesign || !currentDesign.root) return;
+    const root = currentDesign.root;
+    const contentW = Number(root.width) || 0;
+    const contentH = Number(root.height) || 0;
+    const vw = viewportSize.width;
+    const vh = viewportSize.height;
+
+    stage.style.width = vw + "px";
+    stage.style.height = vh + "px";
+    stage.style.position = "relative";
+    stage.style.overflow = "hidden";
+
+    let scale = 1;
+    if (contentW > 0 && contentH > 0 && vw > 0 && vh > 0) {
+      scale = Math.min(vw / contentW, vh / contentH);
+    }
+
+    viewport.style.width = contentW + "px";
+    viewport.style.height = contentH + "px";
+    viewport.style.position = "absolute";
+    viewport.style.left = "50%";
+    viewport.style.top = "50%";
+    viewport.style.transform = "translate(-50%, -50%) scale(" + scale + ")";
+    viewport.style.transformOrigin = "center center";
+  }
+
   function renderDesign(document) {
     if (!document || !document.root) {
       throw new Error("Design document is missing root");
@@ -64,11 +94,10 @@
       throw new Error("Design root must be a frame");
     }
 
+    currentDesign = document;
     viewport.innerHTML = "";
-    viewport.style.width = "390px";
-    viewport.style.height = root.height + "px";
-    viewport.style.position = "relative";
     renderNode(root, viewport);
+    applyFit();
   }
 
   function setDesign(jsonOrString) {
@@ -80,8 +109,21 @@
     }
   }
 
-  window.__notiondiy = { setDesign: setDesign };
+  function setViewport(size) {
+    try {
+      viewportSize = {
+        width: Number(size.width) || 390,
+        height: Number(size.height) || 844
+      };
+      applyFit();
+    } catch (error) {
+      postError(error && error.message ? error.message : error);
+    }
+  }
+
+  window.__notiondiy = { setDesign: setDesign, setViewport: setViewport };
   window.setDesign = setDesign;
+  window.setViewport = setViewport;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
