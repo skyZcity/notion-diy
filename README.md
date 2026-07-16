@@ -27,6 +27,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1D-2 实施计划](docs/superpowers/plans/2026-07-14-m1d2-design-changeset.md)
 - [M2-1 多设备只读预览设计](docs/superpowers/specs/2026-07-17-m2-1-multi-device-preview-design.md)
 - [M2-1 实施计划](docs/superpowers/plans/2026-07-17-m2-1-multi-device-preview.md)
+- [M2-2 HTML 导出设计](docs/superpowers/specs/2026-07-17-m2-2-html-export-design.md)
+- [M2-2 实施计划](docs/superpowers/plans/2026-07-17-m2-2-html-export.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -153,6 +155,19 @@ M2-1 在 M1D 只读 Design 预览之上，用 **Phone / Tablet / Desktop** 分�
 本轮不做：schema 变更、HTML 导出、多 Screen、真响应式重排、检查器编辑。
 
 详见 [M2-1 设计](docs/superpowers/specs/2026-07-17-m2-1-multi-device-preview-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-1-multi-device-preview.md)。
+
+### M2-2 范围
+
+M2-2 将当前页 Design 导出为可离线打开的静态站点（`index.html` + `renderer.js`），渲染逻辑与应用内预览同源：
+
+- **导出按钮**：Design 预览工具栏「导出 HTML…」；有设计且校验通过时可用
+- **选目录写盘**：用户选择文件夹；若已有 `index.html` 或 `renderer.js` 则失败提示，不静默覆盖
+- **视口**：使用当前预览设备（Phone / Tablet / Desktop）
+- **成功后**：在 Finder 中显示 `index.html`
+
+本轮不做：交互跳转、多 Screen、资源打包、zip、自动打开浏览器。
+
+详见 [M2-2 设计](docs/superpowers/specs/2026-07-17-m2-2-html-export-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-2-html-export.md)。
 
 ### M1B-1 范围
 
