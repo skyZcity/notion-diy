@@ -450,9 +450,7 @@ final class ProjectWorkspaceStore: ObservableObject {
     func applyBlockChangeSet(_ changeSet: BlockChangeSet) -> Bool {
         guard selectedPageID == changeSet.pageID else { return false }
         let result = apply {
-            let r = ChangeSetApplier.apply(changeSet, in: &$0)
-            if r.succeeded { $0.lastMutationKind = .block }
-            return r
+            ChangeSetApplier.apply(changeSet, in: &$0)
         }
         return result.succeeded
     }
@@ -496,6 +494,9 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
         lastCommandError = nil
         session.markDirty(from: result)
+        if !result.dirtyPageIDs.isEmpty {
+            session.state.lastMutationKind = .block
+        }
         session.markDesignsDirty(dirtyDesignIDs)
         rebuildBacklinkIndex()
         rebuildSearchIndex()

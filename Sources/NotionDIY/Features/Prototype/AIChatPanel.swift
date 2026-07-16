@@ -330,6 +330,10 @@ final class AIChatStore: ObservableObject {
             }
             messages[idx].body = body
         }
+
+        if let errorMessage = lastErrorMessage {
+            messages.append(ChatMessage(id: UUID(), role: .assistant, body: errorMessage))
+        }
     }
 
     private enum ToolCallProcessResult {

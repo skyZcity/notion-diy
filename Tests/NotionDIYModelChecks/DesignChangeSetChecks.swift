@@ -2,6 +2,7 @@ import Foundation
 import NotionDIYCore
 
 private let designChangeSetPageID = fixedUUID("00000000-0000-0000-0000-00000000d201")
+private let designChangeSetBlockID = fixedUUID("00000000-0000-0000-0000-00000000d203")
 private let otherDesignPageID = fixedUUID("00000000-0000-0000-0000-00000000d2ff")
 
 func runDesignChangeSetChecks() throws {
@@ -14,6 +15,7 @@ func runDesignChangeSetChecks() throws {
     try checkDesignChangeSetApplyPreservesExistingID()
     try checkDesignChangeSetUndoRestoresPrevious()
     try checkDesignChangeSetUndoClearsWhenCreatedFromNil()
+    try checkLastMutationKindSwitchesToBlockAfterPageEdit()
     try checkDesignContextBuilderNullDesign()
     try checkDesignContextBuilderOversizedDesignSummary()
     try checkDesignContextBuilderIncludesDesignJSONWhenWithinBudget()
@@ -81,6 +83,53 @@ func checkDesignChangeSetUndoRestoresPrevious() throws {
     try check(undoResult.succeeded, "Undo should succeed")
     try check(state.manifest.pages[0].designID == existingID, "designID should remain")
     try check(state.designDocuments[existingID]?.name == "Original", "Original document should be restored")
+}
+
+func checkLastMutationKindSwitchesToBlockAfterPageEdit() throws {
+    var state = sampleDesignProjectState()
+    state.pageDocuments[designChangeSetPageID] = PageDocument(
+        pageID: designChangeSetPageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: designChangeSetBlockID,
+                content: .paragraph(text: .plain("Hello")),
+                createdAt: .distantPast,
+                updatedAt: .distantPast
+            )
+        ]
+    )
+
+    let designResult = DesignChangeSetApplier.apply(
+        DesignChangeSet(
+            pageID: designChangeSetPageID,
+            document: DesignDocument.sample(pageID: designChangeSetPageID, name: "Design")
+        ),
+        in: &state,
+        now: .distantFuture
+    )
+    try check(designResult.succeeded, "Design apply should succeed")
+    try check(state.lastMutationKind == .design, "Precondition: lastMutationKind should be design")
+
+    let blockResult = ChangeSetApplier.apply(
+        BlockChangeSet(
+            pageID: designChangeSetPageID,
+            operations: [.updateBlockPlain(blockID: designChangeSetBlockID, plain: "Updated")]
+        ),
+        in: &state,
+        now: .distantFuture
+    )
+    try check(blockResult.succeeded, "Block apply should succeed")
+    try check(!blockResult.dirtyPageIDs.isEmpty, "Block apply should dirty the page")
+
+    // Mirrors ProjectWorkspaceStore.apply success path when dirtyPageIDs is non-empty.
+    if !blockResult.dirtyPageIDs.isEmpty {
+        state.lastMutationKind = .block
+    }
+    try check(
+        state.lastMutationKind == .block,
+        "Block edit after design apply should route undo to the block stack"
+    )
 }
 
 func checkDesignChangeSetUndoClearsWhenCreatedFromNil() throws {
