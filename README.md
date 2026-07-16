@@ -2,6 +2,23 @@
 
 NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台。
 
+## 当前交付状态
+
+**已完成（可本地闭环）：**
+
+- **M0–M1**：本地 `.notdiy` 项目、块编辑器、搜索、AI 对话、块/画板 ChangeSet、Design 预览
+- **M2-1**：Phone / Tablet / Desktop Fit 预览
+- **M2-2**：离线 HTML 导出（`index.html` + `renderer.js`）
+- **M2-3**：设计节点 `linkURL` 点击打开（预览 bridge + 导出 `window.open`）
+
+**未做（后续大阶段，见产品设计）：**
+
+- M2 剩余：组件/变体/令牌、页间原型跳转、过渡动画
+- **M3**：Notion 级数据库与视图
+- **M4**：模板生态、插件、高级发布
+
+当前主分支已覆盖「需求笔记 → AI 生成画板 → 多设备预览 → 导出可点原型」的第一版产品闭环。
+
 ## 文档
 
 - [产品与系统设计](docs/superpowers/specs/2026-07-10-notion-diy-product-design.md)
