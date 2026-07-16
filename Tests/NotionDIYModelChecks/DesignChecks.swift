@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import NotionDIYCore
 
@@ -13,6 +14,32 @@ func runDesignChecks() throws {
     try checkDecodeRejectsUnknownNodeType()
     try checkValidateRejectsDuplicateIDs()
     try checkSampleValidates()
+    checkDesignPreviewDeviceSizes()
+    checkDesignPreviewFitScaleContain()
+}
+
+func checkDesignPreviewDeviceSizes() {
+    precondition(DesignPreviewDevice.phone.size == CGSize(width: 390, height: 844))
+    precondition(DesignPreviewDevice.tablet.size == CGSize(width: 768, height: 1024))
+    precondition(DesignPreviewDevice.desktop.size == CGSize(width: 1280, height: 800))
+    precondition(DesignPreviewDevice.allCases.count == 3)
+}
+
+func checkDesignPreviewFitScaleContain() {
+    precondition(DesignPreviewFit.scale(
+        contentWidth: 390, contentHeight: 844,
+        viewportWidth: 390, viewportHeight: 844
+    ) == 1)
+
+    precondition(DesignPreviewFit.scale(
+        contentWidth: 390, contentHeight: 844,
+        viewportWidth: 195, viewportHeight: 422
+    ) == 0.5)
+
+    precondition(DesignPreviewFit.scale(
+        contentWidth: 0, contentHeight: 100,
+        viewportWidth: 390, viewportHeight: 844
+    ) == 1)
 }
 
 private func validDesignDocument() -> DesignDocument {
