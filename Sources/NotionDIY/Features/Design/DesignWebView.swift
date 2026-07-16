@@ -4,6 +4,7 @@ import WebKit
 
 struct DesignWebView: NSViewRepresentable {
     let design: DesignDocument
+    var device: DesignPreviewDevice = .phone
     var onRendererError: ((String) -> Void)?
 
     func makeCoordinator() -> Coordinator {
@@ -18,6 +19,7 @@ struct DesignWebView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = webView
         context.coordinator.design = design
+        context.coordinator.device = device
 
         if let htmlURL = Self.rendererHTMLURL() {
             webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
@@ -31,6 +33,7 @@ struct DesignWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onRendererError = onRendererError
         context.coordinator.design = design
+        context.coordinator.device = device
         context.coordinator.pushDesignIfReady()
     }
 
@@ -63,6 +66,7 @@ extension DesignWebView {
     final class Coordinator: NSObject, WKScriptMessageHandler {
         weak var webView: WKWebView?
         var design: DesignDocument?
+        var device: DesignPreviewDevice = .phone
         var onRendererError: ((String) -> Void)?
         private var isReady = false
 
@@ -102,7 +106,12 @@ extension DesignWebView {
                     onRendererError?(L10n.tr("design.error.renderer"))
                     return
                 }
-                let script = "window.__notiondiy.setDesign(\(jsonString))"
+                let w = device.size.width
+                let h = device.size.height
+                let script = """
+                window.__notiondiy.setDesign(\(jsonString));
+                window.__notiondiy.setViewport({ width: \(w), height: \(h) });
+                """
                 webView.evaluateJavaScript(script) { _, error in
                     if let error {
                         Task { @MainActor in
