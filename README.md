@@ -29,6 +29,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-1 实施计划](docs/superpowers/plans/2026-07-17-m2-1-multi-device-preview.md)
 - [M2-2 HTML 导出设计](docs/superpowers/specs/2026-07-17-m2-2-html-export-design.md)
 - [M2-2 实施计划](docs/superpowers/plans/2026-07-17-m2-2-html-export.md)
+- [M2-3 设计节点点击链接设计](docs/superpowers/specs/2026-07-17-m2-3-click-links-design.md)
+- [M2-3 实施计划](docs/superpowers/plans/2026-07-17-m2-3-click-links.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -168,6 +170,20 @@ M2-2 将当前页 Design 导出为可离线打开的静态站点（`index.html` 
 本轮不做：交互跳转、多 Screen、资源打包、zip、自动打开浏览器。
 
 详见 [M2-2 设计](docs/superpowers/specs/2026-07-17-m2-2-html-export-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-2-html-export.md)。
+
+### M2-3 范围
+
+M2-3 为 `DesignNode` 增加可选 `linkURL`（schema v2），预览与导出 HTML 中可点击打开链接：
+
+- **字段**：`linkURL` 可选；`effectiveLinkURL` 仅接受 `http://`、`https://` 或 `#` 锚点，非法值忽略点击
+- **Schema v2**：读 v1 设计时内存升为 v2，保存时写回；打开 v1 项目会标记 design dirty 以便自动迁移
+- **预览**：有合法链接时 `cursor: pointer`；WK 内通过 bridge `openURL` → `NSWorkspace.shared.open`
+- **导出**：同源 `renderer.js`，无 bridge 时使用 `window.open(url, "_blank")`
+- **示例**：Sample 蓝色按钮带 `https://example.com`
+
+本轮不做：页间 prototype 跳转、检查器编辑 linkURL、过渡动画。
+
+详见 [M2-3 设计](docs/superpowers/specs/2026-07-17-m2-3-click-links-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-3-click-links.md)。
 
 ### M1B-1 范围
 
