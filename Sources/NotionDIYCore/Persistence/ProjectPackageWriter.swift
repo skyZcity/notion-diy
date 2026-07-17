@@ -72,6 +72,7 @@ public enum ProjectPackageWriter {
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
         dirtyDesignIDs: Set<UUID> = [],
+        dirtyDatabaseIDs: Set<UUID> = [],
         movedToTrash: Set<UUID> = [],
         restoredFromTrash: Set<UUID> = [],
         from state: ProjectState,
@@ -132,6 +133,23 @@ public enum ProjectPackageWriter {
             try writeDesignDocument(document, to: packageURL)
         }
 
+        for databaseID in dirtyDatabaseIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let document = state.databaseDocuments[databaseID] else {
+                throw ProjectPackageError.validationFailed(
+                    "Missing database document for \(databaseID.uuidString)"
+                )
+            }
+            switch document.validate() {
+            case .success:
+                break
+            case .failure(let error):
+                throw ProjectPackageError.validationFailed(
+                    "Database \(databaseID) invalid: \(String(describing: error))"
+                )
+            }
+            try writeDatabaseDocument(document, to: packageURL)
+        }
+
         if dirtyManifest {
             try writeManifest(state.manifest, to: packageURL)
         }
@@ -143,7 +161,8 @@ public enum ProjectPackageWriter {
             ProjectPackagePaths.pagesDirectoryName,
             ProjectPackagePaths.trashDirectoryName,
             ProjectPackagePaths.assetsDirectoryName,
-            ProjectPackagePaths.designsDirectoryName
+            ProjectPackagePaths.designsDirectoryName,
+            ProjectPackagePaths.databasesDirectoryName
         ] {
             try FileManager.default.createDirectory(
                 at: packageURL.appendingPathComponent(name, isDirectory: true),
@@ -190,6 +209,26 @@ public enum ProjectPackageWriter {
         do {
             let data = try JSONEncoder.projectEncoder.encode(document)
             let destination = ProjectPackagePaths.designURL(designID: document.id, in: packageURL)
+            try AtomicFileWriter.write(data, to: destination)
+        } catch let error as ProjectPackageError {
+            throw error
+        } catch {
+            throw ProjectPackageError.writeFailed(String(describing: error))
+        }
+    }
+
+    private static func writeDatabaseDocument(
+        _ document: DatabaseDocument,
+        to packageURL: URL
+    ) throws {
+        do {
+            let directory = packageURL.appendingPathComponent(
+                ProjectPackagePaths.databasesDirectoryName,
+                isDirectory: true
+            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try JSONEncoder.projectEncoder.encode(document)
+            let destination = ProjectPackagePaths.databaseURL(databaseID: document.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)
         } catch let error as ProjectPackageError {
             throw error

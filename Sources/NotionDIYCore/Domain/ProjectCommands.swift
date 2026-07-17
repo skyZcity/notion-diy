@@ -55,6 +55,63 @@ public enum ProjectCommands {
         return .success(dirtyManifest: true, dirtyPageIDs: [pageID])
     }
 
+    /// Creates a page bound to a new `DatabaseDocument` (table view instead of block editor).
+    public static func createDatabasePage(
+        title: String,
+        parentID: UUID?,
+        position: Int? = nil,
+        now: Date = Date(),
+        pageID: UUID? = nil,
+        databaseID: UUID? = nil,
+        idGenerator: () -> UUID = { UUID() },
+        in state: inout ProjectState
+    ) -> CommandResult {
+        let resolvedPageID = pageID ?? idGenerator()
+        let resolvedDatabaseID = databaseID ?? idGenerator()
+        let knownIDs = Set(state.manifest.pages.map(\.id)).union(state.manifest.trash.map(\.id))
+        if knownIDs.contains(resolvedPageID) {
+            return .failure(.duplicateID)
+        }
+        if state.databaseDocuments[resolvedDatabaseID] != nil {
+            return .failure(.duplicateID)
+        }
+
+        let createResult = createPage(
+            title: title,
+            parentID: parentID,
+            position: position,
+            now: now,
+            id: resolvedPageID,
+            idGenerator: idGenerator,
+            in: &state
+        )
+        guard createResult.succeeded else {
+            return createResult
+        }
+
+        guard let index = state.manifest.pages.firstIndex(where: { $0.id == resolvedPageID }) else {
+            return .failure(.targetNotFound)
+        }
+
+        let document = DatabaseDocument.makeDefault(
+            id: resolvedDatabaseID,
+            pageID: resolvedPageID,
+            now: now
+        )
+        switch document.validate() {
+        case .success:
+            break
+        case .failure:
+            return .failure(.targetNotFound)
+        }
+
+        state.manifest.pages[index].databaseID = resolvedDatabaseID
+        state.manifest.pages[index].updatedAt = now
+        state.databaseDocuments[resolvedDatabaseID] = document
+        state.manifest.updatedAt = now
+        return .success(dirtyManifest: true, dirtyPageIDs: [resolvedPageID])
+    }
+
     public static func renamePage(
         id: UUID,
         newTitle: String,

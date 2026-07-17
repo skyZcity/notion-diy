@@ -40,7 +40,11 @@ struct BlockEditorView: View {
 
     var body: some View {
         Group {
-            if let pageID = store.selectedPageID, let issue = store.selectedPageIssue {
+            if store.selectedPageIsDatabase {
+                GlassPanel {
+                    DatabaseTableView(store: store)
+                }
+            } else if let pageID = store.selectedPageID, let issue = store.selectedPageIssue {
                 BlockStructurePreview(
                     pageID: pageID,
                     pageTitle: store.selectedPageTitle,

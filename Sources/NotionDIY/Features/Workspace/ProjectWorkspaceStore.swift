@@ -47,6 +47,23 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.designIssues[designID]
     }
 
+    var selectedPageIsDatabase: Bool {
+        selectedPageDatabaseID != nil
+    }
+
+    var selectedDatabaseDocument: DatabaseDocument? {
+        guard let databaseID = selectedPageDatabaseID else { return nil }
+        if session.state.databaseIssues[databaseID] != nil {
+            return nil
+        }
+        return session.state.databaseDocuments[databaseID]
+    }
+
+    var selectedDatabaseIssue: ProjectIssue? {
+        guard let selectedPageID, let databaseID = selectedPageDatabaseID else { return nil }
+        return session.state.databaseIssues[databaseID] ?? session.state.pageIssues[selectedPageID]
+    }
+
     var backlinksForSelectedPage: [BacklinkRef] {
         guard let id = selectedPageID else { return [] }
         return backlinksByTarget[id] ?? []
@@ -147,6 +164,98 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
         expandedPageIDs.insert(selectedPageID)
         createPage(title: title, parentID: selectedPageID)
+    }
+
+    func createDatabasePage(title: String = "未命名数据库", parentID explicitParentID: UUID? = nil) {
+        let parentID: UUID?
+        if let explicitParentID {
+            guard session.state.manifest.pages.contains(where: { $0.id == explicitParentID }) else {
+                return
+            }
+            parentID = explicitParentID
+            expandedPageIDs.insert(explicitParentID)
+        } else if let selectedPageID,
+                  let selected = session.state.manifest.pages.first(where: { $0.id == selectedPageID })
+        {
+            parentID = selected.parentID
+        } else {
+            parentID = nil
+        }
+
+        let newPageID = UUID()
+        let newDatabaseID = UUID()
+        let result = apply(
+            {
+                ProjectCommands.createDatabasePage(
+                    title: title,
+                    parentID: parentID,
+                    pageID: newPageID,
+                    databaseID: newDatabaseID,
+                    in: &$0
+                )
+            },
+            dirtyDatabaseIDs: [newDatabaseID]
+        )
+        if result.succeeded {
+            selectedPageID = newPageID
+        }
+    }
+
+    func addDatabaseRow() {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                let now = Date()
+                document.rows.append(
+                    DatabaseRow(position: document.rows.count, createdAt: now, updatedAt: now)
+                )
+                document.updatedAt = now
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func updateDatabaseCell(rowID: UUID, propertyID: UUID, value: DatabaseCellValue) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID],
+                      let rowIndex = document.rows.firstIndex(where: { $0.id == rowID })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                let now = Date()
+                document.rows[rowIndex].setCell(value, for: propertyID, now: now)
+                document.updatedAt = now
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func addDatabaseProperty(name: String, type: DatabasePropertyType) {
+        guard type != .title, let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                let now = Date()
+                document.properties.append(
+                    DatabaseProperty(name: name, type: type, position: document.properties.count)
+                )
+                document.updatedAt = now
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
     }
 
     func renamePage(id: UUID, newTitle: String) {
@@ -508,10 +617,17 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.manifest.pages.first(where: { $0.id == selectedPageID })?.designID
     }
 
+    private var selectedPageDatabaseID: UUID? {
+        guard let selectedPageID else { return nil }
+        return session.state.manifest.pages.first(where: { $0.id == selectedPageID })?.databaseID
+            ?? session.state.manifest.trash.first(where: { $0.id == selectedPageID })?.page.databaseID
+    }
+
     @discardableResult
     private func apply(
         _ mutate: (inout ProjectState) -> CommandResult,
-        dirtyDesignIDs: Set<UUID> = []
+        dirtyDesignIDs: Set<UUID> = [],
+        dirtyDatabaseIDs: Set<UUID> = []
     ) -> CommandResult {
         let result = mutate(&session.state)
         guard result.succeeded else {
@@ -524,6 +640,7 @@ final class ProjectWorkspaceStore: ObservableObject {
             session.state.lastMutationKind = .block
         }
         session.markDesignsDirty(dirtyDesignIDs)
+        session.markDatabasesDirty(dirtyDatabaseIDs)
         rebuildBacklinkIndex()
         rebuildSearchIndex()
         objectWillChange.send()

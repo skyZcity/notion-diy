@@ -9,12 +9,14 @@ struct PageTreeNode: Identifiable, Hashable {
     let children: [PageTreeNode]?
     let isTrashed: Bool
     let hasIssue: Bool
+    let isDatabase: Bool
 
     static func activeRoots(from state: ProjectState) -> [PageTreeNode] {
         buildForest(
             pages: state.manifest.pages,
             isTrashed: false,
-            pageIssues: state.pageIssues
+            pageIssues: state.pageIssues,
+            databaseIssues: state.databaseIssues
         )
     }
 
@@ -22,14 +24,16 @@ struct PageTreeNode: Identifiable, Hashable {
         buildForest(
             pages: state.manifest.trash.map(\.page),
             isTrashed: true,
-            pageIssues: state.pageIssues
+            pageIssues: state.pageIssues,
+            databaseIssues: state.databaseIssues
         )
     }
 
     private static func buildForest(
         pages: [PageRecord],
         isTrashed: Bool,
-        pageIssues: [UUID: ProjectIssue]
+        pageIssues: [UUID: ProjectIssue],
+        databaseIssues: [UUID: ProjectIssue]
     ) -> [PageTreeNode] {
         let knownIDs = Set(pages.map(\.id))
         return buildChildren(
@@ -38,6 +42,7 @@ struct PageTreeNode: Identifiable, Hashable {
             knownIDs: knownIDs,
             isTrashed: isTrashed,
             pageIssues: pageIssues,
+            databaseIssues: databaseIssues,
             includeOrphansAtRoot: true
         )
     }
@@ -48,6 +53,7 @@ struct PageTreeNode: Identifiable, Hashable {
         knownIDs: Set<UUID>,
         isTrashed: Bool,
         pageIssues: [UUID: ProjectIssue],
+        databaseIssues: [UUID: ProjectIssue],
         includeOrphansAtRoot: Bool
     ) -> [PageTreeNode] {
         let matching = pages.filter { page in
@@ -71,15 +77,21 @@ struct PageTreeNode: Identifiable, Hashable {
                 knownIDs: knownIDs,
                 isTrashed: isTrashed,
                 pageIssues: pageIssues,
+                databaseIssues: databaseIssues,
                 includeOrphansAtRoot: false
             )
             let isOrphan = page.parentID.map { !knownIDs.contains($0) } ?? false
+            let databaseIssue: Bool = {
+                guard let databaseID = page.databaseID else { return false }
+                return databaseIssues[databaseID] != nil
+            }()
             return PageTreeNode(
                 id: page.id,
                 title: page.title,
                 children: childNodes.isEmpty ? nil : childNodes,
                 isTrashed: isTrashed,
-                hasIssue: pageIssues[page.id] != nil || isOrphan
+                hasIssue: pageIssues[page.id] != nil || databaseIssue || isOrphan,
+                isDatabase: page.databaseID != nil
             )
         }
     }

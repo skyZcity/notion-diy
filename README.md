@@ -12,14 +12,15 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-3**：设计节点 `linkURL` 点击打开（预览 bridge + 导出 `window.open`）
 - **M2-4**：设计节点 `linkPageID` 应用内页间跳转（预览 bridge；导出忽略）
 - **M2-5**：多页 HTML 站点导出（`linkPageID` 可达页 → `index.html` + `page-*.html` + 共用 `renderer.js`）
+- **M3-1**：最小本地数据库（`databaseID` + `databases/*.json` + 表格视图；title/text/number/checkbox）
 
 **未做（后续大阶段，见产品设计）：**
 
 - M2 剩余：组件/变体/令牌、过渡动画
-- **M3**：Notion 级数据库与视图
+- **M3** 剩余：看板/日历、筛选排序、公式与关联
 - **M4**：模板生态、插件、高级发布
 
-当前主分支已覆盖「需求笔记 → AI 生成画板 → 多设备预览 → 导出可点原型」的第一版产品闭环。
+当前主分支已覆盖「需求笔记 → AI 生成画板 → 多设备预览 → 导出可点原型 → 最小数据库表」的第一版产品闭环。
 
 ## 文档
 
@@ -54,6 +55,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-4 实施计划](docs/superpowers/plans/2026-07-17-m2-4-page-links.md)
 - [M2-5 多页 HTML 导出设计](docs/superpowers/specs/2026-07-17-m2-5-multipage-export-design.md)
 - [M2-5 实施计划](docs/superpowers/plans/2026-07-17-m2-5-multipage-export.md)
+- [M3-1 最小数据库设计](docs/superpowers/specs/2026-07-17-m3-1-minimal-database-design.md)
+- [M3-1 实施计划](docs/superpowers/plans/2026-07-17-m3-1-minimal-database.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求

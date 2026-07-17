@@ -44,16 +44,23 @@ public enum ProjectPackageReader {
             packageURL: packageURL,
             manifest: manifest
         )
+        let (databaseDocuments, databaseIssues, schemaMigratedDatabaseIDs) = try loadDatabaseDocuments(
+            packageURL: packageURL,
+            manifest: manifest
+        )
 
         return ProjectState(
             manifest: manifest,
             pageDocuments: pageDocuments,
             designDocuments: designDocuments,
+            databaseDocuments: databaseDocuments,
             pageIssues: pageIssues,
             designIssues: designIssues,
+            databaseIssues: databaseIssues,
             schemaMigratedPageIDs: schemaMigratedPageIDs,
             schemaMigratedManifest: schemaMigratedManifest,
-            schemaMigratedDesignIDs: schemaMigratedDesignIDs
+            schemaMigratedDesignIDs: schemaMigratedDesignIDs,
+            schemaMigratedDatabaseIDs: schemaMigratedDatabaseIDs
         )
     }
 
@@ -221,6 +228,108 @@ public enum ProjectPackageReader {
                 issues[designID] = .decodeFailed(message)
                 issues[record.id] = .decodeFailed(message)
                 documents.removeValue(forKey: designID)
+                continue
+            }
+        }
+
+        return (documents, issues)
+    }
+
+    private static func loadDatabaseDocuments(
+        packageURL: URL,
+        manifest: ProjectManifest
+    ) throws -> ([UUID: DatabaseDocument], [UUID: ProjectIssue], Set<UUID>) {
+        let databasesDirectory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.databasesDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: databasesDirectory.path) else {
+            let (documents, issues) = validateDatabaseLinks(
+                databaseDocuments: [:],
+                databaseIssues: [:],
+                manifest: manifest
+            )
+            return (documents, issues, [])
+        }
+
+        var databaseDocuments: [UUID: DatabaseDocument] = [:]
+        var databaseIssues: [UUID: ProjectIssue] = [:]
+        var schemaMigratedDatabaseIDs: Set<UUID> = []
+
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: databasesDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for fileURL in fileURLs {
+            let databaseIDFromFileName = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
+            do {
+                let data = try Data(contentsOf: fileURL)
+                var document = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
+                let needsSchemaMigration = document.schemaVersion < DatabaseDocument.currentSchemaVersion
+                if needsSchemaMigration {
+                    document.schemaVersion = DatabaseDocument.currentSchemaVersion
+                }
+                switch document.validate() {
+                case .success:
+                    if let expectedID = databaseIDFromFileName, document.id != expectedID {
+                        databaseIssues[document.id] = .decodeFailed(
+                            "databaseIDMismatch(file: \(expectedID.uuidString), document: \(document.id.uuidString))"
+                        )
+                    } else {
+                        databaseDocuments[document.id] = document
+                        if needsSchemaMigration {
+                            schemaMigratedDatabaseIDs.insert(document.id)
+                        }
+                    }
+                case .failure(let error):
+                    databaseIssues[document.id] = .decodeFailed(String(describing: error))
+                }
+            } catch {
+                if let databaseID = databaseIDFromFileName {
+                    databaseIssues[databaseID] = .decodeFailed(String(describing: error))
+                }
+            }
+        }
+
+        let (documents, issues) = validateDatabaseLinks(
+            databaseDocuments: databaseDocuments,
+            databaseIssues: databaseIssues,
+            manifest: manifest
+        )
+        return (documents, issues, schemaMigratedDatabaseIDs)
+    }
+
+    private static func validateDatabaseLinks(
+        databaseDocuments: [UUID: DatabaseDocument],
+        databaseIssues: [UUID: ProjectIssue],
+        manifest: ProjectManifest
+    ) -> ([UUID: DatabaseDocument], [UUID: ProjectIssue]) {
+        var documents = databaseDocuments
+        var issues = databaseIssues
+
+        let allRecords = manifest.pages + manifest.trash.map(\.page)
+        for record in allRecords {
+            guard let databaseID = record.databaseID else { continue }
+            if let issue = issues[databaseID] {
+                issues[record.id] = issue
+                continue
+            }
+            guard let database = documents[databaseID] else {
+                issues[databaseID] = .missingDocument
+                issues[record.id] = .missingDocument
+                continue
+            }
+            guard database.pageID == record.id else {
+                let message =
+                    "databasePageMismatch(database: \(database.pageID.uuidString), page: \(record.id.uuidString))"
+                issues[databaseID] = .decodeFailed(message)
+                issues[record.id] = .decodeFailed(message)
+                documents.removeValue(forKey: databaseID)
                 continue
             }
         }

@@ -6,6 +6,7 @@ public protocol ProjectPackageSaving: Sendable {
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
         dirtyDesignIDs: Set<UUID>,
+        dirtyDatabaseIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -20,6 +21,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
         dirtyManifest: Bool,
         dirtyPageIDs: Set<UUID>,
         dirtyDesignIDs: Set<UUID>,
+        dirtyDatabaseIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -29,6 +31,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
             dirtyManifest: dirtyManifest,
             dirtyPageIDs: dirtyPageIDs,
             dirtyDesignIDs: dirtyDesignIDs,
+            dirtyDatabaseIDs: dirtyDatabaseIDs,
             movedToTrash: movedToTrash,
             restoredFromTrash: restoredFromTrash,
             from: state,
@@ -51,6 +54,7 @@ public final class ProjectSession {
     public private(set) var dirtyManifest = false
     public private(set) var dirtyPageIDs: Set<UUID> = []
     public private(set) var dirtyDesignIDs: Set<UUID> = []
+    public private(set) var dirtyDatabaseIDs: Set<UUID> = []
     public private(set) var movedToTrash: Set<UUID> = []
     public private(set) var restoredFromTrash: Set<UUID> = []
 
@@ -62,6 +66,7 @@ public final class ProjectSession {
         dirtyManifest
             || !dirtyPageIDs.isEmpty
             || !dirtyDesignIDs.isEmpty
+            || !dirtyDatabaseIDs.isEmpty
             || !movedToTrash.isEmpty
             || !restoredFromTrash.isEmpty
     }
@@ -97,6 +102,9 @@ public final class ProjectSession {
         }
         if !state.schemaMigratedDesignIDs.isEmpty {
             session.markDesignsDirty(state.schemaMigratedDesignIDs)
+        }
+        if !state.schemaMigratedDatabaseIDs.isEmpty {
+            session.markDatabasesDirty(state.schemaMigratedDatabaseIDs)
         }
         return session
     }
@@ -139,6 +147,11 @@ public final class ProjectSession {
         dirtyDesignIDs.formUnion(designIDs)
     }
 
+    public func markDatabasesDirty(_ databaseIDs: Set<UUID>) {
+        guard !databaseIDs.isEmpty else { return }
+        dirtyDatabaseIDs.formUnion(databaseIDs)
+    }
+
     /// Immediately persists any dirty state. Safe to call from autosave or UI flush paths.
     /// Session-level mutex: concurrent callers never overlap `Task.detached` package writes.
     public func saveNow() async {
@@ -170,6 +183,7 @@ public final class ProjectSession {
             let dirtyManifestSnapshot = dirtyManifest
             let dirtyPageIDsSnapshot = dirtyPageIDs
             let dirtyDesignIDsSnapshot = dirtyDesignIDs
+            let dirtyDatabaseIDsSnapshot = dirtyDatabaseIDs
             let movedToTrashSnapshot = movedToTrash
             let restoredFromTrashSnapshot = restoredFromTrash
             let stateSnapshot = state
@@ -179,6 +193,7 @@ public final class ProjectSession {
             dirtyManifest = false
             dirtyPageIDs = []
             dirtyDesignIDs = []
+            dirtyDatabaseIDs = []
             movedToTrash = []
             restoredFromTrash = []
 
@@ -188,6 +203,7 @@ public final class ProjectSession {
                         dirtyManifest: dirtyManifestSnapshot,
                         dirtyPageIDs: dirtyPageIDsSnapshot,
                         dirtyDesignIDs: dirtyDesignIDsSnapshot,
+                        dirtyDatabaseIDs: dirtyDatabaseIDsSnapshot,
                         movedToTrash: movedToTrashSnapshot,
                         restoredFromTrash: restoredFromTrashSnapshot,
                         from: stateSnapshot,
@@ -207,6 +223,7 @@ public final class ProjectSession {
                 dirtyManifest = dirtyManifest || dirtyManifestSnapshot
                 dirtyPageIDs.formUnion(dirtyPageIDsSnapshot)
                 dirtyDesignIDs.formUnion(dirtyDesignIDsSnapshot)
+                dirtyDatabaseIDs.formUnion(dirtyDatabaseIDsSnapshot)
                 movedToTrash.formUnion(movedToTrashSnapshot)
                 restoredFromTrash.formUnion(restoredFromTrashSnapshot)
                 saveStatus = .failed(Self.failureReason(from: error))

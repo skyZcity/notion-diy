@@ -30,6 +30,7 @@ try runChangeSetChecks()
 try runDesignChangeSetChecks()
 try runDesignChecks()
 try runDesignExportChecks()
+try runDatabaseChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")

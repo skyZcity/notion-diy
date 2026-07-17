@@ -36,6 +36,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
     public var parentID: UUID?
     public var position: Int
     public var designID: UUID?
+    public var databaseID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -45,6 +46,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         parentID: UUID?,
         position: Int,
         designID: UUID? = nil,
+        databaseID: UUID? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -53,6 +55,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         self.parentID = parentID
         self.position = position
         self.designID = designID
+        self.databaseID = databaseID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -182,14 +185,18 @@ public struct ProjectState: Equatable, Sendable {
     public var manifest: ProjectManifest
     public var pageDocuments: [UUID: PageDocument]
     public var designDocuments: [UUID: DesignDocument]
+    public var databaseDocuments: [UUID: DatabaseDocument]
     public var pageIssues: [UUID: ProjectIssue]
     public var designIssues: [UUID: ProjectIssue]
+    public var databaseIssues: [UUID: ProjectIssue]
     /// Page IDs upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedPageIDs: Set<UUID>
     /// Manifest upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedManifest: Bool
     /// Design IDs upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedDesignIDs: Set<UUID>
+    /// Database IDs upgraded during load; not persisted.
+    public var schemaMigratedDatabaseIDs: Set<UUID>
     /// Design undo stack; not persisted.
     public var designUndoStack: [DesignUndoEntry]
     /// Last mutation kind for undo routing; not persisted.
@@ -199,22 +206,28 @@ public struct ProjectState: Equatable, Sendable {
         manifest: ProjectManifest,
         pageDocuments: [UUID: PageDocument] = [:],
         designDocuments: [UUID: DesignDocument] = [:],
+        databaseDocuments: [UUID: DatabaseDocument] = [:],
         pageIssues: [UUID: ProjectIssue] = [:],
         designIssues: [UUID: ProjectIssue] = [:],
+        databaseIssues: [UUID: ProjectIssue] = [:],
         schemaMigratedPageIDs: Set<UUID> = [],
         schemaMigratedManifest: Bool = false,
         schemaMigratedDesignIDs: Set<UUID> = [],
+        schemaMigratedDatabaseIDs: Set<UUID> = [],
         designUndoStack: [DesignUndoEntry] = [],
         lastMutationKind: LastMutationKind = .block
     ) {
         self.manifest = manifest
         self.pageDocuments = pageDocuments
         self.designDocuments = designDocuments
+        self.databaseDocuments = databaseDocuments
         self.pageIssues = pageIssues
         self.designIssues = designIssues
+        self.databaseIssues = databaseIssues
         self.schemaMigratedPageIDs = schemaMigratedPageIDs
         self.schemaMigratedManifest = schemaMigratedManifest
         self.schemaMigratedDesignIDs = schemaMigratedDesignIDs
+        self.schemaMigratedDatabaseIDs = schemaMigratedDatabaseIDs
         self.designUndoStack = designUndoStack
         self.lastMutationKind = lastMutationKind
     }
@@ -223,11 +236,14 @@ public struct ProjectState: Equatable, Sendable {
         self.manifest = snapshot.manifest
         self.pageDocuments = snapshot.pages.merging(snapshot.trashedPages) { active, _ in active }
         self.designDocuments = [:]
+        self.databaseDocuments = [:]
         self.pageIssues = pageIssues
         self.designIssues = [:]
+        self.databaseIssues = [:]
         self.schemaMigratedPageIDs = []
         self.schemaMigratedManifest = false
         self.schemaMigratedDesignIDs = []
+        self.schemaMigratedDatabaseIDs = []
         self.designUndoStack = []
         self.lastMutationKind = .block
     }

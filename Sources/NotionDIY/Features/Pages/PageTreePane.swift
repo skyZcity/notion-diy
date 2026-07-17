@@ -128,6 +128,15 @@ struct PageTreePane: View {
             .buttonStyle(.borderless)
             .help("\(L10n.tr("menu.newChildPage")) (⌥⌘N)")
             .accessibilityLabel(L10n.tr("menu.newChildPage"))
+
+            Button {
+                store.createDatabasePage()
+            } label: {
+                Image(systemName: "tablecells.badge.ellipsis")
+            }
+            .buttonStyle(.borderless)
+            .help("新建数据库")
+            .accessibilityLabel("新建数据库")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -165,7 +174,7 @@ struct PageTreePane: View {
     @ViewBuilder
     private func activeRow(_ node: PageTreeNode) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc.text")
+            Image(systemName: node.isDatabase ? "tablecells" : "doc.text")
                 .foregroundStyle(.secondary)
             Text(node.title)
                 .lineLimit(1)
@@ -182,6 +191,9 @@ struct PageTreePane: View {
             Button("新建子页面") {
                 store.selectPage(node.id)
                 store.createChildPage()
+            }
+            Button("新建数据库") {
+                store.createDatabasePage(parentID: node.id)
             }
             Button("重命名…") {
                 presentRename(for: node.id, title: node.title)
@@ -201,7 +213,7 @@ struct PageTreePane: View {
     @ViewBuilder
     private func trashRow(_ node: PageTreeNode) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc.text")
+            Image(systemName: node.isDatabase ? "tablecells" : "doc.text")
                 .foregroundStyle(.secondary)
             Text(node.title)
                 .lineLimit(1)
