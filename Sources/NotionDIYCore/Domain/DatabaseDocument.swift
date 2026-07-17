@@ -8,6 +8,7 @@ public enum DatabasePropertyType: String, Codable, Equatable, Sendable, CaseIter
     case select
     case date
     case relation
+    case formula
 }
 
 public struct DatabaseSelectOption: Identifiable, Codable, Equatable, Sendable {
@@ -31,6 +32,8 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
     public var options: [DatabaseSelectOption]
     /// Target database for `.relation`. `nil` means the owning database (self-relation).
     public var relatedDatabaseID: UUID?
+    /// Expression for `.formula` properties (e.g. `prop("Done")`).
+    public var formulaExpression: String?
 
     public init(
         id: UUID = UUID(),
@@ -38,7 +41,8 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         type: DatabasePropertyType,
         position: Int,
         options: [DatabaseSelectOption] = [],
-        relatedDatabaseID: UUID? = nil
+        relatedDatabaseID: UUID? = nil,
+        formulaExpression: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -46,10 +50,11 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         self.position = position
         self.options = options
         self.relatedDatabaseID = relatedDatabaseID
+        self.formulaExpression = formulaExpression
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, type, position, options, relatedDatabaseID
+        case id, name, type, position, options, relatedDatabaseID, formulaExpression
     }
 
     public init(from decoder: Decoder) throws {
@@ -60,6 +65,7 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         position = try container.decode(Int.self, forKey: .position)
         options = try container.decodeIfPresent([DatabaseSelectOption].self, forKey: .options) ?? []
         relatedDatabaseID = try container.decodeIfPresent(UUID.self, forKey: .relatedDatabaseID)
+        formulaExpression = try container.decodeIfPresent(String.self, forKey: .formulaExpression)
     }
 
     public var sortedOptions: [DatabaseSelectOption] {
@@ -93,6 +99,21 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
             type: .relation,
             position: position,
             relatedDatabaseID: relatedDatabaseID
+        )
+    }
+
+    public static func makeFormula(
+        id: UUID = UUID(),
+        name: String,
+        position: Int,
+        expression: String
+    ) -> DatabaseProperty {
+        DatabaseProperty(
+            id: id,
+            name: name,
+            type: .formula,
+            position: position,
+            formulaExpression: expression
         )
     }
 }
@@ -237,10 +258,11 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
     case selectMissingOptions(UUID)
     case duplicateSelectOptionID(UUID)
     case duplicateViewID(UUID)
+    case formulaMissingExpression(UUID)
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 9
+    public static let currentSchemaVersion = 10
 
     public var schemaVersion: Int
     public let id: UUID
@@ -453,6 +475,13 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
                     if !seenOptionIDs.insert(option.id).inserted {
                         return .failure(.duplicateSelectOptionID(option.id))
                     }
+                }
+            }
+            if property.type == .formula {
+                let expression = property.formulaExpression?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !expression.isEmpty else {
+                    return .failure(.formulaMissingExpression(property.id))
                 }
             }
         }

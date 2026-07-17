@@ -73,11 +73,18 @@ public enum DatabaseQuery {
         }
 
         return filtered.sorted { lhs, rhs in
-            let comparison = compare(
-                lhs: lhs.cell(for: property.id),
-                rhs: rhs.cell(for: property.id),
-                property: property
-            )
+            let comparison: ComparisonResult
+            if property.type == .formula {
+                let left = DatabaseFormula.display(for: property, row: lhs, in: document)
+                let right = DatabaseFormula.display(for: property, row: rhs, in: document)
+                comparison = left.localizedStandardCompare(right)
+            } else {
+                comparison = compare(
+                    lhs: lhs.cell(for: property.id),
+                    rhs: rhs.cell(for: property.id),
+                    property: property
+                )
+            }
             if comparison == .orderedSame {
                 if lhs.position != rhs.position { return lhs.position < rhs.position }
                 return lhs.id.uuidString < rhs.id.uuidString
@@ -182,6 +189,8 @@ public enum DatabaseQuery {
             let left = lhs.relatedRowIDs.map(\.uuidString).joined(separator: ",")
             let right = rhs.relatedRowIDs.map(\.uuidString).joined(separator: ",")
             return left.localizedStandardCompare(right)
+        case .formula:
+            return .orderedSame
         }
     }
 

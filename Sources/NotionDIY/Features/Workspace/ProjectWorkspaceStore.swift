@@ -375,7 +375,8 @@ final class ProjectWorkspaceStore: ObservableObject {
     func addDatabaseProperty(
         name: String,
         type: DatabasePropertyType,
-        relatedDatabaseID: UUID? = nil
+        relatedDatabaseID: UUID? = nil,
+        formulaExpression: String? = nil
     ) {
         guard type != .title, let databaseID = selectedPageDatabaseID else { return }
         apply(
@@ -405,6 +406,12 @@ final class ProjectWorkspaceStore: ObservableObject {
                         name: name,
                         position: document.properties.count,
                         relatedDatabaseID: relatedDatabaseID ?? databaseID
+                    )
+                case .formula:
+                    property = DatabaseProperty.makeFormula(
+                        name: name,
+                        position: document.properties.count,
+                        expression: formulaExpression ?? #"prop("Name")"#
                     )
                 default:
                     property = DatabaseProperty(
@@ -452,6 +459,31 @@ final class ProjectWorkspaceStore: ObservableObject {
                 let updated = DatabaseRelation.toggle(rowID: relatedRowID, in: current)
                 document.rows[rowIndex].setCell(.relation(updated), for: propertyID, now: now)
                 document.updatedAt = now
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func updateFormulaExpression(propertyID: UUID, expression: String) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID],
+                      let index = document.properties.firstIndex(where: {
+                          $0.id == propertyID && $0.type == .formula
+                      })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                let trimmed = expression.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    return .failure(.emptyTitle)
+                }
+                document.properties[index].formulaExpression = trimmed
+                document.updatedAt = Date()
+                document.syncWorkingStateToActiveView()
                 state.databaseDocuments[databaseID] = document
                 return .success(dirtyManifest: false)
             },

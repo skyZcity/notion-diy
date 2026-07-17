@@ -15,6 +15,7 @@ func runDatabaseChecks() throws {
     try checkNamedViews()
     try checkBoardCardMove()
     try checkRelationProperty()
+    try checkFormulaProperty()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -24,7 +25,7 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 9, "default schema should be v9")
+    precondition(document.schemaVersion == 10, "default schema should be v10")
     precondition(document.properties.contains { $0.type == .date }, "default needs date")
     precondition(document.properties.contains { $0.type == .select }, "default needs select")
     precondition(document.properties.count == 5, "default should have 5 properties")
@@ -409,7 +410,7 @@ private func checkRelationProperty() throws {
 
     let data = try JSONEncoder.projectEncoder.encode(document)
     let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
-    precondition(decoded.schemaVersion == 9)
+    precondition(decoded.schemaVersion == 10)
     precondition(decoded.properties.contains { $0.type == .relation && $0.relatedDatabaseID == document.id })
     precondition(decoded.rows[0].cell(for: relation.id).relatedRowIDs == [beta.id])
 
@@ -424,4 +425,59 @@ private func checkRelationProperty() throws {
     let rewritten = try JSONSerialization.data(withJSONObject: legacyJSON)
     let migrated = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: rewritten)
     precondition(migrated.rows[0].cell(for: titleProp.id).relatedRowIDs.isEmpty)
+}
+
+private func checkFormulaProperty() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
+    let formula = DatabaseProperty.makeFormula(
+        name: "Label",
+        position: document.properties.count,
+        expression: #"if(prop("Done"), "Done", prop("Name"))"#
+    )
+    document.properties.append(formula)
+
+    var row = DatabaseRow(position: 0)
+    row.setCell(.title("Ship"), for: titleProp.id)
+    row.setCell(.checkbox(false), for: doneProp.id)
+    document.rows = [row]
+
+    let open = DatabaseFormula.display(for: formula, row: row, in: document)
+    precondition(open == "Ship", "unchecked uses name")
+
+    row.setCell(.checkbox(true), for: doneProp.id)
+    let done = DatabaseFormula.display(for: formula, row: row, in: document)
+    precondition(done == "Done", "checked uses literal")
+
+    let sumProp = DatabaseProperty.makeFormula(
+        name: "Sum",
+        position: document.properties.count,
+        expression: "1 + 2 * 3"
+    )
+    precondition(
+        DatabaseFormula.evaluate(expression: sumProp.formulaExpression!, row: row, properties: document.properties)
+            == .number(7),
+        "precedence"
+    )
+
+    switch document.validate() {
+    case .success: break
+    case .failure(let error):
+        throw CheckFailure(description: "formula document should validate: \(error)")
+    }
+
+    var emptyFormula = formula
+    emptyFormula.formulaExpression = "   "
+    document.properties[document.properties.count - 1] = emptyFormula
+    switch document.validate() {
+    case .success:
+        throw CheckFailure(description: "empty formula should fail validation")
+    case .failure(let error):
+        precondition(error == .formulaMissingExpression(emptyFormula.id))
+    }
+
+    let data = try JSONEncoder.projectEncoder.encode(DatabaseDocument.makeDefault(pageID: UUID()))
+    let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
+    precondition(decoded.schemaVersion == 10)
 }

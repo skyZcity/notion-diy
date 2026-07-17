@@ -10,6 +10,9 @@ private final class DatabaseTableUIModel: ObservableObject {
     @Published var isOptionsEditorPresented = false
     @Published var renameViewDraft = ""
     @Published var isRenameViewPresented = false
+    @Published var formulaEditorProperty: DatabaseProperty?
+    @Published var formulaDraft = ""
+    @Published var isFormulaEditorPresented = false
 }
 
 /// Editable database surface: table / board / calendar + query and named views.
@@ -89,6 +92,30 @@ struct DatabaseTableView: View {
             }
             .keyboardShortcut(.defaultAction)
         }
+        .alert(
+            "编辑公式",
+            isPresented: Binding(
+                get: { ui.isFormulaEditorPresented },
+                set: { ui.isFormulaEditorPresented = $0 }
+            )
+        ) {
+            TextField(
+                #"例如 prop("Done")"#,
+                text: Binding(get: { ui.formulaDraft }, set: { ui.formulaDraft = $0 })
+            )
+            Button("取消", role: .cancel) {
+                ui.formulaEditorProperty = nil
+            }
+            Button("存储") {
+                if let property = ui.formulaEditorProperty {
+                    store.updateFormulaExpression(propertyID: property.id, expression: ui.formulaDraft)
+                }
+                ui.formulaEditorProperty = nil
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("支持 prop(\"列名\")、数字运算与 if(条件, 真, 假)。")
+        }
     }
 
     @ViewBuilder
@@ -132,13 +159,28 @@ struct DatabaseTableView: View {
                             }
                         }
                     }
+                    Button("公式列") {
+                        store.addDatabaseProperty(
+                            name: "Formula",
+                            type: .formula,
+                            formulaExpression: #"prop("Name")"#
+                        )
+                    }
                     let selectProperties = properties.filter { $0.type == .select }
-                    if !selectProperties.isEmpty {
+                    let formulaProperties = properties.filter { $0.type == .formula }
+                    if !selectProperties.isEmpty || !formulaProperties.isEmpty {
                         Divider()
                         ForEach(selectProperties) { property in
                             Button("编辑「\(property.name)」选项…") {
                                 ui.optionsEditorProperty = property
                                 ui.isOptionsEditorPresented = true
+                            }
+                        }
+                        ForEach(formulaProperties) { property in
+                            Button("编辑「\(property.name)」公式…") {
+                                ui.formulaEditorProperty = property
+                                ui.formulaDraft = property.formulaExpression ?? ""
+                                ui.isFormulaEditorPresented = true
                             }
                         }
                     }
@@ -333,6 +375,8 @@ struct DatabaseTableView: View {
                     }
                 case .relation:
                     EmptyView()
+                case .formula:
+                    EmptyView()
                 }
             }
             if !document.filters.isEmpty {
@@ -438,6 +482,7 @@ struct DatabaseTableView: View {
         case .select: return 140
         case .date: return 150
         case .relation: return 180
+        case .formula: return 160
         case .title, .text: return 160
         }
     }
@@ -528,6 +573,16 @@ struct DatabaseTableView: View {
             }
         case .relation:
             relationCell(row: row, property: property, value: value)
+        case .formula:
+            if let document = store.selectedDatabaseDocument {
+                Text(DatabaseFormula.display(for: property, row: row, in: document))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .help(property.formulaExpression ?? "")
+            } else {
+                Text("—")
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 

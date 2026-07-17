@@ -114,7 +114,8 @@ public enum TemplateMaterializer {
                     options: options,
                     relatedDatabaseID: property.relatedDatabaseID.map { oldTarget in
                         oldTarget == source.id ? id : oldTarget
-                    }
+                    },
+                    formulaExpression: property.formulaExpression
                 )
             )
         }
