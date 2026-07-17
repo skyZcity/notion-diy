@@ -512,6 +512,14 @@ final class AIChatStore: ObservableObject {
                 return L10n.tr("ai.designChangeset.error.unknownComponent")
             case .componentCycle:
                 return L10n.tr("ai.designChangeset.error.componentCycle")
+            case .emptyVariantName:
+                return L10n.tr("ai.designChangeset.error.emptyVariantName")
+            case .duplicateVariantName(let name):
+                return L10n.tr("ai.designChangeset.error.duplicateVariantName", name)
+            case .variantRootMustBeFrame:
+                return L10n.tr("ai.designChangeset.error.variantRootMustBeFrame")
+            case .unknownVariant:
+                return L10n.tr("ai.designChangeset.error.unknownVariant")
             }
         }
     }

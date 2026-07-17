@@ -305,24 +305,49 @@ struct DesignPreviewPane: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(design.components) { component in
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.on.square")
-                            .font(.caption)
-                        Text(component.name)
-                            .font(.caption.monospaced())
-                        Spacer(minLength: 0)
-                        Button("插入") {
-                            store.insertDesignComponentInstance(componentID: component.id)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.on.square")
+                                .font(.caption)
+                            Text(component.name)
+                                .font(.caption.monospaced())
+                            if !component.variants.isEmpty {
+                                Text("+\(component.variants.count)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Menu {
+                                Button("默认") {
+                                    store.insertDesignComponentInstance(componentID: component.id)
+                                }
+                                ForEach(component.variants) { variant in
+                                    Button(variant.name) {
+                                        store.insertDesignComponentInstance(
+                                            componentID: component.id,
+                                            variantID: variant.id
+                                        )
+                                    }
+                                }
+                            } label: {
+                                Text("插入")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .help("在画布根下插入实例或变体")
+                            Button(role: .destructive) {
+                                store.deleteDesignComponent(componentID: component.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("删除组件定义")
                         }
-                        .buttonStyle(.borderless)
-                        .help("在画布根下插入实例")
-                        Button(role: .destructive) {
-                            store.deleteDesignComponent(componentID: component.id)
-                        } label: {
-                            Image(systemName: "trash")
+                        ForEach(component.variants) { variant in
+                            Text("· \(variant.name)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 22)
                         }
-                        .buttonStyle(.borderless)
-                        .help("删除组件定义")
                     }
                 }
             }

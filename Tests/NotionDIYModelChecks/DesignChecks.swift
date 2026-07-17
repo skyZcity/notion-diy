@@ -24,6 +24,7 @@ func runDesignChecks() throws {
     try checkSampleButtonHasLinkURL()
     try checkDesignTokenResolve()
     try checkDesignComponentExpand()
+    try checkDesignComponentVariantExpand()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -352,6 +353,10 @@ func checkSampleButtonHasLinkURL() throws {
     try check(button?.effectiveLinkURL == "https://example.com", "Sample button link should be effective")
     try check(button?.componentID != nil, "Sample button should reference a component")
     try check(sample.components.contains { $0.name == "PrimaryButton" }, "Sample should define PrimaryButton")
+    try check(
+        sample.components.first(where: { $0.name == "PrimaryButton" })?.variants.contains { $0.name == "Destructive" } == true,
+        "Sample PrimaryButton should include Destructive variant"
+    )
     try check(sample.tokens.contains { $0.name == "accent" }, "Sample should define accent token")
 }
 
@@ -479,5 +484,66 @@ func checkDesignComponentExpand() throws {
         guard case .componentCycle = error else {
             throw CheckFailure(description: "expected componentCycle, got \(error)")
         }
+    }
+}
+
+func checkDesignComponentVariantExpand() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Variants")
+    let destructive = document.root.children.first { $0.name == "DestructiveButton" }
+    try check(destructive?.variantID != nil, "sample destructive instance should set variantID")
+
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let defaultButton = presented.root.children.first { $0.name == "Button" }
+    let destructiveButton = presented.root.children.first { $0.name == "DestructiveButton" }
+    try check(
+        defaultButton?.children.first { $0.name == "Background" }?.fill == "#2563EB",
+        "default variant uses accent"
+    )
+    try check(
+        destructiveButton?.children.first { $0.name == "Background" }?.fill == "#DC2626",
+        "destructive variant uses danger"
+    )
+    try check(
+        destructiveButton?.children.first { $0.name == "Label" }?.text == "Delete",
+        "destructive variant label"
+    )
+
+    var unknownVariant = document
+    if let index = unknownVariant.root.children.firstIndex(where: { $0.name == "DestructiveButton" }) {
+        unknownVariant.root.children[index].variantID = UUID()
+    }
+    switch unknownVariant.validate() {
+    case .success:
+        throw CheckFailure(description: "unknown variant should fail validation")
+    case .failure(let error):
+        guard case .unknownVariant = error else {
+            throw CheckFailure(description: "expected unknownVariant, got \(error)")
+        }
+    }
+
+    var dupVariant = document
+    if let componentIndex = dupVariant.components.firstIndex(where: { $0.name == "PrimaryButton" }),
+       let first = dupVariant.components[componentIndex].variants.first
+    {
+        dupVariant.components[componentIndex].variants.append(
+            DesignComponentVariant(
+                name: first.name,
+                root: DesignNode(
+                    id: UUID(),
+                    type: .frame,
+                    name: "Dup",
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10
+                )
+            )
+        )
+    }
+    switch dupVariant.validate() {
+    case .success:
+        throw CheckFailure(description: "duplicate variant names should fail")
+    case .failure(let error):
+        try check(error == .duplicateVariantName("Destructive"), "expected duplicateVariantName")
     }
 }

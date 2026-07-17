@@ -25,13 +25,14 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M3-12**：汇总（Rollup）属性（schema v11；关联计数/求和/勾选数/显示原文）
 - **M2-6**：设计颜色令牌（Design schema v4；`fill: $name`；预览/导出解析）
 - **M2-7**：设计组件实例（Design schema v5；`components[]` + `instance`；预览/导出展开）
+- **M2-8**：组件变体（Design schema v6；`variants[]` + `instance.variantID`）
 
 **未做（后续大阶段，见产品设计）：**
 
-- M2 剩余：变体、过渡动画、数字/间距令牌
+- M2 剩余：过渡动画、数字/间距令牌
 - **M4** 剩余：模板市场、插件、高级发布
 
-当前主分支已覆盖「需求笔记 → AI 画板（含颜色令牌与组件实例）→ 预览导出 → 数据库表/筛选/看板拖拽/日历/命名视图/关联/公式/汇总 → 本地模板与模板包」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含颜色令牌、组件与变体）→ 预览导出 → 数据库表/筛选/看板拖拽/日历/命名视图/关联/公式/汇总 → 本地模板与模板包」的本地闭环。
 
 ## 文档
 
@@ -92,6 +93,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-6 实施计划](docs/superpowers/plans/2026-07-18-m2-6-design-tokens.md)
 - [M2-7 设计组件设计](docs/superpowers/specs/2026-07-18-m2-7-design-components-design.md)
 - [M2-7 实施计划](docs/superpowers/plans/2026-07-18-m2-7-design-components.md)
+- [M2-8 组件变体设计](docs/superpowers/specs/2026-07-18-m2-8-component-variants-design.md)
+- [M2-8 实施计划](docs/superpowers/plans/2026-07-18-m2-8-component-variants.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求

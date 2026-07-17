@@ -1,6 +1,6 @@
 import Foundation
 
-public struct DesignComponent: Identifiable, Equatable, Sendable, Codable {
+public struct DesignComponentVariant: Identifiable, Equatable, Sendable, Codable {
     public var id: UUID
     public var name: String
     public var root: DesignNode
@@ -12,9 +12,47 @@ public struct DesignComponent: Identifiable, Equatable, Sendable, Codable {
     }
 }
 
+public struct DesignComponent: Identifiable, Equatable, Sendable, Codable {
+    public var id: UUID
+    public var name: String
+    /// Default (primary) tree when an instance has no `variantID`.
+    public var root: DesignNode
+    public var variants: [DesignComponentVariant]
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        root: DesignNode,
+        variants: [DesignComponentVariant] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.root = root
+        self.variants = variants
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        root = try container.decode(DesignNode.self, forKey: .root)
+        variants = try container.decodeIfPresent([DesignComponentVariant].self, forKey: .variants) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, root, variants
+    }
+
+    /// Returns the tree for `variantID`, or the default `root` when `variantID` is nil.
+    public func root(forVariantID variantID: UUID?) -> DesignNode? {
+        guard let variantID else { return root }
+        return variants.first(where: { $0.id == variantID })?.root
+    }
+}
+
 public enum DesignComponentResolver {
     /// Expands `instance` nodes into cloned component trees (new UUIDs).
-    /// Unknown components and cycles leave the instance unchanged.
+    /// Unknown components/variants and cycles leave the instance unchanged.
     public static func resolvedDocument(_ document: DesignDocument) -> DesignDocument {
         var copy = document
         copy.root = resolveNode(document.root, components: document.components, stack: [])
@@ -34,12 +72,13 @@ public enum DesignComponentResolver {
         if node.type == .instance {
             guard let componentID = node.componentID,
                   let component = components.first(where: { $0.id == componentID }),
-                  !stack.contains(componentID)
+                  !stack.contains(componentID),
+                  let sourceRoot = component.root(forVariantID: node.variantID)
             else {
                 return node
             }
 
-            var expanded = remapIDs(component.root)
+            var expanded = remapIDs(sourceRoot)
             expanded.x = node.x
             expanded.y = node.y
             expanded.width = node.width

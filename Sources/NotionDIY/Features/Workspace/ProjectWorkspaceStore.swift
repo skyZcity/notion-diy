@@ -1115,7 +1115,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         return copy
     }
 
-    func insertDesignComponentInstance(componentID: UUID) {
+    func insertDesignComponentInstance(componentID: UUID, variantID: UUID? = nil) {
         guard let designID = selectedPageDesignID else { return }
         apply(
             { state in
@@ -1124,15 +1124,30 @@ final class ProjectWorkspaceStore: ObservableObject {
                 else {
                     return .failure(.targetNotFound)
                 }
+                if let variantID {
+                    guard component.variants.contains(where: { $0.id == variantID }) else {
+                        return .failure(.targetNotFound)
+                    }
+                }
+                let sourceRoot = component.root(forVariantID: variantID) ?? component.root
+                let instanceName: String
+                if let variantID,
+                   let variant = component.variants.first(where: { $0.id == variantID })
+                {
+                    instanceName = "\(component.name)/\(variant.name)"
+                } else {
+                    instanceName = component.name
+                }
                 let instance = DesignNode(
                     id: UUID(),
                     type: .instance,
-                    name: component.name,
+                    name: instanceName,
                     x: 24,
                     y: Double(24 + document.root.children.count * 56),
-                    width: component.root.width,
-                    height: component.root.height,
-                    componentID: component.id
+                    width: sourceRoot.width,
+                    height: sourceRoot.height,
+                    componentID: component.id,
+                    variantID: variantID
                 )
                 document.root.children.append(instance)
                 document.schemaVersion = DesignDocument.currentSchemaVersion
@@ -1167,9 +1182,24 @@ final class ProjectWorkspaceStore: ObservableObject {
                         copy.children = node.children.map(remap)
                         return copy
                     }
+                    let remappedVariants = button.variants.map { variant in
+                        DesignComponentVariant(
+                            id: UUID(),
+                            name: variant.name,
+                            root: remap(variant.root)
+                        )
+                    }
                     document.components.append(
-                        DesignComponent(id: UUID(), name: button.name, root: remap(button.root))
+                        DesignComponent(
+                            id: UUID(),
+                            name: button.name,
+                            root: remap(button.root),
+                            variants: remappedVariants
+                        )
                     )
+                    for token in sample.tokens where !document.tokens.contains(where: { $0.name == token.name }) {
+                        document.tokens.append(DesignToken(name: token.name, color: token.color))
+                    }
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
                 switch document.validate() {

@@ -24,6 +24,8 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var linkPageID: UUID?
     /// Required when `type == .instance`.
     public var componentID: UUID?
+    /// Optional variant within the referenced component; nil uses the component default `root`.
+    public var variantID: UUID?
     public var children: [DesignNode]
 
     public init(
@@ -41,6 +43,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         linkURL: String? = nil,
         linkPageID: UUID? = nil,
         componentID: UUID? = nil,
+        variantID: UUID? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -57,6 +60,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.linkURL = linkURL
         self.linkPageID = linkPageID
         self.componentID = componentID
+        self.variantID = variantID
         self.children = children
     }
 
@@ -91,10 +95,14 @@ public enum DesignValidationError: Error, Equatable, Sendable {
     case instanceMissingComponentID(UUID)
     case unknownComponent(UUID)
     case componentCycle(UUID)
+    case emptyVariantName
+    case duplicateVariantName(String)
+    case variantRootMustBeFrame(UUID)
+    case unknownVariant(UUID)
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
 
     public var schemaVersion: Int
     public var id: UUID
@@ -162,6 +170,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
 
         var seenComponentNames = Set<String>()
         var componentIDs = Set<UUID>()
+        var variantIDsByComponent: [UUID: Set<UUID>] = [:]
         for component in components {
             let name = component.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else {
@@ -174,6 +183,23 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                 return .failure(.componentRootMustBeFrame(component.id))
             }
             componentIDs.insert(component.id)
+
+            var seenVariantNames = Set<String>()
+            var variantIDs = Set<UUID>()
+            for variant in component.variants {
+                let variantName = variant.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !variantName.isEmpty else {
+                    return .failure(.emptyVariantName)
+                }
+                if !seenVariantNames.insert(variantName).inserted {
+                    return .failure(.duplicateVariantName(variantName))
+                }
+                guard variant.root.type == .frame else {
+                    return .failure(.variantRootMustBeFrame(variant.id))
+                }
+                variantIDs.insert(variant.id)
+            }
+            variantIDsByComponent[component.id] = variantIDs
         }
 
         var seen = Set<UUID>()
@@ -188,6 +214,11 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                 }
                 guard componentIDs.contains(componentID) else {
                     return .unknownComponent(componentID)
+                }
+                if let variantID = node.variantID {
+                    guard variantIDsByComponent[componentID]?.contains(variantID) == true else {
+                        return .unknownVariant(variantID)
+                    }
                 }
             }
             for child in node.children {
@@ -205,6 +236,14 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             if let error = detectComponentCycles(in: component.root, stack: [component.id]) {
                 return .failure(error)
             }
+            for variant in component.variants {
+                if let error = walkIDs(variant.root) {
+                    return .failure(error)
+                }
+                if let error = detectComponentCycles(in: variant.root, stack: [component.id]) {
+                    return .failure(error)
+                }
+            }
         }
 
         if let error = walkIDs(root) {
@@ -221,12 +260,14 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             if stack.contains(componentID) {
                 return .componentCycle(componentID)
             }
-            guard let component = components.first(where: { $0.id == componentID }) else {
+            guard let component = components.first(where: { $0.id == componentID }),
+                  let nextRoot = component.root(forVariantID: node.variantID)
+            else {
                 return nil
             }
             var next = stack
             next.insert(componentID)
-            return detectComponentCycles(in: component.root, stack: next)
+            return detectComponentCycles(in: nextRoot, stack: next)
         }
         for child in node.children {
             if let error = detectComponentCycles(in: child, stack: stack) {
@@ -240,11 +281,12 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         let titleText = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sample" : name
         let surface = DesignToken(name: "surface", color: "#F5F5F5")
         let accent = DesignToken(name: "accent", color: "#2563EB")
+        let danger = DesignToken(name: "danger", color: "#DC2626")
         let buttonComponentID = UUID()
-        let buttonComponent = DesignComponent(
-            id: buttonComponentID,
-            name: "PrimaryButton",
-            root: DesignNode(
+        let destructiveVariantID = UUID()
+
+        func buttonTree(label: String, fill: String) -> DesignNode {
+            DesignNode(
                 id: UUID(),
                 type: .frame,
                 name: "PrimaryButton",
@@ -261,7 +303,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         y: 0,
                         width: 342,
                         height: 48,
-                        fill: "$accent",
+                        fill: fill,
                         cornerRadius: 8
                     ),
                     DesignNode(
@@ -272,18 +314,31 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         y: 12,
                         width: 310,
                         height: 24,
-                        text: "Continue",
+                        text: label,
                         fontSize: 16,
                         fill: "#FFFFFF"
                     )
                 ]
             )
+        }
+
+        let buttonComponent = DesignComponent(
+            id: buttonComponentID,
+            name: "PrimaryButton",
+            root: buttonTree(label: "Continue", fill: "$accent"),
+            variants: [
+                DesignComponentVariant(
+                    id: destructiveVariantID,
+                    name: "Destructive",
+                    root: buttonTree(label: "Delete", fill: "$danger")
+                )
+            ]
         )
         return DesignDocument(
             id: UUID(),
             pageID: pageID,
             name: name,
-            tokens: [surface, accent],
+            tokens: [surface, accent, danger],
             components: [buttonComponent],
             root: DesignNode(
                 id: UUID(),
@@ -316,6 +371,17 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         height: 48,
                         linkURL: "https://example.com",
                         componentID: buttonComponentID
+                    ),
+                    DesignNode(
+                        id: UUID(),
+                        type: .instance,
+                        name: "DestructiveButton",
+                        x: 24,
+                        y: 264,
+                        width: 342,
+                        height: 48,
+                        componentID: buttonComponentID,
+                        variantID: destructiveVariantID
                     )
                 ]
             )
