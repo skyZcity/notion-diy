@@ -318,6 +318,32 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
+    func moveBoardCard(
+        rowID: UUID,
+        groupPropertyID: UUID,
+        destinationValue: DatabaseCellValue
+    ) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                guard DatabaseBoard.moveRow(
+                    rowID,
+                    to: destinationValue,
+                    groupPropertyID: groupPropertyID,
+                    in: &document
+                ) else {
+                    return .failure(.targetNotFound)
+                }
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
     func addDatabaseProperty(name: String, type: DatabasePropertyType) {
         guard type != .title, let databaseID = selectedPageDatabaseID else { return }
         apply(

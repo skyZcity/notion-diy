@@ -13,6 +13,7 @@ func runDatabaseChecks() throws {
     try checkDateFilterAndCalendar()
     try checkSelectOptionMutation()
     try checkNamedViews()
+    try checkBoardCardMove()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -325,4 +326,49 @@ private func checkNamedViews() throws {
     document.applyActiveViewToWorkingState()
     precondition(document.viewKind == .board, "apply board view")
     precondition(document.filters.isEmpty, "board view filters empty")
+}
+
+private func checkBoardCardMove() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let statusProp = document.sortedProperties.first { $0.type == .select }!
+    let todo = statusProp.sortedOptions.first { $0.name == "Todo" }!
+    let doing = statusProp.sortedOptions.first { $0.name == "Doing" }!
+    document.boardGroupPropertyID = statusProp.id
+
+    var row = DatabaseRow(position: 0)
+    row.setCell(.title("Ship drag"), for: titleProp.id)
+    row.setCell(.select(todo.id), for: statusProp.id)
+    document.rows = [row]
+
+    guard let columns = DatabaseBoard.columns(in: document),
+          let doingColumn = columns.first(where: { $0.title == "Doing" })
+    else {
+        throw CheckFailure(description: "expected Doing column")
+    }
+    precondition(columns.first(where: { $0.title == "Todo" })?.rows.count == 1)
+    precondition(doingColumn.rows.isEmpty)
+
+    let moved = DatabaseBoard.moveRow(
+        row.id,
+        to: doingColumn.destinationValue,
+        groupPropertyID: statusProp.id,
+        in: &document
+    )
+    precondition(moved, "moveRow should succeed")
+    precondition(document.rows[0].cell(for: statusProp.id).selectOptionID == doing.id)
+
+    guard let after = DatabaseBoard.columns(in: document) else {
+        throw CheckFailure(description: "columns after move")
+    }
+    precondition(after.first(where: { $0.title == "Todo" })?.rows.isEmpty == true)
+    precondition(after.first(where: { $0.title == "Doing" })?.rows.count == 1)
+
+    let rejected = DatabaseBoard.moveRow(
+        row.id,
+        to: .checkbox(true),
+        groupPropertyID: statusProp.id,
+        in: &document
+    )
+    precondition(!rejected, "type mismatch move should fail")
 }

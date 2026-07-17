@@ -103,4 +103,40 @@ public enum DatabaseBoard {
             return nil
         }
     }
+
+    /// Moves a row into a board column by writing `destinationValue` on the group property.
+    @discardableResult
+    public static func moveRow(
+        _ rowID: UUID,
+        to destinationValue: DatabaseCellValue,
+        groupPropertyID: UUID,
+        in document: inout DatabaseDocument,
+        now: Date = Date()
+    ) -> Bool {
+        guard let index = document.rows.firstIndex(where: { $0.id == rowID }) else {
+            return false
+        }
+        guard let group = document.properties.first(where: { $0.id == groupPropertyID }),
+              group.type == .checkbox || group.type == .select
+        else {
+            return false
+        }
+        switch group.type {
+        case .checkbox:
+            guard destinationValue.checkbox != nil else { return false }
+        case .select:
+            guard destinationValue.text == nil,
+                  destinationValue.number == nil,
+                  destinationValue.checkbox == nil,
+                  destinationValue.date == nil
+            else {
+                return false
+            }
+        case .title, .text, .number, .date:
+            return false
+        }
+        document.rows[index].setCell(destinationValue, for: groupPropertyID, now: now)
+        document.updatedAt = now
+        return true
+    }
 }

@@ -1,7 +1,8 @@
 import NotionDIYCore
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Board view grouped by checkbox or select property.
+/// Board view grouped by checkbox or select property; cards can be dragged across columns.
 struct DatabaseBoardView: View {
     @ObservedObject var store: ProjectWorkspaceStore
     let document: DatabaseDocument
@@ -62,20 +63,29 @@ struct DatabaseBoardView: View {
                 Spacer(minLength: 0)
             }
 
-            if column.rows.isEmpty {
-                Text("空")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if column.rows.isEmpty {
+                        Text("拖到此处")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    } else {
                         ForEach(column.rows) { row in
                             boardCard(row: row, group: group, column: column, allColumns: allColumns)
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
             }
+            .onDrop(
+                of: [UTType.text, UTType.plainText, UTType.utf8PlainText],
+                delegate: BoardColumnDropDelegate(
+                    destinationValue: column.destinationValue,
+                    groupPropertyID: group.id,
+                    store: store
+                )
+            )
         }
         .padding(10)
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -97,10 +107,10 @@ struct DatabaseBoardView: View {
             let destinations = allColumns.filter { $0.id != column.id }
             if destinations.count == 1, let only = destinations.first {
                 Button("移到\(only.title)") {
-                    store.updateDatabaseCell(
+                    store.moveBoardCard(
                         rowID: row.id,
-                        propertyID: group.id,
-                        value: only.destinationValue
+                        groupPropertyID: group.id,
+                        destinationValue: only.destinationValue
                     )
                 }
                 .buttonStyle(.borderless)
@@ -109,10 +119,10 @@ struct DatabaseBoardView: View {
                 Menu("移动到…") {
                     ForEach(destinations) { destination in
                         Button(destination.title) {
-                            store.updateDatabaseCell(
+                            store.moveBoardCard(
                                 rowID: row.id,
-                                propertyID: group.id,
-                                value: destination.destinationValue
+                                groupPropertyID: group.id,
+                                destinationValue: destination.destinationValue
                             )
                         }
                     }
@@ -124,5 +134,44 @@ struct DatabaseBoardView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onDrag {
+            NSItemProvider(object: row.id.uuidString as NSString)
+        }
+        .accessibilityHint("拖到其他列以更改状态")
+    }
+}
+
+@MainActor
+private struct BoardColumnDropDelegate: DropDelegate {
+    let destinationValue: DatabaseCellValue
+    let groupPropertyID: UUID
+    let store: ProjectWorkspaceStore
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [UTType.text, UTType.plainText, UTType.utf8PlainText])
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let providers = info.itemProviders(for: [UTType.text, UTType.plainText, UTType.utf8PlainText])
+        guard let provider = providers.first else { return false }
+
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            guard let string = (object as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                ?? (object as? NSString).map({ $0 as String })?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                  let rowID = UUID(uuidString: string)
+            else {
+                return
+            }
+            Task { @MainActor in
+                store.moveBoardCard(
+                    rowID: rowID,
+                    groupPropertyID: groupPropertyID,
+                    destinationValue: destinationValue
+                )
+            }
+        }
+        return true
     }
 }
