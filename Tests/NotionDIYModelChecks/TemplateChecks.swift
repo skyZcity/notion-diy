@@ -5,6 +5,7 @@ func runTemplateChecks() throws {
     try checkPageTemplateRoundTrip()
     try checkDatabaseTemplateStripsRowsAndRemaps()
     try checkTemplatePersistenceRoundTrip()
+    try checkTemplatePackExportImport()
 }
 
 private func checkPageTemplateRoundTrip() throws {
@@ -163,4 +164,69 @@ private func checkTemplatePersistenceRoundTrip() throws {
         FileManager.default.fileExists(atPath: templatesDir.path),
         "templates/ directory should exist"
     )
+}
+
+private func checkTemplatePackExportImport() throws {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("notiondiy-tpl-pack-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+
+    let templateID = UUID(uuidString: "00000000-0000-0000-0000-0000000000b1")!
+    let template = TemplateDocument(
+        id: templateID,
+        name: "Packable",
+        kind: .page,
+        blocks: [
+            Block(
+                id: UUID(uuidString: "00000000-0000-0000-0000-0000000000b2")!,
+                content: .paragraph(text: .plain("Packed")),
+                children: [],
+                createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+            )
+        ],
+        createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+    )
+
+    switch TemplatePackIO.makePack(name: "", templates: [template]) {
+    case .success:
+        throw CheckFailure(description: "empty pack name should fail")
+    case .failure(let error):
+        precondition(error == .emptyName)
+    }
+
+    let pack = try TemplatePackIO.makePack(name: "Demo Pack", templates: [template]).get()
+    let fileURL = root.appendingPathComponent("demo.\(TemplatePackDocument.fileExtension)")
+    try TemplatePackIO.write(pack, to: fileURL)
+
+    let reloaded = try TemplatePackIO.read(from: fileURL)
+    precondition(reloaded.templates.count == 1)
+    precondition(reloaded.templates[0].id == templateID)
+
+    let prepared = TemplatePackIO.templatesPreparedForImport(from: reloaded)
+    precondition(prepared.count == 1)
+    precondition(prepared[0].id != templateID, "import remaps template id")
+    precondition(prepared[0].name == "Packable")
+
+    var state = ProjectState.sample(pages: [
+        (UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, nil, "Home")
+    ])
+    state.templateDocuments[templateID] = template
+    let imported = TemplateCommands.importTemplates(prepared, in: &state)
+    precondition(imported.succeeded)
+    precondition(state.templateDocuments.count == 2)
+    precondition(state.templateDocuments[prepared[0].id] != nil)
+}
+
+private extension Result where Failure == TemplatePackError {
+    func get() throws -> Success {
+        switch self {
+        case .success(let value):
+            return value
+        case .failure(let error):
+            throw CheckFailure(description: String(describing: error))
+        }
+    }
 }

@@ -152,4 +152,29 @@ public enum TemplateCommands {
             return .success(dirtyManifest: true, dirtyPageIDs: [pageID])
         }
     }
+
+    /// Imports templates that already have fresh IDs (see `TemplatePackIO.templatesPreparedForImport`).
+    public static func importTemplates(
+        _ templates: [TemplateDocument],
+        in state: inout ProjectState
+    ) -> CommandResult {
+        guard !templates.isEmpty else {
+            return .failure(.emptyTitle)
+        }
+        for template in templates {
+            if state.templateDocuments[template.id] != nil {
+                return .failure(.duplicateID)
+            }
+            switch template.validate() {
+            case .success:
+                break
+            case .failure:
+                return .failure(.emptyTitle)
+            }
+        }
+        for template in templates {
+            state.templateDocuments[template.id] = template
+        }
+        return .success(dirtyManifest: false)
+    }
 }

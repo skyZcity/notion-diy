@@ -30,6 +30,8 @@ private final class PageTreePaneModel: ObservableObject {
     @Published var templateDraftName = ""
     @Published var isSaveTemplatePresented = false
     @Published var isSavingDatabaseTemplate = false
+    @Published var templatePackMessage: String?
+    @Published var isTemplatePackAlertPresented = false
 }
 
 struct PageTreePane: View {
@@ -125,6 +127,19 @@ struct PageTreePane: View {
         } message: {
             Text(ui.isSavingDatabaseTemplate ? "将保存数据库结构（不含行）。" : "将保存当前页面的块内容。")
         }
+        .alert(
+            "模板包",
+            isPresented: Binding(
+                get: { ui.isTemplatePackAlertPresented },
+                set: { ui.isTemplatePackAlertPresented = $0 }
+            )
+        ) {
+            Button("好", role: .cancel) {
+                ui.templatePackMessage = nil
+            }
+        } message: {
+            Text(ui.templatePackMessage ?? "")
+        }
         .onKeyPress(.return) {
             guard ui.renameTargetID == nil else { return .ignored }
             beginRenameSelection()
@@ -178,12 +193,20 @@ struct PageTreePane: View {
                         }
                     }
                 }
+                Divider()
+                Button("导出全部模板…") {
+                    exportAllTemplates()
+                }
+                .disabled(store.sortedTemplates.isEmpty)
+                Button("导入模板包…") {
+                    importTemplatePack()
+                }
             } label: {
                 Image(systemName: "doc.badge.plus")
             }
             .menuStyle(.borderlessButton)
-            .help("从模板新建")
-            .accessibilityLabel("从模板新建")
+            .help("从模板新建 / 导入导出")
+            .accessibilityLabel("模板")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -319,6 +342,46 @@ struct PageTreePane: View {
             store.savePageAsTemplate(pageID: id, name: ui.templateDraftName)
         }
         ui.templateSourcePageID = nil
+    }
+
+    private func exportAllTemplates() {
+        let defaultName = store.projectTitle
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty ? "templates" : "\(store.projectTitle)-templates"
+        switch ProjectFilePanels.pickTemplatePackExportLocation(defaultName: defaultName) {
+        case .failure(.cancelled):
+            return
+        case .failure:
+            presentTemplatePackMessage("无法选择导出位置。")
+        case .success(let url):
+            switch store.exportAllTemplates(to: url, packName: defaultName) {
+            case .success(let count):
+                presentTemplatePackMessage("已导出 \(count) 个模板。")
+            case .failure(let error):
+                presentTemplatePackMessage("导出失败：\(String(describing: error))")
+            }
+        }
+    }
+
+    private func importTemplatePack() {
+        switch ProjectFilePanels.pickTemplatePackImport() {
+        case .failure(.cancelled):
+            return
+        case .failure:
+            presentTemplatePackMessage("无法选择模板包。")
+        case .success(let url):
+            switch store.importTemplates(from: url) {
+            case .success(let count):
+                presentTemplatePackMessage("已导入 \(count) 个模板。")
+            case .failure(let error):
+                presentTemplatePackMessage("导入失败：\(String(describing: error))")
+            }
+        }
+    }
+
+    private func presentTemplatePackMessage(_ message: String) {
+        ui.templatePackMessage = message
+        ui.isTemplatePackAlertPresented = true
     }
 
     private func trashSelection() {

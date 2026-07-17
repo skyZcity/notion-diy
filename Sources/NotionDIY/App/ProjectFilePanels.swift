@@ -87,11 +87,59 @@ enum ProjectFilePanels {
         return .success(chosen)
     }
 
+    /// Save panel for a `.notdiytpl` template pack file.
+    @MainActor
+    static func pickTemplatePackExportLocation(
+        defaultName: String = "templates"
+    ) -> Result<URL, SelectionError> {
+        let panel = NSSavePanel()
+        panel.title = "导出模板包"
+        panel.message = "选择模板包保存位置。"
+        panel.prompt = "导出"
+        panel.nameFieldLabel = "名称："
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowsOtherFileTypes = true
+        panel.allowedContentTypes = []
+        panel.nameFieldStringValue = "\(defaultName).\(TemplatePackDocument.fileExtension)"
+
+        guard panel.runModal() == .OK, let chosen = panel.url else {
+            return .failure(.cancelled)
+        }
+        return .success(normalizedTemplatePackURL(from: chosen))
+    }
+
+    /// Open panel for an existing `.notdiytpl` template pack.
+    @MainActor
+    static func pickTemplatePackImport() -> Result<URL, SelectionError> {
+        let panel = NSOpenPanel()
+        panel.title = "导入模板包"
+        panel.message = "选择要导入的 .notdiytpl 文件。"
+        panel.prompt = "导入"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = []
+        panel.allowsOtherFileTypes = true
+
+        guard panel.runModal() == .OK, let chosen = panel.url else {
+            return .failure(.cancelled)
+        }
+        return .success(chosen)
+    }
+
     private static func normalizedPackageURL(from url: URL) -> URL {
         if url.pathExtension.lowercased() == packageExtension {
             return url
         }
         return url.appendingPathExtension(packageExtension)
+    }
+
+    private static func normalizedTemplatePackURL(from url: URL) -> URL {
+        if url.pathExtension.lowercased() == TemplatePackDocument.fileExtension {
+            return url
+        }
+        return url.appendingPathExtension(TemplatePackDocument.fileExtension)
     }
 
     private static func isRemovablePlaceholder(at url: URL) -> Bool {

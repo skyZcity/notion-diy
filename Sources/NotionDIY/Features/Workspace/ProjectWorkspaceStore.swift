@@ -304,6 +304,45 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    func exportAllTemplates(to url: URL, packName: String = "templates") -> Result<Int, TemplatePackError> {
+        let templates = sortedTemplates
+        switch TemplatePackIO.makePack(name: packName, templates: templates) {
+        case .failure(let error):
+            return .failure(error)
+        case .success(let pack):
+            do {
+                try TemplatePackIO.write(pack, to: url)
+                return .success(pack.templates.count)
+            } catch let error as TemplatePackError {
+                return .failure(error)
+            } catch {
+                return .failure(.writeFailed(String(describing: error)))
+            }
+        }
+    }
+
+    @discardableResult
+    func importTemplates(from url: URL) -> Result<Int, TemplatePackError> {
+        do {
+            let pack = try TemplatePackIO.read(from: url)
+            let prepared = TemplatePackIO.templatesPreparedForImport(from: pack)
+            let ids = Set(prepared.map(\.id))
+            let result = apply(
+                { TemplateCommands.importTemplates(prepared, in: &$0) },
+                dirtyTemplateIDs: ids
+            )
+            guard result.succeeded else {
+                return .failure(.emptyTemplates)
+            }
+            return .success(prepared.count)
+        } catch let error as TemplatePackError {
+            return .failure(error)
+        } catch {
+            return .failure(.readFailed(String(describing: error)))
+        }
+    }
+
     func addDatabaseRow(datePropertyID: UUID? = nil, date: Date? = nil) {
         guard let databaseID = selectedPageDatabaseID else { return }
         apply(

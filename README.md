@@ -21,13 +21,14 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M3-9**：看板卡片跨列拖拽（更新勾选/Select 分组属性；菜单移动保留）
 - **M3-10**：关联属性（schema v9；`relatedRowIDs` 多选同库/跨库行；表格菜单编辑）
 - **M3-11**：公式属性（schema v10；`prop()` / 算术 / `if`；只读计算列）
+- **M4-2**：模板包导入/导出（`.notdiytpl`；导入时重映射模板 ID）
 
 **未做（后续大阶段，见产品设计）：**
 
 - M2 剩余：组件/变体/令牌、过渡动画
 - **M4** 剩余：模板市场、插件、高级发布
 
-当前主分支已覆盖「需求笔记 → AI 画板 → 预览导出 → 数据库表/筛选/看板拖拽/日历/命名视图/关联/公式 → 本地模板」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板 → 预览导出 → 数据库表/筛选/看板拖拽/日历/命名视图/关联/公式 → 本地模板与模板包」的本地闭环。
 
 ## 文档
 
@@ -80,6 +81,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M3-10 实施计划](docs/superpowers/plans/2026-07-17-m3-10-relation-property.md)
 - [M3-11 公式属性设计](docs/superpowers/specs/2026-07-17-m3-11-formula-property-design.md)
 - [M3-11 实施计划](docs/superpowers/plans/2026-07-17-m3-11-formula-property.md)
+- [M4-2 模板包导入导出设计](docs/superpowers/specs/2026-07-18-m4-2-template-pack-design.md)
+- [M4-2 实施计划](docs/superpowers/plans/2026-07-18-m4-2-template-pack.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
