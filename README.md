@@ -10,10 +10,11 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-1**：Phone / Tablet / Desktop Fit 预览
 - **M2-2**：离线 HTML 导出（`index.html` + `renderer.js`）
 - **M2-3**：设计节点 `linkURL` 点击打开（预览 bridge + 导出 `window.open`）
+- **M2-4**：设计节点 `linkPageID` 应用内页间跳转（预览 bridge；导出忽略）
 
 **未做（后续大阶段，见产品设计）：**
 
-- M2 剩余：组件/变体/令牌、页间原型跳转、过渡动画
+- M2 剩余：组件/变体/令牌、过渡动画
 - **M3**：Notion 级数据库与视图
 - **M4**：模板生态、插件、高级发布
 
@@ -48,6 +49,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-2 实施计划](docs/superpowers/plans/2026-07-17-m2-2-html-export.md)
 - [M2-3 设计节点点击链接设计](docs/superpowers/specs/2026-07-17-m2-3-click-links-design.md)
 - [M2-3 实施计划](docs/superpowers/plans/2026-07-17-m2-3-click-links.md)
+- [M2-4 页间原型跳转设计](docs/superpowers/specs/2026-07-17-m2-4-page-links-design.md)
+- [M2-4 实施计划](docs/superpowers/plans/2026-07-17-m2-4-page-links.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -201,6 +204,20 @@ M2-3 为 `DesignNode` 增加可选 `linkURL`（schema v2），预览与导出 HT
 本轮不做：页间 prototype 跳转、检查器编辑 linkURL、过渡动画。
 
 详见 [M2-3 设计](docs/superpowers/specs/2026-07-17-m2-3-click-links-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-3-click-links.md)。
+
+### M2-4 范围
+
+M2-4 为 `DesignNode` 增加可选 `linkPageID`（schema v3），预览内点击切换到目标页：
+
+- **字段**：`linkPageID` 可选 UUID；与 `linkURL` 并存时预览优先 `linkPageID`
+- **Schema v3**：读 v1–v3 设计；加载时内存升为 v3，保存时写回
+- **预览**：有 `linkPageID` 时 `cursor: pointer`；WK 内 bridge `openPage` → `selectPage`
+- **导出**：`linkPageID` 忽略（不跳转、不回退 `linkURL`）；仍使用 `linkURL` 行为
+- **目标页**：不存在则静默忽略；无设计则切页后显示空态
+
+本轮不做：导出多页站点、返回栈/转场、热区编辑器。
+
+详见 [M2-4 设计](docs/superpowers/specs/2026-07-17-m2-4-page-links-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-4-page-links.md)。
 
 ### M1B-1 范围
 
