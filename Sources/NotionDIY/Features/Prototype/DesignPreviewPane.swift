@@ -241,6 +241,7 @@ struct DesignPreviewPane: View {
                 .font(.headline)
 
             tokensSection(design)
+            componentsSection(design)
 
             deviceChrome {
                 DesignWebView(
@@ -291,6 +292,47 @@ struct DesignPreviewPane: View {
             .font(.caption)
         } label: {
             Text("设计令牌（\(design.tokens.count)）")
+                .font(.subheadline.weight(.medium))
+        }
+    }
+
+    @ViewBuilder
+    private func componentsSection(_ design: DesignDocument) -> some View {
+        DisclosureGroup {
+            if design.components.isEmpty {
+                Text("暂无组件。可添加 PrimaryButton 示例，再插入实例。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(design.components) { component in
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.on.square")
+                            .font(.caption)
+                        Text(component.name)
+                            .font(.caption.monospaced())
+                        Spacer(minLength: 0)
+                        Button("插入") {
+                            store.insertDesignComponentInstance(componentID: component.id)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("在画布根下插入实例")
+                        Button(role: .destructive) {
+                            store.deleteDesignComponent(componentID: component.id)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("删除组件定义")
+                    }
+                }
+            }
+            Button("添加 PrimaryButton 示例组件") {
+                store.ensureSamplePrimaryButtonComponent()
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+        } label: {
+            Text("设计组件（\(design.components.count)）")
                 .font(.subheadline.weight(.medium))
         }
     }

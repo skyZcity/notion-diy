@@ -1052,6 +1052,139 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
+    func upsertDesignComponent(name: String, root: DesignNode, componentID: UUID? = nil) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedName.isEmpty, root.type == .frame else {
+                    return .failure(.emptyTitle)
+                }
+                if let componentID,
+                   let index = document.components.firstIndex(where: { $0.id == componentID })
+                {
+                    document.components[index].name = trimmedName
+                    document.components[index].root = root
+                } else if let index = document.components.firstIndex(where: { $0.name == trimmedName }) {
+                    document.components[index].root = root
+                } else {
+                    document.components.append(DesignComponent(name: trimmedName, root: root))
+                }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
+    func deleteDesignComponent(componentID: UUID) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.components.removeAll { $0.id == componentID }
+                document.root = removeInstances(of: componentID, in: document.root)
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
+    private func removeInstances(of componentID: UUID, in node: DesignNode) -> DesignNode {
+        var copy = node
+        copy.children = node.children.compactMap { child in
+            if child.type == .instance, child.componentID == componentID {
+                return nil
+            }
+            return removeInstances(of: componentID, in: child)
+        }
+        return copy
+    }
+
+    func insertDesignComponentInstance(componentID: UUID) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID],
+                      let component = document.components.first(where: { $0.id == componentID })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                let instance = DesignNode(
+                    id: UUID(),
+                    type: .instance,
+                    name: component.name,
+                    x: 24,
+                    y: Double(24 + document.root.children.count * 56),
+                    width: component.root.width,
+                    height: component.root.height,
+                    componentID: component.id
+                )
+                document.root.children.append(instance)
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
+    func ensureSamplePrimaryButtonComponent() {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                if document.components.contains(where: { $0.name == "PrimaryButton" }) {
+                    return .success(dirtyManifest: false)
+                }
+                let sample = DesignDocument.sample(pageID: document.pageID, name: document.name)
+                if let button = sample.components.first(where: { $0.name == "PrimaryButton" }) {
+                    func remap(_ node: DesignNode) -> DesignNode {
+                        var copy = node
+                        copy.id = UUID()
+                        copy.children = node.children.map(remap)
+                        return copy
+                    }
+                    document.components.append(
+                        DesignComponent(id: UUID(), name: button.name, root: remap(button.root))
+                    )
+                }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
     func reachableDesignExportPages() -> [DesignHTMLExportPage]? {
         guard let startPageID = selectedPageID,
               designForSelectedPage() != nil

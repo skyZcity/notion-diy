@@ -23,6 +23,7 @@ func runDesignChecks() throws {
     try checkDesignEffectiveLinkURL()
     try checkSampleButtonHasLinkURL()
     try checkDesignTokenResolve()
+    try checkDesignComponentExpand()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -186,7 +187,8 @@ func checkSampleValidates() throws {
     try check(sample.root.type == .frame, "Sample root should be a frame")
     try check(sample.root.width == 390 && sample.root.height == 844, "Sample frame should be 390x844")
     try check(sample.root.children.contains { $0.type == .text }, "Sample should include a text node")
-    try check(sample.root.children.contains { $0.type == .rect }, "Sample should include a rect node")
+    try check(sample.root.children.contains { $0.type == .instance }, "Sample should include an instance node")
+    try check(sample.components.contains { $0.name == "PrimaryButton" }, "Sample should include PrimaryButton")
     try check(sample.schemaVersion == DesignDocument.currentSchemaVersion, "Sample should use current schema")
     guard case .success = sample.validate() else {
         try check(false, "Sample design should validate")
@@ -345,19 +347,23 @@ func checkDesignEffectiveLinkURL() throws {
 
 func checkSampleButtonHasLinkURL() throws {
     let sample = DesignDocument.sample(pageID: designPageID, name: "Welcome")
-    let button = sample.root.children.first { $0.type == .rect && $0.name == "Button" }
-    try check(button?.linkURL == "https://example.com", "Sample button should include example link")
+    let button = sample.root.children.first { $0.type == .instance && $0.name == "Button" }
+    try check(button?.linkURL == "https://example.com", "Sample button instance should include example link")
     try check(button?.effectiveLinkURL == "https://example.com", "Sample button link should be effective")
-    try check(button?.fill == "$accent", "Sample button should reference accent token")
+    try check(button?.componentID != nil, "Sample button should reference a component")
+    try check(sample.components.contains { $0.name == "PrimaryButton" }, "Sample should define PrimaryButton")
     try check(sample.tokens.contains { $0.name == "accent" }, "Sample should define accent token")
 }
 
 func checkDesignTokenResolve() throws {
     let document = DesignDocument.sample(pageID: designPageID, name: "Tokens")
-    let resolved = DesignTokenResolver.resolvedDocument(document)
+    let resolved = DesignComponentResolver.presentationDocument(document)
     try check(resolved.root.fill == "#F5F5F5", "surface token should resolve")
     let button = resolved.root.children.first { $0.name == "Button" }
-    try check(button?.fill == "#2563EB", "accent token should resolve")
+    try check(button?.type == .frame, "instance should expand to frame")
+    try check(button?.linkURL == "https://example.com", "instance link should transfer")
+    let background = button?.children.first { $0.name == "Background" }
+    try check(background?.fill == "#2563EB", "accent token inside component should resolve")
     try check(document.root.fill == "$surface", "source document keeps token refs")
 
     let missing = DesignTokenResolver.resolveColor("$missing", tokens: document.tokens)
@@ -370,5 +376,108 @@ func checkDesignTokenResolve() throws {
         throw CheckFailure(description: "duplicate token names should fail")
     case .failure(let error):
         try check(error == .duplicateTokenName("accent"), "expected duplicateTokenName")
+    }
+}
+
+func checkDesignComponentExpand() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Components")
+    switch document.validate() {
+    case .success:
+        break
+    case .failure(let error):
+        throw CheckFailure(description: "sample should validate: \(error)")
+    }
+
+    let expanded = DesignComponentResolver.resolvedDocument(document)
+    let button = expanded.root.children.first { $0.name == "Button" }
+    try check(button?.type == .frame, "expanded button should be frame")
+    try check(button?.children.contains { $0.name == "Background" } == true, "expanded button keeps children")
+    try check(document.root.children.contains { $0.type == .instance }, "source keeps instance")
+
+    var unknown = document
+    unknown.root.children.append(
+        DesignNode(
+            id: UUID(),
+            type: .instance,
+            name: "Missing",
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            componentID: UUID()
+        )
+    )
+    switch unknown.validate() {
+    case .success:
+        throw CheckFailure(description: "unknown component should fail validation")
+    case .failure(let error):
+        guard case .unknownComponent = error else {
+            throw CheckFailure(description: "expected unknownComponent, got \(error)")
+        }
+    }
+
+    var cyclic = document
+    let aID = UUID()
+    let bID = UUID()
+    cyclic.components = [
+        DesignComponent(
+            id: aID,
+            name: "A",
+            root: DesignNode(
+                id: UUID(),
+                type: .frame,
+                name: "A",
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+                children: [
+                    DesignNode(
+                        id: UUID(),
+                        type: .instance,
+                        name: "toB",
+                        x: 0,
+                        y: 0,
+                        width: 10,
+                        height: 10,
+                        componentID: bID
+                    )
+                ]
+            )
+        ),
+        DesignComponent(
+            id: bID,
+            name: "B",
+            root: DesignNode(
+                id: UUID(),
+                type: .frame,
+                name: "B",
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+                children: [
+                    DesignNode(
+                        id: UUID(),
+                        type: .instance,
+                        name: "toA",
+                        x: 0,
+                        y: 0,
+                        width: 10,
+                        height: 10,
+                        componentID: aID
+                    )
+                ]
+            )
+        )
+    ]
+    cyclic.root.children = []
+    switch cyclic.validate() {
+    case .success:
+        throw CheckFailure(description: "component cycle should fail validation")
+    case .failure(let error):
+        guard case .componentCycle = error else {
+            throw CheckFailure(description: "expected componentCycle, got \(error)")
+        }
     }
 }

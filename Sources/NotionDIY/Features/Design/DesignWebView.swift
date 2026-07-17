@@ -127,7 +127,7 @@ extension DesignWebView {
             guard isReady, let webView, let design else { return }
 
             do {
-                let resolved = DesignTokenResolver.resolvedDocument(design)
+                let resolved = DesignComponentResolver.presentationDocument(design)
                 let data = try JSONEncoder.projectEncoder.encode(resolved)
                 guard let jsonString = String(data: data, encoding: .utf8) else {
                     onRendererError?(L10n.tr("design.error.renderer"))

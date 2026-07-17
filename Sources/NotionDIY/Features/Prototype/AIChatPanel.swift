@@ -500,6 +500,18 @@ final class AIChatStore: ObservableObject {
                 return L10n.tr("ai.designChangeset.error.emptyTokenName")
             case .emptyTokenColor:
                 return L10n.tr("ai.designChangeset.error.emptyTokenColor")
+            case .duplicateComponentName(let name):
+                return L10n.tr("ai.designChangeset.error.duplicateComponentName", name)
+            case .emptyComponentName:
+                return L10n.tr("ai.designChangeset.error.emptyComponentName")
+            case .componentRootMustBeFrame:
+                return L10n.tr("ai.designChangeset.error.componentRootMustBeFrame")
+            case .instanceMissingComponentID:
+                return L10n.tr("ai.designChangeset.error.instanceMissingComponentID")
+            case .unknownComponent:
+                return L10n.tr("ai.designChangeset.error.unknownComponent")
+            case .componentCycle:
+                return L10n.tr("ai.designChangeset.error.componentCycle")
             }
         }
     }

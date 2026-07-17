@@ -4,6 +4,7 @@ public enum DesignNodeType: String, Codable, Equatable, Sendable {
     case frame
     case text
     case rect
+    case instance
 }
 
 public struct DesignNode: Equatable, Sendable, Codable {
@@ -21,6 +22,8 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var cornerRadius: Double?
     public var linkURL: String?
     public var linkPageID: UUID?
+    /// Required when `type == .instance`.
+    public var componentID: UUID?
     public var children: [DesignNode]
 
     public init(
@@ -37,6 +40,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         cornerRadius: Double? = nil,
         linkURL: String? = nil,
         linkPageID: UUID? = nil,
+        componentID: UUID? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -52,6 +56,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.cornerRadius = cornerRadius
         self.linkURL = linkURL
         self.linkPageID = linkPageID
+        self.componentID = componentID
         self.children = children
     }
 
@@ -80,16 +85,23 @@ public enum DesignValidationError: Error, Equatable, Sendable {
     case duplicateTokenName(String)
     case emptyTokenName
     case emptyTokenColor
+    case duplicateComponentName(String)
+    case emptyComponentName
+    case componentRootMustBeFrame(UUID)
+    case instanceMissingComponentID(UUID)
+    case unknownComponent(UUID)
+    case componentCycle(UUID)
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 4
+    public static let currentSchemaVersion = 5
 
     public var schemaVersion: Int
     public var id: UUID
     public var pageID: UUID
     public var name: String
     public var tokens: [DesignToken]
+    public var components: [DesignComponent]
     public var root: DesignNode
 
     public init(
@@ -98,6 +110,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         pageID: UUID,
         name: String,
         tokens: [DesignToken] = [],
+        components: [DesignComponent] = [],
         root: DesignNode
     ) {
         self.schemaVersion = schemaVersion
@@ -105,11 +118,12 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         self.pageID = pageID
         self.name = name
         self.tokens = tokens
+        self.components = components
         self.root = root
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, pageID, name, tokens, root
+        case schemaVersion, id, pageID, name, tokens, components, root
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +133,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         pageID = try container.decode(UUID.self, forKey: .pageID)
         name = try container.decode(String.self, forKey: .name)
         tokens = try container.decodeIfPresent([DesignToken].self, forKey: .tokens) ?? []
+        components = try container.decodeIfPresent([DesignComponent].self, forKey: .components) ?? []
         root = try container.decode(DesignNode.self, forKey: .root)
     }
 
@@ -145,35 +160,131 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             }
         }
 
+        var seenComponentNames = Set<String>()
+        var componentIDs = Set<UUID>()
+        for component in components {
+            let name = component.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                return .failure(.emptyComponentName)
+            }
+            if !seenComponentNames.insert(name).inserted {
+                return .failure(.duplicateComponentName(name))
+            }
+            guard component.root.type == .frame else {
+                return .failure(.componentRootMustBeFrame(component.id))
+            }
+            componentIDs.insert(component.id)
+        }
+
         var seen = Set<UUID>()
 
-        func walk(_ node: DesignNode) -> DesignValidationError? {
+        func walkIDs(_ node: DesignNode) -> DesignValidationError? {
             guard seen.insert(node.id).inserted else {
                 return .duplicateID(node.id)
             }
+            if node.type == .instance {
+                guard let componentID = node.componentID else {
+                    return .instanceMissingComponentID(node.id)
+                }
+                guard componentIDs.contains(componentID) else {
+                    return .unknownComponent(componentID)
+                }
+            }
             for child in node.children {
-                if let error = walk(child) {
+                if let error = walkIDs(child) {
                     return error
                 }
             }
             return nil
         }
 
-        if let error = walk(root) {
+        for component in components {
+            if let error = walkIDs(component.root) {
+                return .failure(error)
+            }
+            if let error = detectComponentCycles(in: component.root, stack: [component.id]) {
+                return .failure(error)
+            }
+        }
+
+        if let error = walkIDs(root) {
+            return .failure(error)
+        }
+        if let error = detectComponentCycles(in: root, stack: []) {
             return .failure(error)
         }
         return .success(())
+    }
+
+    private func detectComponentCycles(in node: DesignNode, stack: Set<UUID>) -> DesignValidationError? {
+        if node.type == .instance, let componentID = node.componentID {
+            if stack.contains(componentID) {
+                return .componentCycle(componentID)
+            }
+            guard let component = components.first(where: { $0.id == componentID }) else {
+                return nil
+            }
+            var next = stack
+            next.insert(componentID)
+            return detectComponentCycles(in: component.root, stack: next)
+        }
+        for child in node.children {
+            if let error = detectComponentCycles(in: child, stack: stack) {
+                return error
+            }
+        }
+        return nil
     }
 
     public static func sample(pageID: UUID, name: String) -> DesignDocument {
         let titleText = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sample" : name
         let surface = DesignToken(name: "surface", color: "#F5F5F5")
         let accent = DesignToken(name: "accent", color: "#2563EB")
+        let buttonComponentID = UUID()
+        let buttonComponent = DesignComponent(
+            id: buttonComponentID,
+            name: "PrimaryButton",
+            root: DesignNode(
+                id: UUID(),
+                type: .frame,
+                name: "PrimaryButton",
+                x: 0,
+                y: 0,
+                width: 342,
+                height: 48,
+                children: [
+                    DesignNode(
+                        id: UUID(),
+                        type: .rect,
+                        name: "Background",
+                        x: 0,
+                        y: 0,
+                        width: 342,
+                        height: 48,
+                        fill: "$accent",
+                        cornerRadius: 8
+                    ),
+                    DesignNode(
+                        id: UUID(),
+                        type: .text,
+                        name: "Label",
+                        x: 16,
+                        y: 12,
+                        width: 310,
+                        height: 24,
+                        text: "Continue",
+                        fontSize: 16,
+                        fill: "#FFFFFF"
+                    )
+                ]
+            )
+        )
         return DesignDocument(
             id: UUID(),
             pageID: pageID,
             name: name,
             tokens: [surface, accent],
+            components: [buttonComponent],
             root: DesignNode(
                 id: UUID(),
                 type: .frame,
@@ -197,15 +308,14 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                     ),
                     DesignNode(
                         id: UUID(),
-                        type: .rect,
+                        type: .instance,
                         name: "Button",
                         x: 24,
                         y: 200,
                         width: 342,
                         height: 48,
-                        fill: "$accent",
-                        cornerRadius: 8,
-                        linkURL: "https://example.com"
+                        linkURL: "https://example.com",
+                        componentID: buttonComponentID
                     )
                 ]
             )
