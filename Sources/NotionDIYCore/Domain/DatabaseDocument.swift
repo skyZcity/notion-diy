@@ -9,6 +9,7 @@ public enum DatabasePropertyType: String, Codable, Equatable, Sendable, CaseIter
     case date
     case relation
     case formula
+    case rollup
 }
 
 public struct DatabaseSelectOption: Identifiable, Codable, Equatable, Sendable {
@@ -34,6 +35,11 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
     public var relatedDatabaseID: UUID?
     /// Expression for `.formula` properties (e.g. `prop("Done")`).
     public var formulaExpression: String?
+    /// Relation property on this database that feeds a `.rollup`.
+    public var rollupRelationPropertyID: UUID?
+    /// Property on the relation target database (optional for `.count`).
+    public var rollupTargetPropertyID: UUID?
+    public var rollupAggregation: DatabaseRollupAggregation?
 
     public init(
         id: UUID = UUID(),
@@ -42,7 +48,10 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         position: Int,
         options: [DatabaseSelectOption] = [],
         relatedDatabaseID: UUID? = nil,
-        formulaExpression: String? = nil
+        formulaExpression: String? = nil,
+        rollupRelationPropertyID: UUID? = nil,
+        rollupTargetPropertyID: UUID? = nil,
+        rollupAggregation: DatabaseRollupAggregation? = nil
     ) {
         self.id = id
         self.name = name
@@ -51,10 +60,14 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         self.options = options
         self.relatedDatabaseID = relatedDatabaseID
         self.formulaExpression = formulaExpression
+        self.rollupRelationPropertyID = rollupRelationPropertyID
+        self.rollupTargetPropertyID = rollupTargetPropertyID
+        self.rollupAggregation = rollupAggregation
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, type, position, options, relatedDatabaseID, formulaExpression
+        case rollupRelationPropertyID, rollupTargetPropertyID, rollupAggregation
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,6 +79,12 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         options = try container.decodeIfPresent([DatabaseSelectOption].self, forKey: .options) ?? []
         relatedDatabaseID = try container.decodeIfPresent(UUID.self, forKey: .relatedDatabaseID)
         formulaExpression = try container.decodeIfPresent(String.self, forKey: .formulaExpression)
+        rollupRelationPropertyID = try container.decodeIfPresent(UUID.self, forKey: .rollupRelationPropertyID)
+        rollupTargetPropertyID = try container.decodeIfPresent(UUID.self, forKey: .rollupTargetPropertyID)
+        rollupAggregation = try container.decodeIfPresent(
+            DatabaseRollupAggregation.self,
+            forKey: .rollupAggregation
+        )
     }
 
     public var sortedOptions: [DatabaseSelectOption] {
@@ -114,6 +133,25 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
             type: .formula,
             position: position,
             formulaExpression: expression
+        )
+    }
+
+    public static func makeRollup(
+        id: UUID = UUID(),
+        name: String,
+        position: Int,
+        relationPropertyID: UUID,
+        aggregation: DatabaseRollupAggregation = .count,
+        targetPropertyID: UUID? = nil
+    ) -> DatabaseProperty {
+        DatabaseProperty(
+            id: id,
+            name: name,
+            type: .rollup,
+            position: position,
+            rollupRelationPropertyID: relationPropertyID,
+            rollupTargetPropertyID: targetPropertyID,
+            rollupAggregation: aggregation
         )
     }
 }
@@ -259,10 +297,11 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
     case duplicateSelectOptionID(UUID)
     case duplicateViewID(UUID)
     case formulaMissingExpression(UUID)
+    case rollupMissingRelation(UUID)
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 10
+    public static let currentSchemaVersion = 11
 
     public var schemaVersion: Int
     public let id: UUID
@@ -482,6 +521,13 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 guard !expression.isEmpty else {
                     return .failure(.formulaMissingExpression(property.id))
+                }
+            }
+            if property.type == .rollup {
+                guard let relationID = property.rollupRelationPropertyID,
+                      properties.contains(where: { $0.id == relationID && $0.type == .relation })
+                else {
+                    return .failure(.rollupMissingRelation(property.id))
                 }
             }
         }

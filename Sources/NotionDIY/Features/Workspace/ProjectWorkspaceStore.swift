@@ -415,7 +415,10 @@ final class ProjectWorkspaceStore: ObservableObject {
         name: String,
         type: DatabasePropertyType,
         relatedDatabaseID: UUID? = nil,
-        formulaExpression: String? = nil
+        formulaExpression: String? = nil,
+        rollupRelationPropertyID: UUID? = nil,
+        rollupAggregation: DatabaseRollupAggregation = .count,
+        rollupTargetPropertyID: UUID? = nil
     ) {
         guard type != .title, let databaseID = selectedPageDatabaseID else { return }
         apply(
@@ -451,6 +454,21 @@ final class ProjectWorkspaceStore: ObservableObject {
                         name: name,
                         position: document.properties.count,
                         expression: formulaExpression ?? #"prop("Name")"#
+                    )
+                case .rollup:
+                    guard let relationPropertyID = rollupRelationPropertyID,
+                          document.properties.contains(where: {
+                              $0.id == relationPropertyID && $0.type == .relation
+                          })
+                    else {
+                        return .failure(.targetNotFound)
+                    }
+                    property = DatabaseProperty.makeRollup(
+                        name: name,
+                        position: document.properties.count,
+                        relationPropertyID: relationPropertyID,
+                        aggregation: rollupAggregation,
+                        targetPropertyID: rollupTargetPropertyID
                     )
                 default:
                     property = DatabaseProperty(
@@ -521,6 +539,37 @@ final class ProjectWorkspaceStore: ObservableObject {
                     return .failure(.emptyTitle)
                 }
                 document.properties[index].formulaExpression = trimmed
+                document.updatedAt = Date()
+                document.syncWorkingStateToActiveView()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func updateRollupConfiguration(
+        propertyID: UUID,
+        relationPropertyID: UUID,
+        aggregation: DatabaseRollupAggregation,
+        targetPropertyID: UUID?
+    ) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID],
+                      let index = document.properties.firstIndex(where: {
+                          $0.id == propertyID && $0.type == .rollup
+                      }),
+                      document.properties.contains(where: {
+                          $0.id == relationPropertyID && $0.type == .relation
+                      })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                document.properties[index].rollupRelationPropertyID = relationPropertyID
+                document.properties[index].rollupAggregation = aggregation
+                document.properties[index].rollupTargetPropertyID = targetPropertyID
                 document.updatedAt = Date()
                 document.syncWorkingStateToActiveView()
                 state.databaseDocuments[databaseID] = document

@@ -264,6 +264,8 @@ private indirect enum AST {
             return .number(Double(cell.relatedRowIDs.count))
         case .formula:
             throw FormulaError.message("公式不能引用公式")
+        case .rollup:
+            throw FormulaError.message("公式不能引用汇总")
         }
     }
 

@@ -99,7 +99,7 @@ public enum DatabaseBoard {
                 )
             )
             return columns
-        case .title, .text, .number, .date, .relation, .formula:
+        case .title, .text, .number, .date, .relation, .formula, .rollup:
             return nil
         }
     }
@@ -132,7 +132,7 @@ public enum DatabaseBoard {
             else {
                 return false
             }
-        case .title, .text, .number, .date, .relation, .formula:
+        case .title, .text, .number, .date, .relation, .formula, .rollup:
             return false
         }
         document.rows[index].setCell(destinationValue, for: groupPropertyID, now: now)

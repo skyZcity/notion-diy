@@ -115,7 +115,10 @@ public enum TemplateMaterializer {
                     relatedDatabaseID: property.relatedDatabaseID.map { oldTarget in
                         oldTarget == source.id ? id : oldTarget
                     },
-                    formulaExpression: property.formulaExpression
+                    formulaExpression: property.formulaExpression,
+                    rollupRelationPropertyID: property.rollupRelationPropertyID.flatMap { propertyIDMap[$0] },
+                    rollupTargetPropertyID: property.rollupTargetPropertyID,
+                    rollupAggregation: property.rollupAggregation
                 )
             )
         }

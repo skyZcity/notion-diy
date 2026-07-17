@@ -16,6 +16,7 @@ func runDatabaseChecks() throws {
     try checkBoardCardMove()
     try checkRelationProperty()
     try checkFormulaProperty()
+    try checkRollupProperty()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -25,7 +26,7 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 10, "default schema should be v10")
+    precondition(document.schemaVersion == 11, "default schema should be v11")
     precondition(document.properties.contains { $0.type == .date }, "default needs date")
     precondition(document.properties.contains { $0.type == .select }, "default needs select")
     precondition(document.properties.count == 5, "default should have 5 properties")
@@ -410,7 +411,7 @@ private func checkRelationProperty() throws {
 
     let data = try JSONEncoder.projectEncoder.encode(document)
     let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
-    precondition(decoded.schemaVersion == 10)
+    precondition(decoded.schemaVersion == 11)
     precondition(decoded.properties.contains { $0.type == .relation && $0.relatedDatabaseID == document.id })
     precondition(decoded.rows[0].cell(for: relation.id).relatedRowIDs == [beta.id])
 
@@ -479,5 +480,76 @@ private func checkFormulaProperty() throws {
 
     let data = try JSONEncoder.projectEncoder.encode(DatabaseDocument.makeDefault(pageID: UUID()))
     let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
-    precondition(decoded.schemaVersion == 10)
+    precondition(decoded.schemaVersion == 11)
+}
+
+private func checkRollupProperty() throws {
+    let databaseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000db")!
+    var document = DatabaseDocument.makeDefault(id: databaseID, pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
+    let relation = DatabaseProperty.makeRelation(
+        name: "Deps",
+        position: document.properties.count,
+        relatedDatabaseID: databaseID
+    )
+    document.properties.append(relation)
+    let rollup = DatabaseProperty.makeRollup(
+        name: "Dep Count",
+        position: document.properties.count,
+        relationPropertyID: relation.id,
+        aggregation: .count
+    )
+    document.properties.append(rollup)
+
+    var alpha = DatabaseRow(position: 0)
+    alpha.setCell(.title("Alpha"), for: titleProp.id)
+    var beta = DatabaseRow(position: 1)
+    beta.setCell(.title("Beta"), for: titleProp.id)
+    beta.setCell(.checkbox(true), for: doneProp.id)
+    alpha.setCell(.relation([beta.id]), for: relation.id)
+    document.rows = [alpha, beta]
+
+    let databases = [databaseID: document]
+    let countDisplay = DatabaseRollup.display(
+        for: rollup,
+        row: alpha,
+        in: document,
+        databases: databases
+    )
+    precondition(countDisplay == "1", "count related rows")
+
+    var checkedRollup = rollup
+    checkedRollup.name = "Done Count"
+    checkedRollup.rollupAggregation = .checkedCount
+    checkedRollup.rollupTargetPropertyID = doneProp.id
+    let checked = DatabaseRollup.evaluate(
+        for: checkedRollup,
+        row: alpha,
+        in: document,
+        databases: databases
+    )
+    precondition(checked == .number(1))
+
+    var show = rollup
+    show.rollupAggregation = .showOriginal
+    show.rollupTargetPropertyID = titleProp.id
+    let shown = DatabaseRollup.display(for: show, row: alpha, in: document, databases: databases)
+    precondition(shown == "Beta")
+
+    switch document.validate() {
+    case .success: break
+    case .failure(let error):
+        throw CheckFailure(description: "rollup document should validate: \(error)")
+    }
+
+    var broken = rollup
+    broken.rollupRelationPropertyID = nil
+    document.properties[document.properties.count - 1] = broken
+    switch document.validate() {
+    case .success:
+        throw CheckFailure(description: "rollup without relation should fail")
+    case .failure(let error):
+        precondition(error == .rollupMissingRelation(broken.id))
+    }
 }

@@ -78,6 +78,19 @@ public enum DatabaseQuery {
                 let left = DatabaseFormula.display(for: property, row: lhs, in: document)
                 let right = DatabaseFormula.display(for: property, row: rhs, in: document)
                 comparison = left.localizedStandardCompare(right)
+            } else if property.type == .rollup {
+                // Sort uses count of related IDs when target DBs are unavailable in query context.
+                let left = lhs.cell(
+                    for: property.rollupRelationPropertyID ?? property.id
+                ).relatedRowIDs.count
+                let right = rhs.cell(
+                    for: property.rollupRelationPropertyID ?? property.id
+                ).relatedRowIDs.count
+                if left == right {
+                    comparison = .orderedSame
+                } else {
+                    comparison = left < right ? .orderedAscending : .orderedDescending
+                }
             } else {
                 comparison = compare(
                     lhs: lhs.cell(for: property.id),
@@ -190,6 +203,8 @@ public enum DatabaseQuery {
             let right = rhs.relatedRowIDs.map(\.uuidString).joined(separator: ",")
             return left.localizedStandardCompare(right)
         case .formula:
+            return .orderedSame
+        case .rollup:
             return .orderedSame
         }
     }

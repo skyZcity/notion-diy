@@ -166,9 +166,27 @@ struct DatabaseTableView: View {
                             formulaExpression: #"prop("Name")"#
                         )
                     }
+                    let relationProperties = properties.filter { $0.type == .relation }
+                    Menu("汇总列") {
+                        if relationProperties.isEmpty {
+                            Text("请先添加关联列")
+                        } else {
+                            ForEach(relationProperties) { relation in
+                                Button("计数 · \(relation.name)") {
+                                    store.addDatabaseProperty(
+                                        name: "Rollup",
+                                        type: .rollup,
+                                        rollupRelationPropertyID: relation.id,
+                                        rollupAggregation: .count
+                                    )
+                                }
+                            }
+                        }
+                    }
                     let selectProperties = properties.filter { $0.type == .select }
                     let formulaProperties = properties.filter { $0.type == .formula }
-                    if !selectProperties.isEmpty || !formulaProperties.isEmpty {
+                    let rollupProperties = properties.filter { $0.type == .rollup }
+                    if !selectProperties.isEmpty || !formulaProperties.isEmpty || !rollupProperties.isEmpty {
                         Divider()
                         ForEach(selectProperties) { property in
                             Button("编辑「\(property.name)」选项…") {
@@ -182,6 +200,9 @@ struct DatabaseTableView: View {
                                 ui.formulaDraft = property.formulaExpression ?? ""
                                 ui.isFormulaEditorPresented = true
                             }
+                        }
+                        ForEach(rollupProperties) { property in
+                            rollupEditMenu(property, in: document)
                         }
                     }
                 } label: {
@@ -377,6 +398,8 @@ struct DatabaseTableView: View {
                     EmptyView()
                 case .formula:
                     EmptyView()
+                case .rollup:
+                    EmptyView()
                 }
             }
             if !document.filters.isEmpty {
@@ -483,6 +506,7 @@ struct DatabaseTableView: View {
         case .date: return 150
         case .relation: return 180
         case .formula: return 160
+        case .rollup: return 140
         case .title, .text: return 160
         }
     }
@@ -582,6 +606,76 @@ struct DatabaseTableView: View {
             } else {
                 Text("—")
                     .foregroundStyle(.tertiary)
+            }
+        case .rollup:
+            if let document = store.selectedDatabaseDocument {
+                Text(
+                    DatabaseRollup.display(
+                        for: property,
+                        row: row,
+                        in: document,
+                        databases: store.session.state.databaseDocuments
+                    )
+                )
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            } else {
+                Text("—")
+                    .foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rollupEditMenu(_ property: DatabaseProperty, in document: DatabaseDocument) -> some View {
+        let relationID = property.rollupRelationPropertyID
+        let relation = document.properties.first { $0.id == relationID && $0.type == .relation }
+        Menu("编辑「\(property.name)」汇总") {
+            if let relation {
+                Button("计数") {
+                    store.updateRollupConfiguration(
+                        propertyID: property.id,
+                        relationPropertyID: relation.id,
+                        aggregation: .count,
+                        targetPropertyID: nil
+                    )
+                }
+                if let target = store.relationTargetDocument(for: relation) {
+                    ForEach(target.sortedProperties.filter { $0.type == .title || $0.type == .text || $0.type == .select }) { targetProperty in
+                        Button("显示原文 · \(targetProperty.name)") {
+                            store.updateRollupConfiguration(
+                                propertyID: property.id,
+                                relationPropertyID: relation.id,
+                                aggregation: .showOriginal,
+                                targetPropertyID: targetProperty.id
+                            )
+                        }
+                    }
+                    ForEach(target.sortedProperties.filter { $0.type == .number }) { targetProperty in
+                        Button("求和 · \(targetProperty.name)") {
+                            store.updateRollupConfiguration(
+                                propertyID: property.id,
+                                relationPropertyID: relation.id,
+                                aggregation: .sum,
+                                targetPropertyID: targetProperty.id
+                            )
+                        }
+                    }
+                    ForEach(target.sortedProperties.filter { $0.type == .checkbox }) { targetProperty in
+                        Button("已勾选数 · \(targetProperty.name)") {
+                            store.updateRollupConfiguration(
+                                propertyID: property.id,
+                                relationPropertyID: relation.id,
+                                aggregation: .checkedCount,
+                                targetPropertyID: targetProperty.id
+                            )
+                        }
+                    }
+                } else {
+                    Text("目标库缺失")
+                }
+            } else {
+                Text("关联列缺失")
             }
         }
     }
