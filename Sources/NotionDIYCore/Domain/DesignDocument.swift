@@ -16,6 +16,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var height: Double
     public var text: String?
     public var fontSize: Double?
+    /// Literal `#hex` or token reference like `$accent`.
     public var fill: String?
     public var cornerRadius: Double?
     public var linkURL: String?
@@ -76,15 +77,19 @@ public enum DesignValidationError: Error, Equatable, Sendable {
     case unsupportedSchemaVersion(Int)
     case rootMustBeFrame
     case duplicateID(UUID)
+    case duplicateTokenName(String)
+    case emptyTokenName
+    case emptyTokenColor
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public var schemaVersion: Int
     public var id: UUID
     public var pageID: UUID
     public var name: String
+    public var tokens: [DesignToken]
     public var root: DesignNode
 
     public init(
@@ -92,13 +97,29 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         id: UUID,
         pageID: UUID,
         name: String,
+        tokens: [DesignToken] = [],
         root: DesignNode
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
         self.pageID = pageID
         self.name = name
+        self.tokens = tokens
         self.root = root
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, id, pageID, name, tokens, root
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        id = try container.decode(UUID.self, forKey: .id)
+        pageID = try container.decode(UUID.self, forKey: .pageID)
+        name = try container.decode(String.self, forKey: .name)
+        tokens = try container.decodeIfPresent([DesignToken].self, forKey: .tokens) ?? []
+        root = try container.decode(DesignNode.self, forKey: .root)
     }
 
     public func validate() -> Result<Void, DesignValidationError> {
@@ -107,6 +128,21 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         }
         guard root.type == .frame else {
             return .failure(.rootMustBeFrame)
+        }
+
+        var seenTokenNames = Set<String>()
+        for token in tokens {
+            let name = token.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                return .failure(.emptyTokenName)
+            }
+            let color = token.color.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !color.isEmpty else {
+                return .failure(.emptyTokenColor)
+            }
+            if !seenTokenNames.insert(name).inserted {
+                return .failure(.duplicateTokenName(name))
+            }
         }
 
         var seen = Set<UUID>()
@@ -131,10 +167,13 @@ public struct DesignDocument: Equatable, Sendable, Codable {
 
     public static func sample(pageID: UUID, name: String) -> DesignDocument {
         let titleText = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sample" : name
+        let surface = DesignToken(name: "surface", color: "#F5F5F5")
+        let accent = DesignToken(name: "accent", color: "#2563EB")
         return DesignDocument(
             id: UUID(),
             pageID: pageID,
             name: name,
+            tokens: [surface, accent],
             root: DesignNode(
                 id: UUID(),
                 type: .frame,
@@ -143,7 +182,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                 y: 0,
                 width: 390,
                 height: 844,
-                fill: "#F5F5F5",
+                fill: "$surface",
                 children: [
                     DesignNode(
                         id: UUID(),
@@ -164,7 +203,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         y: 200,
                         width: 342,
                         height: 48,
-                        fill: "#2563EB",
+                        fill: "$accent",
                         cornerRadius: 8,
                         linkURL: "https://example.com"
                     )

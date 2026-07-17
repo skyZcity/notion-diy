@@ -494,6 +494,12 @@ final class AIChatStore: ObservableObject {
                 return L10n.tr("ai.designChangeset.error.rootMustBeFrame")
             case .duplicateID:
                 return L10n.tr("ai.designChangeset.error.duplicateID")
+            case .duplicateTokenName(let name):
+                return L10n.tr("ai.designChangeset.error.duplicateTokenName", name)
+            case .emptyTokenName:
+                return L10n.tr("ai.designChangeset.error.emptyTokenName")
+            case .emptyTokenColor:
+                return L10n.tr("ai.designChangeset.error.emptyTokenColor")
             }
         }
     }

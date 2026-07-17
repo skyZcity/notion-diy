@@ -1000,6 +1000,58 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.designDocuments[designID]
     }
 
+    func upsertDesignToken(name: String, color: String, tokenID: UUID? = nil) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmedColor = color.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedName.isEmpty, !trimmedColor.isEmpty else {
+                    return .failure(.emptyTitle)
+                }
+                if let tokenID,
+                   let index = document.tokens.firstIndex(where: { $0.id == tokenID })
+                {
+                    document.tokens[index].name = trimmedName
+                    document.tokens[index].color = trimmedColor
+                } else if let index = document.tokens.firstIndex(where: { $0.name == trimmedName }) {
+                    document.tokens[index].color = trimmedColor
+                } else {
+                    document.tokens.append(DesignToken(name: trimmedName, color: trimmedColor))
+                }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
+    func deleteDesignToken(tokenID: UUID) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.tokens.removeAll { $0.id == tokenID }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
     func reachableDesignExportPages() -> [DesignHTMLExportPage]? {
         guard let startPageID = selectedPageID,
               designForSelectedPage() != nil

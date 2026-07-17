@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 private final class PreviewDeviceState: ObservableObject {
     @Published var previewDevice: DesignPreviewDevice = .phone
+    @Published var isAddTokenPresented = false
+    @Published var tokenNameDraft = ""
+    @Published var tokenColorDraft = "#2563EB"
 }
 
 struct DesignPreviewPane: View {
@@ -29,6 +32,38 @@ struct DesignPreviewPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .alert(
+            "添加颜色令牌",
+            isPresented: Binding(
+                get: { previewDeviceState.isAddTokenPresented },
+                set: { previewDeviceState.isAddTokenPresented = $0 }
+            )
+        ) {
+            TextField(
+                "名称（如 accent）",
+                text: Binding(
+                    get: { previewDeviceState.tokenNameDraft },
+                    set: { previewDeviceState.tokenNameDraft = $0 }
+                )
+            )
+            TextField(
+                "颜色（#RRGGBB）",
+                text: Binding(
+                    get: { previewDeviceState.tokenColorDraft },
+                    set: { previewDeviceState.tokenColorDraft = $0 }
+                )
+            )
+            Button("取消", role: .cancel) {}
+            Button("添加") {
+                store.upsertDesignToken(
+                    name: previewDeviceState.tokenNameDraft,
+                    color: previewDeviceState.tokenColorDraft
+                )
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("节点 fill 可写 $名称 引用此令牌。")
+        }
     }
 
     private var previewToolbar: some View {
@@ -205,6 +240,8 @@ struct DesignPreviewPane: View {
             Text(design.name)
                 .font(.headline)
 
+            tokensSection(design)
+
             deviceChrome {
                 DesignWebView(
                     design: design,
@@ -214,6 +251,48 @@ struct DesignPreviewPane: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func tokensSection(_ design: DesignDocument) -> some View {
+        DisclosureGroup {
+            if design.tokens.isEmpty {
+                Text("暂无令牌。可用 $accent 等形式引用颜色。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(design.tokens) { token in
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(tokenSwatchColor(token.color))
+                            .frame(width: 14, height: 14)
+                        Text("$\(token.name)")
+                            .font(.caption.monospaced())
+                        Text(token.color)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button(role: .destructive) {
+                            store.deleteDesignToken(tokenID: token.id)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("删除令牌")
+                    }
+                }
+            }
+            Button("添加颜色令牌…") {
+                previewDeviceState.tokenNameDraft = ""
+                previewDeviceState.tokenColorDraft = "#2563EB"
+                previewDeviceState.isAddTokenPresented = true
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+        } label: {
+            Text("设计令牌（\(design.tokens.count)）")
+                .font(.subheadline.weight(.medium))
+        }
     }
 
     private func deviceChrome<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -332,5 +411,19 @@ struct DesignPreviewPane: View {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "OK")
         alert.runModal()
+    }
+
+    private func tokenSwatchColor(_ hex: String) -> Color {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") {
+            value.removeFirst()
+        }
+        guard value.count == 6, let int = UInt64(value, radix: 16) else {
+            return Color.gray.opacity(0.3)
+        }
+        let r = Double((int >> 16) & 0xFF) / 255
+        let g = Double((int >> 8) & 0xFF) / 255
+        let b = Double(int & 0xFF) / 255
+        return Color(red: r, green: g, blue: b)
     }
 }

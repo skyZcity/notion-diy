@@ -130,7 +130,8 @@ public enum DesignHTMLExporter {
     private static func encodeDesignJSON(_ document: DesignDocument) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        guard let data = try? encoder.encode(document),
+        let resolved = DesignTokenResolver.resolvedDocument(document)
+        guard let data = try? encoder.encode(resolved),
               let json = String(data: data, encoding: .utf8)
         else {
             return nil

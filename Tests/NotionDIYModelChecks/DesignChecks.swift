@@ -22,6 +22,7 @@ func runDesignChecks() throws {
     try checkDesignLinkPageIDPriorityNote()
     try checkDesignEffectiveLinkURL()
     try checkSampleButtonHasLinkURL()
+    try checkDesignTokenResolve()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -347,4 +348,27 @@ func checkSampleButtonHasLinkURL() throws {
     let button = sample.root.children.first { $0.type == .rect && $0.name == "Button" }
     try check(button?.linkURL == "https://example.com", "Sample button should include example link")
     try check(button?.effectiveLinkURL == "https://example.com", "Sample button link should be effective")
+    try check(button?.fill == "$accent", "Sample button should reference accent token")
+    try check(sample.tokens.contains { $0.name == "accent" }, "Sample should define accent token")
+}
+
+func checkDesignTokenResolve() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Tokens")
+    let resolved = DesignTokenResolver.resolvedDocument(document)
+    try check(resolved.root.fill == "#F5F5F5", "surface token should resolve")
+    let button = resolved.root.children.first { $0.name == "Button" }
+    try check(button?.fill == "#2563EB", "accent token should resolve")
+    try check(document.root.fill == "$surface", "source document keeps token refs")
+
+    let missing = DesignTokenResolver.resolveColor("$missing", tokens: document.tokens)
+    try check(missing == "$missing", "unknown token leaves reference")
+
+    var dup = document
+    dup.tokens.append(DesignToken(name: "accent", color: "#000000"))
+    switch dup.validate() {
+    case .success:
+        throw CheckFailure(description: "duplicate token names should fail")
+    case .failure(let error):
+        try check(error == .duplicateTokenName("accent"), "expected duplicateTokenName")
+    }
 }
