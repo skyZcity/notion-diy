@@ -26,6 +26,13 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var componentID: UUID?
     /// Optional variant within the referenced component; nil uses the component default `root`.
     public var variantID: UUID?
+    /// Optional `$name` number-token refs; when set, override the corresponding Double during presentation resolve.
+    public var xToken: String?
+    public var yToken: String?
+    public var widthToken: String?
+    public var heightToken: String?
+    public var fontSizeToken: String?
+    public var cornerRadiusToken: String?
     public var children: [DesignNode]
 
     public init(
@@ -44,6 +51,12 @@ public struct DesignNode: Equatable, Sendable, Codable {
         linkPageID: UUID? = nil,
         componentID: UUID? = nil,
         variantID: UUID? = nil,
+        xToken: String? = nil,
+        yToken: String? = nil,
+        widthToken: String? = nil,
+        heightToken: String? = nil,
+        fontSizeToken: String? = nil,
+        cornerRadiusToken: String? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -61,6 +74,12 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.linkPageID = linkPageID
         self.componentID = componentID
         self.variantID = variantID
+        self.xToken = xToken
+        self.yToken = yToken
+        self.widthToken = widthToken
+        self.heightToken = heightToken
+        self.fontSizeToken = fontSizeToken
+        self.cornerRadiusToken = cornerRadiusToken
         self.children = children
     }
 
@@ -99,16 +118,19 @@ public enum DesignValidationError: Error, Equatable, Sendable {
     case duplicateVariantName(String)
     case variantRootMustBeFrame(UUID)
     case unknownVariant(UUID)
+    case duplicateNumberTokenName(String)
+    case emptyNumberTokenName
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
 
     public var schemaVersion: Int
     public var id: UUID
     public var pageID: UUID
     public var name: String
     public var tokens: [DesignToken]
+    public var numberTokens: [DesignNumberToken]
     public var components: [DesignComponent]
     public var root: DesignNode
 
@@ -118,6 +140,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         pageID: UUID,
         name: String,
         tokens: [DesignToken] = [],
+        numberTokens: [DesignNumberToken] = [],
         components: [DesignComponent] = [],
         root: DesignNode
     ) {
@@ -126,12 +149,13 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         self.pageID = pageID
         self.name = name
         self.tokens = tokens
+        self.numberTokens = numberTokens
         self.components = components
         self.root = root
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, pageID, name, tokens, components, root
+        case schemaVersion, id, pageID, name, tokens, numberTokens, components, root
     }
 
     public init(from decoder: Decoder) throws {
@@ -141,6 +165,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         pageID = try container.decode(UUID.self, forKey: .pageID)
         name = try container.decode(String.self, forKey: .name)
         tokens = try container.decodeIfPresent([DesignToken].self, forKey: .tokens) ?? []
+        numberTokens = try container.decodeIfPresent([DesignNumberToken].self, forKey: .numberTokens) ?? []
         components = try container.decodeIfPresent([DesignComponent].self, forKey: .components) ?? []
         root = try container.decode(DesignNode.self, forKey: .root)
     }
@@ -165,6 +190,17 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             }
             if !seenTokenNames.insert(name).inserted {
                 return .failure(.duplicateTokenName(name))
+            }
+        }
+
+        var seenNumberTokenNames = Set<String>()
+        for token in numberTokens {
+            let name = token.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else {
+                return .failure(.emptyNumberTokenName)
+            }
+            if !seenNumberTokenNames.insert(name).inserted {
+                return .failure(.duplicateNumberTokenName(name))
             }
         }
 
@@ -294,6 +330,8 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                 y: 0,
                 width: 342,
                 height: 48,
+                widthToken: "$button.width",
+                heightToken: "$button.height",
                 children: [
                     DesignNode(
                         id: UUID(),
@@ -304,7 +342,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 48,
                         fill: fill,
-                        cornerRadius: 8
+                        cornerRadius: 8,
+                        widthToken: "$button.width",
+                        heightToken: "$button.height",
+                        cornerRadiusToken: "$radius.md"
                     ),
                     DesignNode(
                         id: UUID(),
@@ -316,7 +357,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         height: 24,
                         text: label,
                         fontSize: 16,
-                        fill: "#FFFFFF"
+                        fill: "#FFFFFF",
+                        xToken: "$space.md",
+                        yToken: "$space.sm",
+                        fontSizeToken: "$font.md"
                     )
                 ]
             )
@@ -339,6 +383,15 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             pageID: pageID,
             name: name,
             tokens: [surface, accent, danger],
+            numberTokens: [
+                DesignNumberToken(name: "space.sm", value: 8),
+                DesignNumberToken(name: "space.md", value: 16),
+                DesignNumberToken(name: "radius.md", value: 8),
+                DesignNumberToken(name: "font.md", value: 16),
+                DesignNumberToken(name: "font.lg", value: 28),
+                DesignNumberToken(name: "button.width", value: 342),
+                DesignNumberToken(name: "button.height", value: 48)
+            ],
             components: [buttonComponent],
             root: DesignNode(
                 id: UUID(),
@@ -359,7 +412,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 40,
                         text: titleText,
-                        fontSize: 28
+                        fontSize: 28,
+                        xToken: "$space.md",
+                        widthToken: "$button.width",
+                        fontSizeToken: "$font.lg"
                     ),
                     DesignNode(
                         id: UUID(),
@@ -370,7 +426,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 48,
                         linkURL: "https://example.com",
-                        componentID: buttonComponentID
+                        componentID: buttonComponentID,
+                        xToken: "$space.md",
+                        widthToken: "$button.width",
+                        heightToken: "$button.height"
                     ),
                     DesignNode(
                         id: UUID(),
@@ -381,7 +440,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 48,
                         componentID: buttonComponentID,
-                        variantID: destructiveVariantID
+                        variantID: destructiveVariantID,
+                        xToken: "$space.md",
+                        widthToken: "$button.width",
+                        heightToken: "$button.height"
                     )
                 ]
             )

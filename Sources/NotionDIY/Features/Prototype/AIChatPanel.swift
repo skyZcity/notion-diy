@@ -520,6 +520,10 @@ final class AIChatStore: ObservableObject {
                 return L10n.tr("ai.designChangeset.error.variantRootMustBeFrame")
             case .unknownVariant:
                 return L10n.tr("ai.designChangeset.error.unknownVariant")
+            case .duplicateNumberTokenName(let name):
+                return L10n.tr("ai.designChangeset.error.duplicateNumberTokenName", name)
+            case .emptyNumberTokenName:
+                return L10n.tr("ai.designChangeset.error.emptyNumberTokenName")
             }
         }
     }

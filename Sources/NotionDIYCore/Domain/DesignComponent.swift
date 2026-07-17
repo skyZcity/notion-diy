@@ -92,6 +92,14 @@ public enum DesignComponentResolver {
             if let name = node.name {
                 expanded.name = name
             }
+            if let xToken = node.xToken { expanded.xToken = xToken }
+            if let yToken = node.yToken { expanded.yToken = yToken }
+            if let widthToken = node.widthToken { expanded.widthToken = widthToken }
+            if let heightToken = node.heightToken { expanded.heightToken = heightToken }
+            if let fontSizeToken = node.fontSizeToken { expanded.fontSizeToken = fontSizeToken }
+            if let cornerRadiusToken = node.cornerRadiusToken {
+                expanded.cornerRadiusToken = cornerRadiusToken
+            }
 
             var nextStack = stack
             nextStack.insert(componentID)

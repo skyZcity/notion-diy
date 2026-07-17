@@ -8,6 +8,9 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var isAddTokenPresented = false
     @Published var tokenNameDraft = ""
     @Published var tokenColorDraft = "#2563EB"
+    @Published var isAddNumberTokenPresented = false
+    @Published var numberTokenNameDraft = ""
+    @Published var numberTokenValueDraft = "16"
 }
 
 struct DesignPreviewPane: View {
@@ -63,6 +66,42 @@ struct DesignPreviewPane: View {
             .keyboardShortcut(.defaultAction)
         } message: {
             Text("节点 fill 可写 $名称 引用此令牌。")
+        }
+        .alert(
+            "添加数字令牌",
+            isPresented: Binding(
+                get: { previewDeviceState.isAddNumberTokenPresented },
+                set: { previewDeviceState.isAddNumberTokenPresented = $0 }
+            )
+        ) {
+            TextField(
+                "名称（如 space.md）",
+                text: Binding(
+                    get: { previewDeviceState.numberTokenNameDraft },
+                    set: { previewDeviceState.numberTokenNameDraft = $0 }
+                )
+            )
+            TextField(
+                "数值",
+                text: Binding(
+                    get: { previewDeviceState.numberTokenValueDraft },
+                    set: { previewDeviceState.numberTokenValueDraft = $0 }
+                )
+            )
+            Button("取消", role: .cancel) {}
+            Button("添加") {
+                let raw = previewDeviceState.numberTokenValueDraft
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let value = Double(raw) {
+                    store.upsertDesignNumberToken(
+                        name: previewDeviceState.numberTokenNameDraft,
+                        value: value
+                    )
+                }
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("节点可用 widthToken 等字段写 $名称 引用。")
         }
     }
 
@@ -241,6 +280,7 @@ struct DesignPreviewPane: View {
                 .font(.headline)
 
             tokensSection(design)
+            numberTokensSection(design)
             componentsSection(design)
 
             deviceChrome {
@@ -292,6 +332,45 @@ struct DesignPreviewPane: View {
             .font(.caption)
         } label: {
             Text("设计令牌（\(design.tokens.count)）")
+                .font(.subheadline.weight(.medium))
+        }
+    }
+
+    @ViewBuilder
+    private func numberTokensSection(_ design: DesignDocument) -> some View {
+        DisclosureGroup {
+            if design.numberTokens.isEmpty {
+                Text("暂无数字令牌。可用 $space.md 等形式引用尺寸。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(design.numberTokens) { token in
+                    HStack(spacing: 8) {
+                        Text("$\(token.name)")
+                            .font(.caption.monospaced())
+                        Text(token.value.formatted())
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button(role: .destructive) {
+                            store.deleteDesignNumberToken(tokenID: token.id)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("删除数字令牌")
+                    }
+                }
+            }
+            Button("添加数字令牌…") {
+                previewDeviceState.numberTokenNameDraft = ""
+                previewDeviceState.numberTokenValueDraft = "16"
+                previewDeviceState.isAddNumberTokenPresented = true
+            }
+            .buttonStyle(.borderless)
+            .font(.caption)
+        } label: {
+            Text("数字令牌（\(design.numberTokens.count)）")
                 .font(.subheadline.weight(.medium))
         }
     }

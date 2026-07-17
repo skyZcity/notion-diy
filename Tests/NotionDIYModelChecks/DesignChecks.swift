@@ -25,6 +25,7 @@ func runDesignChecks() throws {
     try checkDesignTokenResolve()
     try checkDesignComponentExpand()
     try checkDesignComponentVariantExpand()
+    try checkDesignNumberTokenResolve()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -545,5 +546,29 @@ func checkDesignComponentVariantExpand() throws {
         throw CheckFailure(description: "duplicate variant names should fail")
     case .failure(let error):
         try check(error == .duplicateVariantName("Destructive"), "expected duplicateVariantName")
+    }
+}
+
+func checkDesignNumberTokenResolve() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Numbers")
+    try check(document.numberTokens.contains { $0.name == "space.md" }, "sample has space.md")
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let title = presented.root.children.first { $0.name == "Title" }
+    try check(title?.fontSize == 28, "font.lg resolves on title")
+    try check(title?.x == 16, "space.md resolves on title x")
+    try check(title?.fontSizeToken == nil, "number token refs cleared after resolve")
+
+    let button = presented.root.children.first { $0.name == "Button" }
+    try check(button?.width == 342, "button.width resolves on instance")
+    let background = button?.children.first { $0.name == "Background" }
+    try check(background?.cornerRadius == 8, "radius.md resolves inside component")
+
+    var dup = document
+    dup.numberTokens.append(DesignNumberToken(name: "space.md", value: 1))
+    switch dup.validate() {
+    case .success:
+        throw CheckFailure(description: "duplicate number token names should fail")
+    case .failure(let error):
+        try check(error == .duplicateNumberTokenName("space.md"), "expected duplicateNumberTokenName")
     }
 }

@@ -13,6 +13,18 @@ public struct DesignToken: Identifiable, Equatable, Sendable, Codable {
     }
 }
 
+public struct DesignNumberToken: Identifiable, Equatable, Sendable, Codable {
+    public var id: UUID
+    public var name: String
+    public var value: Double
+
+    public init(id: UUID = UUID(), name: String, value: Double) {
+        self.id = id
+        self.name = name
+        self.value = value
+    }
+}
+
 public enum DesignTokenResolver {
     public static let referencePrefix = "$"
 
@@ -39,17 +51,62 @@ public enum DesignTokenResolver {
         return tokens.first { $0.name == name }?.color ?? trimmed
     }
 
-    /// Returns a document copy whose node fills are concrete colors (token refs expanded).
+    public static func resolveNumber(
+        _ reference: String?,
+        tokens: [DesignNumberToken]
+    ) -> Double? {
+        guard let reference else { return nil }
+        let trimmed = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let name = tokenName(fromReference: trimmed) else { return nil }
+        return tokens.first { $0.name == name }?.value
+    }
+
+    /// Returns a document copy whose node fills and numeric token refs are concrete values.
     public static func resolvedDocument(_ document: DesignDocument) -> DesignDocument {
         var copy = document
-        copy.root = resolveNode(document.root, tokens: document.tokens)
+        copy.root = resolveNode(
+            document.root,
+            colorTokens: document.tokens,
+            numberTokens: document.numberTokens
+        )
         return copy
     }
 
-    private static func resolveNode(_ node: DesignNode, tokens: [DesignToken]) -> DesignNode {
+    private static func resolveNode(
+        _ node: DesignNode,
+        colorTokens: [DesignToken],
+        numberTokens: [DesignNumberToken]
+    ) -> DesignNode {
         var next = node
-        next.fill = resolveColor(node.fill, tokens: tokens)
-        next.children = node.children.map { resolveNode($0, tokens: tokens) }
+        next.fill = resolveColor(node.fill, tokens: colorTokens)
+        if let value = resolveNumber(node.xToken, tokens: numberTokens) {
+            next.x = value
+        }
+        if let value = resolveNumber(node.yToken, tokens: numberTokens) {
+            next.y = value
+        }
+        if let value = resolveNumber(node.widthToken, tokens: numberTokens) {
+            next.width = value
+        }
+        if let value = resolveNumber(node.heightToken, tokens: numberTokens) {
+            next.height = value
+        }
+        if let value = resolveNumber(node.fontSizeToken, tokens: numberTokens) {
+            next.fontSize = value
+        }
+        if let value = resolveNumber(node.cornerRadiusToken, tokens: numberTokens) {
+            next.cornerRadius = value
+        }
+        // Clear refs after applying so export JSON stays renderer-friendly.
+        next.xToken = nil
+        next.yToken = nil
+        next.widthToken = nil
+        next.heightToken = nil
+        next.fontSizeToken = nil
+        next.cornerRadiusToken = nil
+        next.children = node.children.map {
+            resolveNode($0, colorTokens: colorTokens, numberTokens: numberTokens)
+        }
         return next
     }
 }

@@ -1052,6 +1052,57 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
+    func upsertDesignNumberToken(name: String, value: Double, tokenID: UUID? = nil) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedName.isEmpty else {
+                    return .failure(.emptyTitle)
+                }
+                if let tokenID,
+                   let index = document.numberTokens.firstIndex(where: { $0.id == tokenID })
+                {
+                    document.numberTokens[index].name = trimmedName
+                    document.numberTokens[index].value = value
+                } else if let index = document.numberTokens.firstIndex(where: { $0.name == trimmedName }) {
+                    document.numberTokens[index].value = value
+                } else {
+                    document.numberTokens.append(DesignNumberToken(name: trimmedName, value: value))
+                }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
+    func deleteDesignNumberToken(tokenID: UUID) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.numberTokens.removeAll { $0.id == tokenID }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
     func upsertDesignComponent(name: String, root: DesignNode, componentID: UUID? = nil) {
         guard let designID = selectedPageDesignID else { return }
         apply(
@@ -1199,6 +1250,9 @@ final class ProjectWorkspaceStore: ObservableObject {
                     )
                     for token in sample.tokens where !document.tokens.contains(where: { $0.name == token.name }) {
                         document.tokens.append(DesignToken(name: token.name, color: token.color))
+                    }
+                    for token in sample.numberTokens where !document.numberTokens.contains(where: { $0.name == token.name }) {
+                        document.numberTokens.append(DesignNumberToken(name: token.name, value: token.value))
                     }
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
