@@ -247,9 +247,20 @@ final class ProjectWorkspaceStore: ObservableObject {
                     return .failure(.targetNotFound)
                 }
                 let now = Date()
-                document.properties.append(
-                    DatabaseProperty(name: name, type: type, position: document.properties.count)
-                )
+                let property: DatabaseProperty
+                if type == .select {
+                    property = DatabaseProperty.makeSelect(
+                        name: name,
+                        position: document.properties.count
+                    )
+                } else {
+                    property = DatabaseProperty(
+                        name: name,
+                        type: type,
+                        position: document.properties.count
+                    )
+                }
+                document.properties.append(property)
                 document.updatedAt = now
                 state.databaseDocuments[databaseID] = document
                 return .success(dirtyManifest: false)
@@ -331,7 +342,9 @@ final class ProjectWorkspaceStore: ObservableObject {
                     return .failure(.targetNotFound)
                 }
                 if let propertyID {
-                    guard document.properties.contains(where: { $0.id == propertyID && $0.type == .checkbox })
+                    guard document.properties.contains(where: {
+                        $0.id == propertyID && ($0.type == .checkbox || $0.type == .select)
+                    })
                     else {
                         return .failure(.targetNotFound)
                     }

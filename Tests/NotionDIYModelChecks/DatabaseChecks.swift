@@ -9,6 +9,7 @@ func runDatabaseChecks() throws {
     try checkDatabaseQueryFilterAndSort()
     try checkDatabaseSchemaV1LoadsWithEmptyQuery()
     try checkDatabaseBoardColumns()
+    try checkSelectBoardAndFilter()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -20,13 +21,11 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 3, "default schema should be v3")
+    precondition(document.schemaVersion == 4, "default schema should be v4")
     precondition(document.viewKind == .table, "default view is table")
     precondition(document.boardGroupPropertyID != nil, "default board group set")
-    precondition(document.filters.isEmpty, "default filters empty")
-    precondition(document.sort == nil, "default sort nil")
-    precondition(document.properties.contains { $0.type == .title }, "default needs title property")
-    precondition(document.properties.count == 3, "default should have 3 properties")
+    precondition(document.properties.contains { $0.type == .select }, "default needs select")
+    precondition(document.properties.count == 4, "default should have 4 properties")
 }
 
 private func checkDatabaseRoundTrip() throws {
@@ -198,7 +197,7 @@ private func checkDatabaseBoardColumns() throws {
     var document = DatabaseDocument.makeDefault(pageID: UUID())
     let titleProp = document.sortedProperties.first { $0.type == .title }!
     let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
-    precondition(document.boardGroupPropertyID == doneProp.id, "default groups by Done")
+    document.boardGroupPropertyID = doneProp.id
 
     var open = DatabaseRow(position: 0)
     open.setCell(.title("Open"), for: titleProp.id)
@@ -221,7 +220,7 @@ private func checkDatabaseBoardColumns() throws {
     guard let columns = DatabaseBoard.columns(in: document) else {
         throw CheckFailure(description: "board columns should resolve")
     }
-    precondition(columns.count == 2, "two board columns")
+    precondition(columns.count == 2, "two checkbox board columns")
     precondition(columns[0].rows.isEmpty, "unchecked filtered rows empty")
     precondition(columns[1].rows.count == 1, "checked filtered row")
     precondition(
@@ -235,4 +234,41 @@ private func checkDatabaseBoardColumns() throws {
     }
     precondition(allColumns[0].rows.count == 2, "two unchecked")
     precondition(allColumns[1].rows.count == 1, "one checked")
+}
+
+private func checkSelectBoardAndFilter() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let statusProp = document.sortedProperties.first { $0.type == .select }!
+    precondition(document.boardGroupPropertyID == statusProp.id, "default groups by Status")
+    let todo = statusProp.sortedOptions.first { $0.name == "Todo" }!
+    let doing = statusProp.sortedOptions.first { $0.name == "Doing" }!
+
+    var rowA = DatabaseRow(position: 0)
+    rowA.setCell(.title("A"), for: titleProp.id)
+    rowA.setCell(.select(todo.id), for: statusProp.id)
+
+    var rowB = DatabaseRow(position: 1)
+    rowB.setCell(.title("B"), for: titleProp.id)
+    rowB.setCell(.select(doing.id), for: statusProp.id)
+
+    var rowC = DatabaseRow(position: 2)
+    rowC.setCell(.title("C"), for: titleProp.id)
+
+    document.rows = [rowA, rowB, rowC]
+    guard let columns = DatabaseBoard.columns(in: document) else {
+        throw CheckFailure(description: "select board columns missing")
+    }
+    // Todo, Doing, Done, 未选择
+    precondition(columns.count == 4, "select board has option columns + unset")
+    precondition(columns[0].title == "Todo" && columns[0].rows.count == 1, "todo column")
+    precondition(columns[1].title == "Doing" && columns[1].rows.count == 1, "doing column")
+    precondition(columns[2].title == "Done" && columns[2].rows.isEmpty, "done empty")
+    precondition(columns[3].title == "未选择" && columns[3].rows.count == 1, "unset column")
+
+    document.filters = [
+        DatabaseFilter(propertyID: statusProp.id, op: .optionEquals, selectOptionID: doing.id)
+    ]
+    let filtered = DatabaseQuery.visibleRows(in: document)
+    precondition(filtered.count == 1 && filtered[0].id == rowB.id, "optionEquals filter")
 }

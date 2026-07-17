@@ -97,6 +97,9 @@ struct DatabaseTableView: View {
                     Button("勾选列") {
                         store.addDatabaseProperty(name: "Checkbox", type: .checkbox)
                     }
+                    Button("选择列") {
+                        store.addDatabaseProperty(name: "Status", type: .select)
+                    }
                 } label: {
                     Label("添加列", systemImage: "plus.rectangle.on.rectangle")
                 }
@@ -208,6 +211,27 @@ struct DatabaseTableView: View {
                             DatabaseFilter(propertyID: property.id, op: .isUnchecked)
                         ])
                     }
+                case .select:
+                    ForEach(property.sortedOptions) { option in
+                        Button("\(property.name) = \(option.name)") {
+                            store.setDatabaseFilters([
+                                DatabaseFilter(
+                                    propertyID: property.id,
+                                    op: .optionEquals,
+                                    selectOptionID: option.id
+                                )
+                            ])
+                        }
+                    }
+                    Button("\(property.name) 未选择") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(
+                                propertyID: property.id,
+                                op: .optionEquals,
+                                selectOptionID: nil
+                            )
+                        ])
+                    }
                 }
             }
             if !document.filters.isEmpty {
@@ -274,6 +298,15 @@ struct DatabaseTableView: View {
                 parts.append("\(name) 已勾选")
             case .isUnchecked:
                 parts.append("\(name) 未勾选")
+            case .optionEquals:
+                if let optionID = filter.selectOptionID,
+                   let property = properties.first(where: { $0.id == filter.propertyID }),
+                   let optionName = property.options.first(where: { $0.id == optionID })?.name
+                {
+                    parts.append("\(name) = \(optionName)")
+                } else {
+                    parts.append("\(name) 未选择")
+                }
             }
         }
         if let sort = document.sort {
@@ -304,6 +337,8 @@ struct DatabaseTableView: View {
             return 72
         case .number:
             return 100
+        case .select:
+            return 140
         case .title, .text:
             return 160
         }
@@ -356,6 +391,29 @@ struct DatabaseTableView: View {
             )
             .labelsHidden()
             .toggleStyle(.checkbox)
+        case .select:
+            Picker(
+                "",
+                selection: Binding(
+                    get: { value.selectOptionID.map(\.uuidString) ?? "" },
+                    set: { raw in
+                        let optionID = UUID(uuidString: raw)
+                        store.updateDatabaseCell(
+                            rowID: row.id,
+                            propertyID: property.id,
+                            value: .select(optionID)
+                        )
+                    }
+                )
+            ) {
+                Text("未选择").tag("")
+                ForEach(property.sortedOptions) { option in
+                    Text(option.name).tag(option.id.uuidString)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(maxWidth: 140, alignment: .leading)
         }
     }
 }

@@ -5,6 +5,19 @@ public enum DatabasePropertyType: String, Codable, Equatable, Sendable, CaseIter
     case text
     case number
     case checkbox
+    case select
+}
+
+public struct DatabaseSelectOption: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var position: Int
+
+    public init(id: UUID = UUID(), name: String, position: Int) {
+        self.id = id
+        self.name = name
+        self.position = position
+    }
 }
 
 public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
@@ -12,17 +25,53 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var type: DatabasePropertyType
     public var position: Int
+    /// Used when `type == .select`; ignored otherwise.
+    public var options: [DatabaseSelectOption]
 
     public init(
         id: UUID = UUID(),
         name: String,
         type: DatabasePropertyType,
-        position: Int
+        position: Int,
+        options: [DatabaseSelectOption] = []
     ) {
         self.id = id
         self.name = name
         self.type = type
         self.position = position
+        self.options = options
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, type, position, options
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        type = try container.decode(DatabasePropertyType.self, forKey: .type)
+        position = try container.decode(Int.self, forKey: .position)
+        options = try container.decodeIfPresent([DatabaseSelectOption].self, forKey: .options) ?? []
+    }
+
+    public var sortedOptions: [DatabaseSelectOption] {
+        options.sorted {
+            if $0.position != $1.position { return $0.position < $1.position }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    public static func makeSelect(
+        id: UUID = UUID(),
+        name: String,
+        position: Int,
+        optionNames: [String] = ["Todo", "Doing", "Done"]
+    ) -> DatabaseProperty {
+        let options = optionNames.enumerated().map { index, optionName in
+            DatabaseSelectOption(name: optionName, position: index)
+        }
+        return DatabaseProperty(id: id, name: name, type: .select, position: position, options: options)
     }
 }
 
@@ -31,11 +80,18 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
     public var text: String?
     public var number: Double?
     public var checkbox: Bool?
+    public var selectOptionID: UUID?
 
-    public init(text: String? = nil, number: Double? = nil, checkbox: Bool? = nil) {
+    public init(
+        text: String? = nil,
+        number: Double? = nil,
+        checkbox: Bool? = nil,
+        selectOptionID: UUID? = nil
+    ) {
         self.text = text
         self.number = number
         self.checkbox = checkbox
+        self.selectOptionID = selectOptionID
     }
 
     public static let empty = DatabaseCellValue()
@@ -54,6 +110,10 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
 
     public static func checkbox(_ value: Bool) -> DatabaseCellValue {
         DatabaseCellValue(checkbox: value)
+    }
+
+    public static func select(_ optionID: UUID?) -> DatabaseCellValue {
+        DatabaseCellValue(selectOptionID: optionID)
     }
 }
 
@@ -95,10 +155,12 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
     case missingTitleProperty
     case duplicatePropertyID(UUID)
     case duplicateRowID(UUID)
+    case selectMissingOptions(UUID)
+    case duplicateSelectOptionID(UUID)
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
     public var schemaVersion: Int
     public let id: UUID
@@ -111,7 +173,7 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
     public var sort: DatabaseSort?
     /// Persisted presentation mode.
     public var viewKind: DatabaseViewKind
-    /// Preferred checkbox property for board columns; falls back to first checkbox.
+    /// Preferred checkbox/select property for board columns.
     public var boardGroupPropertyID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
@@ -178,20 +240,23 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
     ) -> DatabaseDocument {
         let titleID = UUID()
         let notesID = UUID()
+        let statusID = UUID()
         let doneID = UUID()
+        let status = DatabaseProperty.makeSelect(id: statusID, name: "Status", position: 1)
         return DatabaseDocument(
             id: id,
             pageID: pageID,
             properties: [
                 DatabaseProperty(id: titleID, name: "Name", type: .title, position: 0),
-                DatabaseProperty(id: notesID, name: "Notes", type: .text, position: 1),
-                DatabaseProperty(id: doneID, name: "Done", type: .checkbox, position: 2)
+                status,
+                DatabaseProperty(id: notesID, name: "Notes", type: .text, position: 2),
+                DatabaseProperty(id: doneID, name: "Done", type: .checkbox, position: 3)
             ],
             rows: [],
             filters: [],
             sort: nil,
             viewKind: .table,
-            boardGroupPropertyID: doneID,
+            boardGroupPropertyID: statusID,
             createdAt: now,
             updatedAt: now
         )
@@ -227,6 +292,17 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         for property in properties {
             if !seenPropertyIDs.insert(property.id).inserted {
                 return .failure(.duplicatePropertyID(property.id))
+            }
+            if property.type == .select {
+                guard !property.options.isEmpty else {
+                    return .failure(.selectMissingOptions(property.id))
+                }
+                var seenOptionIDs = Set<UUID>()
+                for option in property.options {
+                    if !seenOptionIDs.insert(option.id).inserted {
+                        return .failure(.duplicateSelectOptionID(option.id))
+                    }
+                }
             }
         }
 

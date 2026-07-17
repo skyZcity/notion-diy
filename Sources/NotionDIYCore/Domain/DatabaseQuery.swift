@@ -5,6 +5,7 @@ public enum DatabaseFilterOperator: String, Codable, Equatable, Sendable {
     case equals
     case isChecked
     case isUnchecked
+    case optionEquals
 }
 
 public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
@@ -13,19 +14,22 @@ public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
     public var op: DatabaseFilterOperator
     public var textValue: String?
     public var numberValue: Double?
+    public var selectOptionID: UUID?
 
     public init(
         id: UUID = UUID(),
         propertyID: UUID,
         op: DatabaseFilterOperator,
         textValue: String? = nil,
-        numberValue: Double? = nil
+        numberValue: Double? = nil,
+        selectOptionID: UUID? = nil
     ) {
         self.id = id
         self.propertyID = propertyID
         self.op = op
         self.textValue = textValue
         self.numberValue = numberValue
+        self.selectOptionID = selectOptionID
     }
 }
 
@@ -62,7 +66,7 @@ public enum DatabaseQuery {
             let comparison = compare(
                 lhs: lhs.cell(for: property.id),
                 rhs: rhs.cell(for: property.id),
-                type: property.type
+                property: property
             )
             if comparison == .orderedSame {
                 if lhs.position != rhs.position { return lhs.position < rhs.position }
@@ -101,18 +105,20 @@ public enum DatabaseQuery {
         case .isUnchecked:
             guard property.type == .checkbox else { return true }
             return cell.checkbox != true
+        case .optionEquals:
+            guard property.type == .select else { return true }
+            return cell.selectOptionID == filter.selectOptionID
         }
     }
 
     private static func compare(
         lhs: DatabaseCellValue,
         rhs: DatabaseCellValue,
-        type: DatabasePropertyType
+        property: DatabaseProperty
     ) -> ComparisonResult {
-        switch type {
+        switch property.type {
         case .title, .text:
-            let left = (lhs.text ?? "").localizedStandardCompare(rhs.text ?? "")
-            return left
+            return (lhs.text ?? "").localizedStandardCompare(rhs.text ?? "")
         case .number:
             switch (lhs.number, rhs.number) {
             case (nil, nil):
@@ -131,6 +137,15 @@ public enum DatabaseQuery {
             let r = rhs.checkbox == true
             if l == r { return .orderedSame }
             return l ? .orderedDescending : .orderedAscending
+        case .select:
+            let leftName = optionName(for: lhs.selectOptionID, in: property) ?? ""
+            let rightName = optionName(for: rhs.selectOptionID, in: property) ?? ""
+            return leftName.localizedStandardCompare(rightName)
         }
+    }
+
+    private static func optionName(for optionID: UUID?, in property: DatabaseProperty) -> String? {
+        guard let optionID else { return nil }
+        return property.options.first { $0.id == optionID }?.name
     }
 }

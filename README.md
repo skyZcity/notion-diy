@@ -15,14 +15,15 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M3-1**：最小本地数据库（`databaseID` + `databases/*.json` + 表格视图；title/text/number/checkbox）
 - **M3-2**：数据库默认筛选与单列排序（schema v2；`DatabaseQuery`）
 - **M3-3**：数据库看板视图（schema v3；按勾选列分栏，表格/看板切换）
+- **M3-4**：Select 属性与多状态看板（schema v4；`optionEquals` 筛选）
 
 **未做（后续大阶段，见产品设计）：**
 
 - M2 剩余：组件/变体/令牌、过渡动画
-- **M3** 剩余：日历、多视图命名、select/公式与关联
+- **M3** 剩余：日历、命名多视图、公式与关联
 - **M4**：模板生态、插件、高级发布
 
-当前主分支已覆盖「需求笔记 → AI 生成画板 → 多设备预览 → 导出可点原型 → 数据库表/筛选/看板」的第一版产品闭环。
+当前主分支已覆盖「需求笔记 → AI 生成画板 → 多设备预览 → 导出可点原型 → 数据库表/筛选/select 看板」的第一版产品闭环。
 
 ## 文档
 
@@ -63,6 +64,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M3-2 实施计划](docs/superpowers/plans/2026-07-17-m3-2-database-filter-sort.md)
 - [M3-3 看板视图设计](docs/superpowers/specs/2026-07-17-m3-3-database-board-design.md)
 - [M3-3 实施计划](docs/superpowers/plans/2026-07-17-m3-3-database-board.md)
+- [M3-4 Select 属性设计](docs/superpowers/specs/2026-07-17-m3-4-select-property-design.md)
+- [M3-4 实施计划](docs/superpowers/plans/2026-07-17-m3-4-select-property.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
