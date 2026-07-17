@@ -178,6 +178,10 @@ public enum DatabaseQuery {
                 if left > right { return .orderedDescending }
                 return .orderedSame
             }
+        case .relation:
+            let left = lhs.relatedRowIDs.map(\.uuidString).joined(separator: ",")
+            let right = rhs.relatedRowIDs.map(\.uuidString).joined(separator: ",")
+            return left.localizedStandardCompare(right)
         }
     }
 

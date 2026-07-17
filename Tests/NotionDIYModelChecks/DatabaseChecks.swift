@@ -14,6 +14,7 @@ func runDatabaseChecks() throws {
     try checkSelectOptionMutation()
     try checkNamedViews()
     try checkBoardCardMove()
+    try checkRelationProperty()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -23,7 +24,7 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 8, "default schema should be v8")
+    precondition(document.schemaVersion == 9, "default schema should be v9")
     precondition(document.properties.contains { $0.type == .date }, "default needs date")
     precondition(document.properties.contains { $0.type == .select }, "default needs select")
     precondition(document.properties.count == 5, "default should have 5 properties")
@@ -371,4 +372,56 @@ private func checkBoardCardMove() throws {
         in: &document
     )
     precondition(!rejected, "type mismatch move should fail")
+}
+
+private func checkRelationProperty() throws {
+    var document = DatabaseDocument.makeDefault(
+        id: UUID(uuidString: "00000000-0000-0000-0000-0000000000db")!,
+        pageID: UUID()
+    )
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let relation = DatabaseProperty.makeRelation(
+        name: "Blocked By",
+        position: document.properties.count,
+        relatedDatabaseID: document.id
+    )
+    document.properties.append(relation)
+
+    var alpha = DatabaseRow(position: 0)
+    alpha.setCell(.title("Alpha"), for: titleProp.id)
+    var beta = DatabaseRow(position: 1)
+    beta.setCell(.title("Beta"), for: titleProp.id)
+    document.rows = [alpha, beta]
+
+    let toggled = DatabaseRelation.toggle(rowID: beta.id, in: [])
+    precondition(toggled == [beta.id])
+    alpha.setCell(.relation(toggled), for: relation.id)
+    document.rows[0] = alpha
+
+    let summary = DatabaseRelation.summaryLabel(
+        relatedRowIDs: alpha.cell(for: relation.id).relatedRowIDs,
+        target: document
+    )
+    precondition(summary == "Beta", "summary should use related title")
+
+    let again = DatabaseRelation.toggle(rowID: beta.id, in: toggled)
+    precondition(again.isEmpty, "toggle off")
+
+    let data = try JSONEncoder.projectEncoder.encode(document)
+    let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
+    precondition(decoded.schemaVersion == 9)
+    precondition(decoded.properties.contains { $0.type == .relation && $0.relatedDatabaseID == document.id })
+    precondition(decoded.rows[0].cell(for: relation.id).relatedRowIDs == [beta.id])
+
+    // Schema v8 payloads without relatedRowIDs still decode.
+    var legacy = document
+    legacy.schemaVersion = 8
+    legacy.properties.removeAll { $0.type == .relation }
+    legacy.rows[0].setCell(.title("Alpha"), for: titleProp.id)
+    let legacyData = try JSONEncoder.projectEncoder.encode(legacy)
+    var legacyJSON = try JSONSerialization.jsonObject(with: legacyData) as! [String: Any]
+    legacyJSON["schemaVersion"] = 8
+    let rewritten = try JSONSerialization.data(withJSONObject: legacyJSON)
+    let migrated = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: rewritten)
+    precondition(migrated.rows[0].cell(for: titleProp.id).relatedRowIDs.isEmpty)
 }

@@ -59,6 +59,34 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.databaseDocuments[databaseID]
     }
 
+    struct RelationTargetDatabase: Identifiable {
+        var id: UUID { databaseID }
+        let databaseID: UUID
+        let title: String
+    }
+
+    /// Other databases in the project (excludes the selected one) for cross-DB relation columns.
+    var relationTargetDatabases: [RelationTargetDatabase] {
+        guard let selectedID = selectedPageDatabaseID else { return [] }
+        return session.state.manifest.pages.compactMap { page in
+            guard let databaseID = page.databaseID, databaseID != selectedID else { return nil }
+            guard session.state.databaseDocuments[databaseID] != nil else { return nil }
+            return RelationTargetDatabase(databaseID: databaseID, title: page.title)
+        }
+        .sorted {
+            if $0.title != $1.title {
+                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+            return $0.databaseID.uuidString < $1.databaseID.uuidString
+        }
+    }
+
+    func relationTargetDocument(for property: DatabaseProperty) -> DatabaseDocument? {
+        guard let document = selectedDatabaseDocument else { return nil }
+        let targetID = DatabaseRelation.resolvedTargetDatabaseID(for: property, in: document)
+        return session.state.databaseDocuments[targetID]
+    }
+
     var selectedDatabaseIssue: ProjectIssue? {
         guard let selectedPageID, let databaseID = selectedPageDatabaseID else { return nil }
         return session.state.databaseIssues[databaseID] ?? session.state.pageIssues[selectedPageID]
@@ -344,7 +372,11 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
-    func addDatabaseProperty(name: String, type: DatabasePropertyType) {
+    func addDatabaseProperty(
+        name: String,
+        type: DatabasePropertyType,
+        relatedDatabaseID: UUID? = nil
+    ) {
         guard type != .title, let databaseID = selectedPageDatabaseID else { return }
         apply(
             { state in
@@ -368,6 +400,12 @@ final class ProjectWorkspaceStore: ObservableObject {
                     if document.calendarDatePropertyID == nil {
                         document.calendarDatePropertyID = property.id
                     }
+                case .relation:
+                    property = DatabaseProperty.makeRelation(
+                        name: name,
+                        position: document.properties.count,
+                        relatedDatabaseID: relatedDatabaseID ?? databaseID
+                    )
                 default:
                     property = DatabaseProperty(
                         name: name,
@@ -378,6 +416,42 @@ final class ProjectWorkspaceStore: ObservableObject {
                 document.properties.append(property)
                 document.updatedAt = now
                 document.syncWorkingStateToActiveView()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func toggleDatabaseRelation(
+        rowID: UUID,
+        propertyID: UUID,
+        relatedRowID: UUID
+    ) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID],
+                      let property = document.properties.first(where: {
+                          $0.id == propertyID && $0.type == .relation
+                      }),
+                      let rowIndex = document.rows.firstIndex(where: { $0.id == rowID })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                let targetID = DatabaseRelation.resolvedTargetDatabaseID(for: property, in: document)
+                guard state.databaseDocuments[targetID] != nil else {
+                    return .failure(.targetNotFound)
+                }
+                // Disallow linking a row to itself in self-relations.
+                if targetID == databaseID, relatedRowID == rowID {
+                    return .failure(.targetNotFound)
+                }
+                let now = Date()
+                let current = document.rows[rowIndex].cell(for: propertyID).relatedRowIDs
+                let updated = DatabaseRelation.toggle(rowID: relatedRowID, in: current)
+                document.rows[rowIndex].setCell(.relation(updated), for: propertyID, now: now)
+                document.updatedAt = now
                 state.databaseDocuments[databaseID] = document
                 return .success(dirtyManifest: false)
             },

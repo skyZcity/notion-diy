@@ -7,6 +7,7 @@ public enum DatabasePropertyType: String, Codable, Equatable, Sendable, CaseIter
     case checkbox
     case select
     case date
+    case relation
 }
 
 public struct DatabaseSelectOption: Identifiable, Codable, Equatable, Sendable {
@@ -28,23 +29,27 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
     public var position: Int
     /// Used when `type == .select`; ignored otherwise.
     public var options: [DatabaseSelectOption]
+    /// Target database for `.relation`. `nil` means the owning database (self-relation).
+    public var relatedDatabaseID: UUID?
 
     public init(
         id: UUID = UUID(),
         name: String,
         type: DatabasePropertyType,
         position: Int,
-        options: [DatabaseSelectOption] = []
+        options: [DatabaseSelectOption] = [],
+        relatedDatabaseID: UUID? = nil
     ) {
         self.id = id
         self.name = name
         self.type = type
         self.position = position
         self.options = options
+        self.relatedDatabaseID = relatedDatabaseID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, type, position, options
+        case id, name, type, position, options, relatedDatabaseID
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,6 +59,7 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         type = try container.decode(DatabasePropertyType.self, forKey: .type)
         position = try container.decode(Int.self, forKey: .position)
         options = try container.decodeIfPresent([DatabaseSelectOption].self, forKey: .options) ?? []
+        relatedDatabaseID = try container.decodeIfPresent(UUID.self, forKey: .relatedDatabaseID)
     }
 
     public var sortedOptions: [DatabaseSelectOption] {
@@ -74,6 +80,21 @@ public struct DatabaseProperty: Identifiable, Codable, Equatable, Sendable {
         }
         return DatabaseProperty(id: id, name: name, type: .select, position: position, options: options)
     }
+
+    public static func makeRelation(
+        id: UUID = UUID(),
+        name: String,
+        position: Int,
+        relatedDatabaseID: UUID?
+    ) -> DatabaseProperty {
+        DatabaseProperty(
+            id: id,
+            name: name,
+            type: .relation,
+            position: position,
+            relatedDatabaseID: relatedDatabaseID
+        )
+    }
 }
 
 /// Cell payload; interpret fields according to the property's `DatabasePropertyType`.
@@ -83,19 +104,37 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
     public var checkbox: Bool?
     public var selectOptionID: UUID?
     public var date: Date?
+    /// Used when property type is `.relation`.
+    public var relatedRowIDs: [UUID]
 
     public init(
         text: String? = nil,
         number: Double? = nil,
         checkbox: Bool? = nil,
         selectOptionID: UUID? = nil,
-        date: Date? = nil
+        date: Date? = nil,
+        relatedRowIDs: [UUID] = []
     ) {
         self.text = text
         self.number = number
         self.checkbox = checkbox
         self.selectOptionID = selectOptionID
         self.date = date
+        self.relatedRowIDs = relatedRowIDs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case text, number, checkbox, selectOptionID, date, relatedRowIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        text = try container.decodeIfPresent(String.self, forKey: .text)
+        number = try container.decodeIfPresent(Double.self, forKey: .number)
+        checkbox = try container.decodeIfPresent(Bool.self, forKey: .checkbox)
+        selectOptionID = try container.decodeIfPresent(UUID.self, forKey: .selectOptionID)
+        date = try container.decodeIfPresent(Date.self, forKey: .date)
+        relatedRowIDs = try container.decodeIfPresent([UUID].self, forKey: .relatedRowIDs) ?? []
     }
 
     public static let empty = DatabaseCellValue()
@@ -122,6 +161,10 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
 
     public static func date(_ value: Date?) -> DatabaseCellValue {
         DatabaseCellValue(date: value)
+    }
+
+    public static func relation(_ rowIDs: [UUID]) -> DatabaseCellValue {
+        DatabaseCellValue(relatedRowIDs: DatabaseRelation.normalizedRowIDs(rowIDs))
     }
 }
 
@@ -197,7 +240,7 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 8
+    public static let currentSchemaVersion = 9
 
     public var schemaVersion: Int
     public let id: UUID

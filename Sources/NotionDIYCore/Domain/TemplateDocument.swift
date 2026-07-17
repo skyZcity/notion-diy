@@ -111,7 +111,10 @@ public enum TemplateMaterializer {
                     name: property.name,
                     type: property.type,
                     position: property.position,
-                    options: options
+                    options: options,
+                    relatedDatabaseID: property.relatedDatabaseID.map { oldTarget in
+                        oldTarget == source.id ? id : oldTarget
+                    }
                 )
             )
         }

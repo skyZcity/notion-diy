@@ -118,6 +118,20 @@ struct DatabaseTableView: View {
                     Button("勾选列") { store.addDatabaseProperty(name: "Checkbox", type: .checkbox) }
                     Button("选择列") { store.addDatabaseProperty(name: "Status", type: .select) }
                     Button("日期列") { store.addDatabaseProperty(name: "Due", type: .date) }
+                    Menu("关联列") {
+                        Button("本库") {
+                            store.addDatabaseProperty(name: "Related", type: .relation)
+                        }
+                        ForEach(store.relationTargetDatabases) { target in
+                            Button(target.title) {
+                                store.addDatabaseProperty(
+                                    name: "Related",
+                                    type: .relation,
+                                    relatedDatabaseID: target.databaseID
+                                )
+                            }
+                        }
+                    }
                     let selectProperties = properties.filter { $0.type == .select }
                     if !selectProperties.isEmpty {
                         Divider()
@@ -317,6 +331,8 @@ struct DatabaseTableView: View {
                             )
                         ])
                     }
+                case .relation:
+                    EmptyView()
                 }
             }
             if !document.filters.isEmpty {
@@ -421,6 +437,7 @@ struct DatabaseTableView: View {
         case .number: return 100
         case .select: return 140
         case .date: return 150
+        case .relation: return 180
         case .title, .text: return 160
         }
     }
@@ -509,6 +526,56 @@ struct DatabaseTableView: View {
                     .font(.caption)
                 }
             }
+        case .relation:
+            relationCell(row: row, property: property, value: value)
         }
+    }
+
+    @ViewBuilder
+    private func relationCell(
+        row: DatabaseRow,
+        property: DatabaseProperty,
+        value: DatabaseCellValue
+    ) -> some View {
+        let target = store.relationTargetDocument(for: property)
+        let linked = Set(value.relatedRowIDs)
+        let document = store.selectedDatabaseDocument
+        Menu {
+            if let target, let document {
+                let isSelf = DatabaseRelation.isSelfRelation(property: property, in: document)
+                let candidates = target.sortedRows.filter { candidate in
+                    !(isSelf && candidate.id == row.id)
+                }
+                if candidates.isEmpty {
+                    Text("目标库暂无行")
+                } else {
+                    ForEach(candidates) { candidate in
+                        Button {
+                            store.toggleDatabaseRelation(
+                                rowID: row.id,
+                                propertyID: property.id,
+                                relatedRowID: candidate.id
+                            )
+                        } label: {
+                            if linked.contains(candidate.id) {
+                                Label(
+                                    DatabaseBoard.cardTitle(for: candidate, in: target),
+                                    systemImage: "checkmark"
+                                )
+                            } else {
+                                Text(DatabaseBoard.cardTitle(for: candidate, in: target))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text("目标库缺失")
+            }
+        } label: {
+            Text(DatabaseRelation.summaryLabel(relatedRowIDs: value.relatedRowIDs, target: target))
+                .lineLimit(1)
+                .frame(maxWidth: 180, alignment: .leading)
+        }
+        .menuStyle(.borderlessButton)
     }
 }
