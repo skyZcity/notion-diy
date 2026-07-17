@@ -307,6 +307,44 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
+    func setDatabaseViewKind(_ viewKind: DatabaseViewKind) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.viewKind = viewKind
+                document.updatedAt = Date()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func setBoardGroupPropertyID(_ propertyID: UUID?) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                if let propertyID {
+                    guard document.properties.contains(where: { $0.id == propertyID && $0.type == .checkbox })
+                    else {
+                        return .failure(.targetNotFound)
+                    }
+                }
+                document.boardGroupPropertyID = propertyID
+                document.updatedAt = Date()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
     func renamePage(id: UUID, newTitle: String) {
         apply {
             ProjectCommands.renamePage(id: id, newTitle: newTitle, in: &$0)

@@ -98,17 +98,21 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public var schemaVersion: Int
     public let id: UUID
     public var pageID: UUID
     public var properties: [DatabaseProperty]
     public var rows: [DatabaseRow]
-    /// AND-combined filters for the default table view.
+    /// AND-combined filters for the default table/board view.
     public var filters: [DatabaseFilter]
-    /// Optional single-column sort for the default table view.
+    /// Optional single-column sort for the default table/board view.
     public var sort: DatabaseSort?
+    /// Persisted presentation mode.
+    public var viewKind: DatabaseViewKind
+    /// Preferred checkbox property for board columns; falls back to first checkbox.
+    public var boardGroupPropertyID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -120,6 +124,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         rows: [DatabaseRow] = [],
         filters: [DatabaseFilter] = [],
         sort: DatabaseSort? = nil,
+        viewKind: DatabaseViewKind = .table,
+        boardGroupPropertyID: UUID? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -130,6 +136,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         self.rows = rows
         self.filters = filters
         self.sort = sort
+        self.viewKind = viewKind
+        self.boardGroupPropertyID = boardGroupPropertyID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -142,6 +150,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         case rows
         case filters
         case sort
+        case viewKind
+        case boardGroupPropertyID
         case createdAt
         case updatedAt
     }
@@ -155,6 +165,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         rows = try container.decode([DatabaseRow].self, forKey: .rows)
         filters = try container.decodeIfPresent([DatabaseFilter].self, forKey: .filters) ?? []
         sort = try container.decodeIfPresent(DatabaseSort.self, forKey: .sort)
+        viewKind = try container.decodeIfPresent(DatabaseViewKind.self, forKey: .viewKind) ?? .table
+        boardGroupPropertyID = try container.decodeIfPresent(UUID.self, forKey: .boardGroupPropertyID)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
@@ -178,6 +190,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
             rows: [],
             filters: [],
             sort: nil,
+            viewKind: .table,
+            boardGroupPropertyID: doneID,
             createdAt: now,
             updatedAt: now
         )

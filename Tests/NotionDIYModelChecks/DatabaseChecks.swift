@@ -8,6 +8,7 @@ func runDatabaseChecks() throws {
     try checkDatabasePersistenceRoundTrip()
     try checkDatabaseQueryFilterAndSort()
     try checkDatabaseSchemaV1LoadsWithEmptyQuery()
+    try checkDatabaseBoardColumns()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -19,7 +20,9 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 2, "default schema should be v2")
+    precondition(document.schemaVersion == 3, "default schema should be v3")
+    precondition(document.viewKind == .table, "default view is table")
+    precondition(document.boardGroupPropertyID != nil, "default board group set")
     precondition(document.filters.isEmpty, "default filters empty")
     precondition(document.sort == nil, "default sort nil")
     precondition(document.properties.contains { $0.type == .title }, "default needs title property")
@@ -189,4 +192,47 @@ private func checkDatabaseSchemaV1LoadsWithEmptyQuery() throws {
     case .failure(let error):
         throw CheckFailure(description: "migrated v1 database should validate: \(error)")
     }
+}
+
+private func checkDatabaseBoardColumns() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
+    precondition(document.boardGroupPropertyID == doneProp.id, "default groups by Done")
+
+    var open = DatabaseRow(position: 0)
+    open.setCell(.title("Open"), for: titleProp.id)
+    open.setCell(.checkbox(false), for: doneProp.id)
+
+    var done = DatabaseRow(position: 1)
+    done.setCell(.title("Done item"), for: titleProp.id)
+    done.setCell(.checkbox(true), for: doneProp.id)
+
+    var other = DatabaseRow(position: 2)
+    other.setCell(.title("ZZZ"), for: titleProp.id)
+    other.setCell(.checkbox(false), for: doneProp.id)
+
+    document.rows = [open, done, other]
+    document.viewKind = .board
+    document.filters = [
+        DatabaseFilter(propertyID: titleProp.id, op: .contains, textValue: "Done")
+    ]
+
+    guard let columns = DatabaseBoard.columns(in: document) else {
+        throw CheckFailure(description: "board columns should resolve")
+    }
+    precondition(columns.count == 2, "two board columns")
+    precondition(columns[0].rows.isEmpty, "unchecked filtered rows empty")
+    precondition(columns[1].rows.count == 1, "checked filtered row")
+    precondition(
+        DatabaseBoard.cardTitle(for: columns[1].rows[0], in: document) == "Done item",
+        "card title"
+    )
+
+    document.filters = []
+    guard let allColumns = DatabaseBoard.columns(in: document) else {
+        throw CheckFailure(description: "board columns without filter")
+    }
+    precondition(allColumns[0].rows.count == 2, "two unchecked")
+    precondition(allColumns[1].rows.count == 1, "one checked")
 }

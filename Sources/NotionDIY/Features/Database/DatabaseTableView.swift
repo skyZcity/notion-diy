@@ -40,7 +40,7 @@ struct DatabaseTableView: View {
                     description: Text(String(describing: issue))
                 )
             } else if let document {
-                tableContent(document)
+                databaseContent(document)
             } else {
                 ContentUnavailableView(
                     "无数据库",
@@ -69,15 +69,22 @@ struct DatabaseTableView: View {
     }
 
     @ViewBuilder
-    private func tableContent(_ document: DatabaseDocument) -> some View {
+    private func databaseContent(_ document: DatabaseDocument) -> some View {
         let properties = document.sortedProperties
-        let rows = DatabaseQuery.visibleRows(in: document)
         let hasQuery = !document.filters.isEmpty || document.sort != nil
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(store.selectedPageTitle ?? "数据库")
                     .font(.title2.weight(.semibold))
+
+                Picker("视图", selection: viewKindBinding(for: document)) {
+                    Text("表格").tag(DatabaseViewKind.table)
+                    Text("看板").tag(DatabaseViewKind.board)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 180)
+
                 Spacer(minLength: 0)
                 queryMenus(document: document, properties: properties)
                 Menu {
@@ -104,50 +111,71 @@ struct DatabaseTableView: View {
             }
 
             if hasQuery {
-                querySummary(document: document, properties: properties, visibleCount: rows.count)
+                let visibleCount = DatabaseQuery.visibleRows(in: document).count
+                querySummary(document: document, properties: properties, visibleCount: visibleCount)
             }
 
-            if document.rows.isEmpty {
-                Text("尚无行。点击「添加行」开始录入。")
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 24)
-            } else if rows.isEmpty {
-                Text("没有符合筛选条件的行。")
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 24)
-            } else {
-                ScrollView([.horizontal, .vertical]) {
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                        GridRow {
-                            Text("#")
+            switch document.viewKind {
+            case .table:
+                tableBody(document, properties: properties)
+            case .board:
+                DatabaseBoardView(store: store, document: document)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    private func viewKindBinding(for document: DatabaseDocument) -> Binding<DatabaseViewKind> {
+        Binding(
+            get: { document.viewKind },
+            set: { store.setDatabaseViewKind($0) }
+        )
+    }
+
+    @ViewBuilder
+    private func tableBody(_ document: DatabaseDocument, properties: [DatabaseProperty]) -> some View {
+        let rows = DatabaseQuery.visibleRows(in: document)
+
+        if document.rows.isEmpty {
+            Text("尚无行。点击「添加行」开始录入。")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 24)
+        } else if rows.isEmpty {
+            Text("没有符合筛选条件的行。")
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 24)
+        } else {
+            ScrollView([.horizontal, .vertical]) {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    GridRow {
+                        Text("#")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 28, alignment: .leading)
+                        ForEach(properties) { property in
+                            Text(property.name)
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(minWidth: columnWidth(for: property), alignment: .leading)
+                        }
+                    }
+
+                    Divider()
+                        .gridCellColumns(properties.count + 1)
+
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        GridRow {
+                            Text("\(index + 1)")
                                 .foregroundStyle(.secondary)
                                 .frame(width: 28, alignment: .leading)
                             ForEach(properties) { property in
-                                Text(property.name)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                cellEditor(row: row, property: property)
                                     .frame(minWidth: columnWidth(for: property), alignment: .leading)
                             }
                         }
-
-                        Divider()
-                            .gridCellColumns(properties.count + 1)
-
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            GridRow {
-                                Text("\(index + 1)")
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 28, alignment: .leading)
-                                ForEach(properties) { property in
-                                    cellEditor(row: row, property: property)
-                                        .frame(minWidth: columnWidth(for: property), alignment: .leading)
-                                }
-                            }
-                        }
                     }
-                    .padding(4)
                 }
+                .padding(4)
             }
         }
     }
