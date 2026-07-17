@@ -19,6 +19,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var fill: String?
     public var cornerRadius: Double?
     public var linkURL: String?
+    public var linkPageID: UUID?
     public var children: [DesignNode]
 
     public init(
@@ -34,6 +35,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         fill: String? = nil,
         cornerRadius: Double? = nil,
         linkURL: String? = nil,
+        linkPageID: UUID? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -48,6 +50,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.fill = fill
         self.cornerRadius = cornerRadius
         self.linkURL = linkURL
+        self.linkPageID = linkPageID
         self.children = children
     }
 
@@ -76,7 +79,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
     public var schemaVersion: Int
     public var id: UUID

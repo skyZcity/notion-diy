@@ -7,6 +7,7 @@ private let designDocID = fixedUUID("00000000-0000-0000-0000-00000000d102")
 private let rootNodeID = fixedUUID("00000000-0000-0000-0000-00000000d103")
 private let titleNodeID = fixedUUID("00000000-0000-0000-0000-00000000d104")
 private let buttonNodeID = fixedUUID("00000000-0000-0000-0000-00000000d105")
+private let linkedPageID = fixedUUID("00000000-0000-0000-0000-00000000d106")
 
 func runDesignChecks() throws {
     try checkDesignEncodeDecodeRoundTrip()
@@ -15,7 +16,10 @@ func runDesignChecks() throws {
     try checkValidateRejectsDuplicateIDs()
     try checkSampleValidates()
     try checkDesignV1DecodeWithoutLinkURL()
+    try checkDesignV2DecodeWithoutLinkPageID()
     try checkDesignLinkURLRoundTrip()
+    try checkDesignLinkPageIDRoundTrip()
+    try checkDesignLinkPageIDPriorityNote()
     try checkDesignEffectiveLinkURL()
     try checkSampleButtonHasLinkURL()
     checkDesignPreviewDeviceSizes()
@@ -223,10 +227,81 @@ func checkDesignV1DecodeWithoutLinkURL() throws {
     try check(decoded.schemaVersion == 1, "V1 JSON should decode with schemaVersion 1")
     let button = decoded.root.children.first
     try check(button?.linkURL == nil, "V1 node without linkURL should decode as nil")
+    try check(button?.linkPageID == nil, "V1 node without linkPageID should decode as nil")
     guard case .success = decoded.validate() else {
         try check(false, "V1 design without linkURL should validate")
         return
     }
+}
+
+func checkDesignV2DecodeWithoutLinkPageID() throws {
+    let json = """
+    {
+      "schemaVersion": 2,
+      "id": "00000000-0000-0000-0000-00000000d102",
+      "pageID": "00000000-0000-0000-0000-00000000d101",
+      "name": "Home",
+      "root": {
+        "id": "00000000-0000-0000-0000-00000000d103",
+        "type": "frame",
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "children": [
+          {
+            "id": "00000000-0000-0000-0000-00000000d105",
+            "type": "rect",
+            "x": 0,
+            "y": 0,
+            "width": 100,
+            "height": 40,
+            "fill": "#2563EB",
+            "linkURL": "https://example.com",
+            "children": []
+          }
+        ]
+      }
+    }
+    """
+    let data = Data(json.utf8)
+    let decoded = try JSONDecoder().decode(DesignDocument.self, from: data)
+    try check(decoded.schemaVersion == 2, "V2 JSON should decode with schemaVersion 2")
+    let button = decoded.root.children.first
+    try check(button?.linkURL == "https://example.com", "V2 linkURL should decode")
+    try check(button?.linkPageID == nil, "V2 node without linkPageID should decode as nil")
+    guard case .success = decoded.validate() else {
+        try check(false, "V2 design without linkPageID should validate")
+        return
+    }
+}
+
+func checkDesignLinkPageIDRoundTrip() throws {
+    var document = validDesignDocument()
+    document.schemaVersion = DesignDocument.currentSchemaVersion
+    if let index = document.root.children.firstIndex(where: { $0.type == .rect }) {
+        document.root.children[index].linkPageID = linkedPageID
+    }
+    let data = try JSONEncoder().encode(document)
+    let decoded = try JSONDecoder().decode(DesignDocument.self, from: data)
+    let button = decoded.root.children.first { $0.type == .rect }
+    try check(button?.linkPageID == linkedPageID, "linkPageID should round-trip through JSON")
+}
+
+func checkDesignLinkPageIDPriorityNote() throws {
+    var node = DesignNode(
+        id: buttonNodeID,
+        type: .rect,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 40
+    )
+    node.linkPageID = linkedPageID
+    node.linkURL = "https://example.com"
+    // Model stores both fields; renderer.js prefers linkPageID over linkURL for clicks.
+    try check(node.linkPageID == linkedPageID, "linkPageID should be stored when set with linkURL")
+    try check(node.linkURL == "https://example.com", "linkURL should remain when linkPageID is also set")
 }
 
 func checkDesignLinkURLRoundTrip() throws {
