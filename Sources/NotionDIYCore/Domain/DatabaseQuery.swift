@@ -6,6 +6,9 @@ public enum DatabaseFilterOperator: String, Codable, Equatable, Sendable {
     case isChecked
     case isUnchecked
     case optionEquals
+    case dateOn
+    case dateBefore
+    case dateAfter
 }
 
 public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
@@ -15,6 +18,7 @@ public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
     public var textValue: String?
     public var numberValue: Double?
     public var selectOptionID: UUID?
+    public var dateValue: Date?
 
     public init(
         id: UUID = UUID(),
@@ -22,7 +26,8 @@ public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
         op: DatabaseFilterOperator,
         textValue: String? = nil,
         numberValue: Double? = nil,
-        selectOptionID: UUID? = nil
+        selectOptionID: UUID? = nil,
+        dateValue: Date? = nil
     ) {
         self.id = id
         self.propertyID = propertyID
@@ -30,6 +35,7 @@ public struct DatabaseFilter: Identifiable, Codable, Equatable, Sendable {
         self.textValue = textValue
         self.numberValue = numberValue
         self.selectOptionID = selectOptionID
+        self.dateValue = dateValue
     }
 }
 
@@ -45,6 +51,10 @@ public struct DatabaseSort: Codable, Equatable, Sendable {
 
 /// Applies persisted filters (AND) and optional single-column sort.
 public enum DatabaseQuery {
+    public static func startOfDay(_ date: Date, calendar: Calendar = .current) -> Date {
+        calendar.startOfDay(for: date)
+    }
+
     public static func visibleRows(in document: DatabaseDocument) -> [DatabaseRow] {
         let propertiesByID = Dictionary(uniqueKeysWithValues: document.properties.map { ($0.id, $0) })
         let filtered = document.rows.filter { row in
@@ -108,6 +118,18 @@ public enum DatabaseQuery {
         case .optionEquals:
             guard property.type == .select else { return true }
             return cell.selectOptionID == filter.selectOptionID
+        case .dateOn:
+            guard property.type == .date, let expected = filter.dateValue else { return true }
+            guard let actual = cell.date else { return false }
+            return startOfDay(actual) == startOfDay(expected)
+        case .dateBefore:
+            guard property.type == .date, let expected = filter.dateValue else { return true }
+            guard let actual = cell.date else { return false }
+            return startOfDay(actual) < startOfDay(expected)
+        case .dateAfter:
+            guard property.type == .date, let expected = filter.dateValue else { return true }
+            guard let actual = cell.date else { return false }
+            return startOfDay(actual) > startOfDay(expected)
         }
     }
 
@@ -141,6 +163,21 @@ public enum DatabaseQuery {
             let leftName = optionName(for: lhs.selectOptionID, in: property) ?? ""
             let rightName = optionName(for: rhs.selectOptionID, in: property) ?? ""
             return leftName.localizedStandardCompare(rightName)
+        case .date:
+            switch (lhs.date, rhs.date) {
+            case (nil, nil):
+                return .orderedSame
+            case (nil, _):
+                return .orderedAscending
+            case (_, nil):
+                return .orderedDescending
+            case let (l?, r?):
+                let left = startOfDay(l)
+                let right = startOfDay(r)
+                if left < right { return .orderedAscending }
+                if left > right { return .orderedDescending }
+                return .orderedSame
+            }
         }
     }
 

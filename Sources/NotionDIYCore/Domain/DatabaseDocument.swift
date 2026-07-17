@@ -6,6 +6,7 @@ public enum DatabasePropertyType: String, Codable, Equatable, Sendable, CaseIter
     case number
     case checkbox
     case select
+    case date
 }
 
 public struct DatabaseSelectOption: Identifiable, Codable, Equatable, Sendable {
@@ -81,17 +82,20 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
     public var number: Double?
     public var checkbox: Bool?
     public var selectOptionID: UUID?
+    public var date: Date?
 
     public init(
         text: String? = nil,
         number: Double? = nil,
         checkbox: Bool? = nil,
-        selectOptionID: UUID? = nil
+        selectOptionID: UUID? = nil,
+        date: Date? = nil
     ) {
         self.text = text
         self.number = number
         self.checkbox = checkbox
         self.selectOptionID = selectOptionID
+        self.date = date
     }
 
     public static let empty = DatabaseCellValue()
@@ -114,6 +118,10 @@ public struct DatabaseCellValue: Codable, Equatable, Sendable {
 
     public static func select(_ optionID: UUID?) -> DatabaseCellValue {
         DatabaseCellValue(selectOptionID: optionID)
+    }
+
+    public static func date(_ value: Date?) -> DatabaseCellValue {
+        DatabaseCellValue(date: value)
     }
 }
 
@@ -149,6 +157,34 @@ public struct DatabaseRow: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct DatabaseSavedView: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var viewKind: DatabaseViewKind
+    public var filters: [DatabaseFilter]
+    public var sort: DatabaseSort?
+    public var boardGroupPropertyID: UUID?
+    public var calendarDatePropertyID: UUID?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        viewKind: DatabaseViewKind = .table,
+        filters: [DatabaseFilter] = [],
+        sort: DatabaseSort? = nil,
+        boardGroupPropertyID: UUID? = nil,
+        calendarDatePropertyID: UUID? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.viewKind = viewKind
+        self.filters = filters
+        self.sort = sort
+        self.boardGroupPropertyID = boardGroupPropertyID
+        self.calendarDatePropertyID = calendarDatePropertyID
+    }
+}
+
 public enum DatabaseValidationError: Error, Equatable, Sendable {
     case unsupportedSchemaVersion(Int)
     case emptyProperties
@@ -157,24 +193,25 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
     case duplicateRowID(UUID)
     case selectMissingOptions(UUID)
     case duplicateSelectOptionID(UUID)
+    case duplicateViewID(UUID)
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 4
+    public static let currentSchemaVersion = 8
 
     public var schemaVersion: Int
     public let id: UUID
     public var pageID: UUID
     public var properties: [DatabaseProperty]
     public var rows: [DatabaseRow]
-    /// AND-combined filters for the default table/board view.
+    /// Working filters (mirrored from active view when present).
     public var filters: [DatabaseFilter]
-    /// Optional single-column sort for the default table/board view.
     public var sort: DatabaseSort?
-    /// Persisted presentation mode.
     public var viewKind: DatabaseViewKind
-    /// Preferred checkbox/select property for board columns.
     public var boardGroupPropertyID: UUID?
+    public var calendarDatePropertyID: UUID?
+    public var views: [DatabaseSavedView]
+    public var activeViewID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -188,6 +225,9 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         sort: DatabaseSort? = nil,
         viewKind: DatabaseViewKind = .table,
         boardGroupPropertyID: UUID? = nil,
+        calendarDatePropertyID: UUID? = nil,
+        views: [DatabaseSavedView] = [],
+        activeViewID: UUID? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -200,6 +240,9 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         self.sort = sort
         self.viewKind = viewKind
         self.boardGroupPropertyID = boardGroupPropertyID
+        self.calendarDatePropertyID = calendarDatePropertyID
+        self.views = views
+        self.activeViewID = activeViewID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -214,6 +257,9 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         case sort
         case viewKind
         case boardGroupPropertyID
+        case calendarDatePropertyID
+        case views
+        case activeViewID
         case createdAt
         case updatedAt
     }
@@ -229,6 +275,9 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         sort = try container.decodeIfPresent(DatabaseSort.self, forKey: .sort)
         viewKind = try container.decodeIfPresent(DatabaseViewKind.self, forKey: .viewKind) ?? .table
         boardGroupPropertyID = try container.decodeIfPresent(UUID.self, forKey: .boardGroupPropertyID)
+        calendarDatePropertyID = try container.decodeIfPresent(UUID.self, forKey: .calendarDatePropertyID)
+        views = try container.decodeIfPresent([DatabaseSavedView].self, forKey: .views) ?? []
+        activeViewID = try container.decodeIfPresent(UUID.self, forKey: .activeViewID)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
@@ -242,21 +291,35 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         let notesID = UUID()
         let statusID = UUID()
         let doneID = UUID()
+        let dueID = UUID()
         let status = DatabaseProperty.makeSelect(id: statusID, name: "Status", position: 1)
+        let defaultViewID = UUID()
         return DatabaseDocument(
             id: id,
             pageID: pageID,
             properties: [
                 DatabaseProperty(id: titleID, name: "Name", type: .title, position: 0),
                 status,
-                DatabaseProperty(id: notesID, name: "Notes", type: .text, position: 2),
-                DatabaseProperty(id: doneID, name: "Done", type: .checkbox, position: 3)
+                DatabaseProperty(id: dueID, name: "Due", type: .date, position: 2),
+                DatabaseProperty(id: notesID, name: "Notes", type: .text, position: 3),
+                DatabaseProperty(id: doneID, name: "Done", type: .checkbox, position: 4)
             ],
             rows: [],
             filters: [],
             sort: nil,
             viewKind: .table,
             boardGroupPropertyID: statusID,
+            calendarDatePropertyID: dueID,
+            views: [
+                DatabaseSavedView(
+                    id: defaultViewID,
+                    name: "默认",
+                    viewKind: .table,
+                    boardGroupPropertyID: statusID,
+                    calendarDatePropertyID: dueID
+                )
+            ],
+            activeViewID: defaultViewID,
             createdAt: now,
             updatedAt: now
         )
@@ -269,12 +332,57 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         }
     }
 
-    /// Raw row order by `position` (ignores filters/sort). Prefer `DatabaseQuery.visibleRows`.
     public var sortedRows: [DatabaseRow] {
         rows.sorted {
             if $0.position != $1.position { return $0.position < $1.position }
             return $0.id.uuidString < $1.id.uuidString
         }
+    }
+
+    /// Ensures at least one saved view exists and mirrors working query state into it.
+    public mutating func normalizeViewsAndWorkingState() {
+        if views.isEmpty {
+            let viewID = activeViewID ?? UUID()
+            views = [
+                DatabaseSavedView(
+                    id: viewID,
+                    name: "默认",
+                    viewKind: viewKind,
+                    filters: filters,
+                    sort: sort,
+                    boardGroupPropertyID: boardGroupPropertyID,
+                    calendarDatePropertyID: calendarDatePropertyID
+                )
+            ]
+            activeViewID = viewID
+            return
+        }
+        if activeViewID == nil || !views.contains(where: { $0.id == activeViewID }) {
+            activeViewID = views[0].id
+            applyActiveViewToWorkingState()
+        }
+    }
+
+    public mutating func applyActiveViewToWorkingState() {
+        guard let activeViewID,
+              let view = views.first(where: { $0.id == activeViewID })
+        else { return }
+        viewKind = view.viewKind
+        filters = view.filters
+        sort = view.sort
+        boardGroupPropertyID = view.boardGroupPropertyID
+        calendarDatePropertyID = view.calendarDatePropertyID
+    }
+
+    public mutating func syncWorkingStateToActiveView() {
+        guard let activeViewID,
+              let index = views.firstIndex(where: { $0.id == activeViewID })
+        else { return }
+        views[index].viewKind = viewKind
+        views[index].filters = filters
+        views[index].sort = sort
+        views[index].boardGroupPropertyID = boardGroupPropertyID
+        views[index].calendarDatePropertyID = calendarDatePropertyID
     }
 
     public func validate() -> Result<Void, DatabaseValidationError> {
@@ -310,6 +418,13 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         for row in rows {
             if !seenRowIDs.insert(row.id).inserted {
                 return .failure(.duplicateRowID(row.id))
+            }
+        }
+
+        var seenViewIDs = Set<UUID>()
+        for view in views {
+            if !seenViewIDs.insert(view.id).inserted {
+                return .failure(.duplicateViewID(view.id))
             }
         }
 

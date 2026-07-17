@@ -270,9 +270,14 @@ public enum ProjectPackageReader {
             do {
                 let data = try Data(contentsOf: fileURL)
                 var document = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
-                let needsSchemaMigration = document.schemaVersion < DatabaseDocument.currentSchemaVersion
+                let viewsWereEmpty = document.views.isEmpty
+                var needsSchemaMigration = document.schemaVersion < DatabaseDocument.currentSchemaVersion
                 if needsSchemaMigration {
                     document.schemaVersion = DatabaseDocument.currentSchemaVersion
+                }
+                document.normalizeViewsAndWorkingState()
+                if viewsWereEmpty {
+                    needsSchemaMigration = true
                 }
                 switch document.validate() {
                 case .success:

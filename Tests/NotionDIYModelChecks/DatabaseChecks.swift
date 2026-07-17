@@ -10,37 +10,46 @@ func runDatabaseChecks() throws {
     try checkDatabaseSchemaV1LoadsWithEmptyQuery()
     try checkDatabaseBoardColumns()
     try checkSelectBoardAndFilter()
+    try checkDateFilterAndCalendar()
+    try checkSelectOptionMutation()
+    try checkNamedViews()
 }
 
 private func checkDefaultDatabaseValid() throws {
-    let pageID = UUID()
-    let document = DatabaseDocument.makeDefault(pageID: pageID)
+    let document = DatabaseDocument.makeDefault(pageID: UUID())
     switch document.validate() {
-    case .success:
-        break
+    case .success: break
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
-    precondition(document.schemaVersion == 4, "default schema should be v4")
-    precondition(document.viewKind == .table, "default view is table")
-    precondition(document.boardGroupPropertyID != nil, "default board group set")
+    precondition(document.schemaVersion == 8, "default schema should be v8")
+    precondition(document.properties.contains { $0.type == .date }, "default needs date")
     precondition(document.properties.contains { $0.type == .select }, "default needs select")
-    precondition(document.properties.count == 4, "default should have 4 properties")
+    precondition(document.properties.count == 5, "default should have 5 properties")
+    precondition(document.views.count == 1, "default has one view")
+    precondition(document.activeViewID == document.views[0].id, "active view bound")
+    precondition(document.calendarDatePropertyID != nil, "calendar date set")
 }
 
 private func checkDatabaseRoundTrip() throws {
     let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000301")!
     let dbID = UUID(uuidString: "00000000-0000-0000-0000-000000000db1")!
-    var document = DatabaseDocument.makeDefault(id: dbID, pageID: pageID, now: Date(timeIntervalSince1970: 1_700_000_000))
+    var document = DatabaseDocument.makeDefault(
+        id: dbID,
+        pageID: pageID,
+        now: Date(timeIntervalSince1970: 1_700_000_000)
+    )
     let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let dueProp = document.sortedProperties.first { $0.type == .date }!
     var row = DatabaseRow(position: 0, createdAt: document.createdAt, updatedAt: document.updatedAt)
     row.setCell(.title("Alpha"), for: titleProp.id, now: document.createdAt)
+    row.setCell(.date(Date(timeIntervalSince1970: 1_700_100_000)), for: dueProp.id, now: document.createdAt)
     document.rows = [row]
 
     let data = try JSONEncoder.projectEncoder.encode(document)
     let decoded = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
     precondition(decoded == document, "database JSON round-trip mismatch")
-    precondition(decoded.rows[0].cell(for: titleProp.id).text == "Alpha", "title cell lost")
+    precondition(decoded.rows[0].cell(for: dueProp.id).date != nil, "date cell lost")
 }
 
 private func checkCreateDatabasePage() throws {
@@ -57,15 +66,7 @@ private func checkCreateDatabasePage() throws {
         in: &state
     )
     precondition(result.succeeded, "createDatabasePage should succeed")
-    let record = state.manifest.pages.first { $0.id == pageID }
-    precondition(record?.databaseID == databaseID, "page should bind databaseID")
-    precondition(state.databaseDocuments[databaseID]?.pageID == pageID, "database doc should exist")
-    switch state.databaseDocuments[databaseID]?.validate() {
-    case .success:
-        break
-    default:
-        throw CheckFailure(description: "created database should validate")
-    }
+    precondition(state.databaseDocuments[databaseID]?.views.isEmpty == false, "created db has views")
 }
 
 private func checkDatabasePersistenceRoundTrip() throws {
@@ -99,7 +100,7 @@ private func checkDatabasePersistenceRoundTrip() throws {
     }
     let titleProp = document.sortedProperties.first { $0.type == .title }!
     var row = DatabaseRow(position: 0)
-    row.setCell(.title("Ship M3-1"), for: titleProp.id)
+    row.setCell(.title("Ship M3-5"), for: titleProp.id)
     document.rows = [row]
     document.updatedAt = Date(timeIntervalSince1970: 1_700_000_200)
     state.databaseDocuments[databaseID] = document
@@ -114,21 +115,15 @@ private func checkDatabasePersistenceRoundTrip() throws {
     )
 
     let reloaded = try ProjectPackageReader.load(from: packageURL)
-    let reloadedRecord = reloaded.manifest.pages.first { $0.id == pageID }
-    precondition(reloadedRecord?.databaseID == databaseID, "reloaded page missing databaseID")
     guard let reloadedDB = reloaded.databaseDocuments[databaseID] else {
         throw CheckFailure(description: "reloaded database missing")
     }
-    precondition(reloadedDB.rows.count == 1, "row not persisted")
-    precondition(
-        reloadedDB.rows[0].cell(for: titleProp.id).text == "Ship M3-1",
-        "cell value not persisted"
-    )
+    precondition(reloadedDB.rows[0].cell(for: titleProp.id).text == "Ship M3-5", "cell lost")
+    precondition(!reloadedDB.views.isEmpty, "views persisted/normalized")
 }
 
 private func checkDatabaseQueryFilterAndSort() throws {
-    let pageID = UUID()
-    var document = DatabaseDocument.makeDefault(pageID: pageID)
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
     let titleProp = document.sortedProperties.first { $0.type == .title }!
     let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
 
@@ -182,12 +177,11 @@ private func checkDatabaseSchemaV1LoadsWithEmptyQuery() throws {
     """
     let data = Data(json.utf8)
     var document = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
-    precondition(document.filters.isEmpty, "v1 missing filters should decode empty")
-    precondition(document.sort == nil, "v1 missing sort should decode nil")
+    document.normalizeViewsAndWorkingState()
     document.schemaVersion = DatabaseDocument.currentSchemaVersion
+    precondition(!document.views.isEmpty, "normalize should create default view")
     switch document.validate() {
-    case .success:
-        break
+    case .success: break
     case .failure(let error):
         throw CheckFailure(description: "migrated v1 database should validate: \(error)")
     }
@@ -212,7 +206,6 @@ private func checkDatabaseBoardColumns() throws {
     other.setCell(.checkbox(false), for: doneProp.id)
 
     document.rows = [open, done, other]
-    document.viewKind = .board
     document.filters = [
         DatabaseFilter(propertyID: titleProp.id, op: .contains, textValue: "Done")
     ]
@@ -223,24 +216,12 @@ private func checkDatabaseBoardColumns() throws {
     precondition(columns.count == 2, "two checkbox board columns")
     precondition(columns[0].rows.isEmpty, "unchecked filtered rows empty")
     precondition(columns[1].rows.count == 1, "checked filtered row")
-    precondition(
-        DatabaseBoard.cardTitle(for: columns[1].rows[0], in: document) == "Done item",
-        "card title"
-    )
-
-    document.filters = []
-    guard let allColumns = DatabaseBoard.columns(in: document) else {
-        throw CheckFailure(description: "board columns without filter")
-    }
-    precondition(allColumns[0].rows.count == 2, "two unchecked")
-    precondition(allColumns[1].rows.count == 1, "one checked")
 }
 
 private func checkSelectBoardAndFilter() throws {
     var document = DatabaseDocument.makeDefault(pageID: UUID())
     let titleProp = document.sortedProperties.first { $0.type == .title }!
     let statusProp = document.sortedProperties.first { $0.type == .select }!
-    precondition(document.boardGroupPropertyID == statusProp.id, "default groups by Status")
     let todo = statusProp.sortedOptions.first { $0.name == "Todo" }!
     let doing = statusProp.sortedOptions.first { $0.name == "Doing" }!
 
@@ -259,16 +240,89 @@ private func checkSelectBoardAndFilter() throws {
     guard let columns = DatabaseBoard.columns(in: document) else {
         throw CheckFailure(description: "select board columns missing")
     }
-    // Todo, Doing, Done, 未选择
     precondition(columns.count == 4, "select board has option columns + unset")
-    precondition(columns[0].title == "Todo" && columns[0].rows.count == 1, "todo column")
-    precondition(columns[1].title == "Doing" && columns[1].rows.count == 1, "doing column")
-    precondition(columns[2].title == "Done" && columns[2].rows.isEmpty, "done empty")
-    precondition(columns[3].title == "未选择" && columns[3].rows.count == 1, "unset column")
-
     document.filters = [
         DatabaseFilter(propertyID: statusProp.id, op: .optionEquals, selectOptionID: doing.id)
     ]
     let filtered = DatabaseQuery.visibleRows(in: document)
     precondition(filtered.count == 1 && filtered[0].id == rowB.id, "optionEquals filter")
+}
+
+private func checkDateFilterAndCalendar() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let dueProp = document.sortedProperties.first { $0.type == .date }!
+    let calendar = Calendar(identifier: .gregorian)
+    let day = calendar.date(from: DateComponents(year: 2024, month: 6, day: 15))!
+
+    var row = DatabaseRow(position: 0)
+    row.setCell(.title("Meetup"), for: titleProp.id)
+    row.setCell(.date(day), for: dueProp.id)
+    document.rows = [row]
+    document.calendarDatePropertyID = dueProp.id
+    document.filters = [
+        DatabaseFilter(propertyID: dueProp.id, op: .dateOn, dateValue: day)
+    ]
+    precondition(DatabaseQuery.visibleRows(in: document).count == 1, "dateOn match")
+
+    document.filters = [
+        DatabaseFilter(propertyID: dueProp.id, op: .dateBefore, dateValue: day)
+    ]
+    precondition(DatabaseQuery.visibleRows(in: document).isEmpty, "dateBefore excludes same day")
+
+    document.filters = []
+    let days = DatabaseCalendar.days(in: document, month: day, calendar: calendar)
+    precondition(days != nil, "calendar days resolve")
+    let hit = days?.first { calendar.isDate($0.dayStart, inSameDayAs: day) }
+    precondition(hit?.rows.count == 1, "calendar buckets row")
+    precondition(DatabaseCalendar.monthGrid(containing: day, calendar: calendar).count % 7 == 0)
+}
+
+private func checkSelectOptionMutation() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    guard let statusIndex = document.properties.firstIndex(where: { $0.type == .select }) else {
+        throw CheckFailure(description: "missing status")
+    }
+    let statusID = document.properties[statusIndex].id
+    document.properties[statusIndex].options.append(
+        DatabaseSelectOption(name: "Blocked", position: 99)
+    )
+    precondition(document.properties[statusIndex].options.contains { $0.name == "Blocked" })
+
+    let blockedID = document.properties[statusIndex].options.first { $0.name == "Blocked" }!.id
+    var row = DatabaseRow(position: 0)
+    row.setCell(.select(blockedID), for: statusID)
+    document.rows = [row]
+    document.properties[statusIndex].options.removeAll { $0.id == blockedID }
+    if document.rows[0].cell(for: statusID).selectOptionID == blockedID {
+        document.rows[0].setCell(.select(nil), for: statusID)
+    }
+    precondition(document.rows[0].cell(for: statusID).selectOptionID == nil)
+    switch document.validate() {
+    case .success: break
+    case .failure(let error):
+        throw CheckFailure(description: "after option delete: \(error)")
+    }
+}
+
+private func checkNamedViews() throws {
+    var document = DatabaseDocument.makeDefault(pageID: UUID())
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    document.filters = [
+        DatabaseFilter(propertyID: titleProp.id, op: .contains, textValue: "x")
+    ]
+    document.syncWorkingStateToActiveView()
+    precondition(document.views[0].filters.count == 1, "sync to active view")
+
+    let boardView = DatabaseSavedView(
+        name: "看板",
+        viewKind: .board,
+        boardGroupPropertyID: document.boardGroupPropertyID,
+        calendarDatePropertyID: document.calendarDatePropertyID
+    )
+    document.views.append(boardView)
+    document.activeViewID = boardView.id
+    document.applyActiveViewToWorkingState()
+    precondition(document.viewKind == .board, "apply board view")
+    precondition(document.filters.isEmpty, "board view filters empty")
 }

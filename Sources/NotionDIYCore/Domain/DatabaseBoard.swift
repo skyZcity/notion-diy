@@ -3,6 +3,7 @@ import Foundation
 public enum DatabaseViewKind: String, Codable, Equatable, Sendable, CaseIterable {
     case table
     case board
+    case calendar
 }
 
 public struct DatabaseBoardColumn: Identifiable, Equatable, Sendable {
@@ -98,7 +99,7 @@ public enum DatabaseBoard {
                 )
             )
             return columns
-        case .title, .text, .number:
+        case .title, .text, .number, .date:
             return nil
         }
     }

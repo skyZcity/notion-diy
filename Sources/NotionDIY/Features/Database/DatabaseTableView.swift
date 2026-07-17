@@ -6,29 +6,19 @@ private final class DatabaseTableUIModel: ObservableObject {
     @Published var textFilterProperty: DatabaseProperty?
     @Published var textFilterDraft = ""
     @Published var isTextFilterPresented = false
+    @Published var optionsEditorProperty: DatabaseProperty?
+    @Published var isOptionsEditorPresented = false
+    @Published var renameViewDraft = ""
+    @Published var isRenameViewPresented = false
 }
 
-/// Editable table for a page-bound `DatabaseDocument`.
+/// Editable database surface: table / board / calendar + query and named views.
 struct DatabaseTableView: View {
     @ObservedObject var store: ProjectWorkspaceStore
     @StateObject private var ui = DatabaseTableUIModel()
 
     private var document: DatabaseDocument? {
         store.selectedDatabaseDocument
-    }
-
-    private var textFilterPresentedBinding: Binding<Bool> {
-        Binding(
-            get: { ui.isTextFilterPresented },
-            set: { ui.isTextFilterPresented = $0 }
-        )
-    }
-
-    private var textFilterDraftBinding: Binding<String> {
-        Binding(
-            get: { ui.textFilterDraft },
-            set: { ui.textFilterDraft = $0 }
-        )
     }
 
     var body: some View {
@@ -52,19 +42,52 @@ struct DatabaseTableView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .alert(
             "筛选包含文本",
-            isPresented: textFilterPresentedBinding
+            isPresented: Binding(
+                get: { ui.isTextFilterPresented },
+                set: { ui.isTextFilterPresented = $0 }
+            )
         ) {
-            TextField("包含…", text: textFilterDraftBinding)
+            TextField(
+                "包含…",
+                text: Binding(get: { ui.textFilterDraft }, set: { ui.textFilterDraft = $0 })
+            )
             Button("取消", role: .cancel) {
                 ui.textFilterProperty = nil
                 ui.textFilterDraft = ""
             }
-            Button("应用") {
-                commitTextFilter()
-            }
-            .keyboardShortcut(.defaultAction)
+            Button("应用") { commitTextFilter() }
+                .keyboardShortcut(.defaultAction)
         } message: {
             Text(ui.textFilterProperty.map { "按「\($0.name)」包含匹配。" } ?? "输入要匹配的文本。")
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { ui.isOptionsEditorPresented },
+                set: { ui.isOptionsEditorPresented = $0 }
+            )
+        ) {
+            if let property = ui.optionsEditorProperty {
+                DatabaseSelectOptionsEditor(store: store, property: property)
+            }
+        }
+        .alert(
+            "重命名视图",
+            isPresented: Binding(
+                get: { ui.isRenameViewPresented },
+                set: { ui.isRenameViewPresented = $0 }
+            )
+        ) {
+            TextField(
+                "视图名",
+                text: Binding(get: { ui.renameViewDraft }, set: { ui.renameViewDraft = $0 })
+            )
+            Button("取消", role: .cancel) {}
+            Button("存储") {
+                if let id = document?.activeViewID {
+                    store.renameDatabaseView(viewID: id, name: ui.renameViewDraft)
+                }
+            }
+            .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -81,33 +104,36 @@ struct DatabaseTableView: View {
                 Picker("视图", selection: viewKindBinding(for: document)) {
                     Text("表格").tag(DatabaseViewKind.table)
                     Text("看板").tag(DatabaseViewKind.board)
+                    Text("日历").tag(DatabaseViewKind.calendar)
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 180)
+                .frame(maxWidth: 260)
 
+                viewsMenu(document)
                 Spacer(minLength: 0)
                 queryMenus(document: document, properties: properties)
                 Menu {
-                    Button("文本列") {
-                        store.addDatabaseProperty(name: "Text", type: .text)
-                    }
-                    Button("数字列") {
-                        store.addDatabaseProperty(name: "Number", type: .number)
-                    }
-                    Button("勾选列") {
-                        store.addDatabaseProperty(name: "Checkbox", type: .checkbox)
-                    }
-                    Button("选择列") {
-                        store.addDatabaseProperty(name: "Status", type: .select)
+                    Button("文本列") { store.addDatabaseProperty(name: "Text", type: .text) }
+                    Button("数字列") { store.addDatabaseProperty(name: "Number", type: .number) }
+                    Button("勾选列") { store.addDatabaseProperty(name: "Checkbox", type: .checkbox) }
+                    Button("选择列") { store.addDatabaseProperty(name: "Status", type: .select) }
+                    Button("日期列") { store.addDatabaseProperty(name: "Due", type: .date) }
+                    let selectProperties = properties.filter { $0.type == .select }
+                    if !selectProperties.isEmpty {
+                        Divider()
+                        ForEach(selectProperties) { property in
+                            Button("编辑「\(property.name)」选项…") {
+                                ui.optionsEditorProperty = property
+                                ui.isOptionsEditorPresented = true
+                            }
+                        }
                     }
                 } label: {
                     Label("添加列", systemImage: "plus.rectangle.on.rectangle")
                 }
                 .menuStyle(.borderlessButton)
 
-                Button {
-                    store.addDatabaseRow()
-                } label: {
+                Button { store.addDatabaseRow() } label: {
                     Label("添加行", systemImage: "plus")
                 }
                 .buttonStyle(.borderless)
@@ -124,8 +150,43 @@ struct DatabaseTableView: View {
             case .board:
                 DatabaseBoardView(store: store, document: document)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            case .calendar:
+                DatabaseCalendarView(store: store, document: document)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+    }
+
+    @ViewBuilder
+    private func viewsMenu(_ document: DatabaseDocument) -> some View {
+        Menu {
+            ForEach(document.views) { view in
+                Button {
+                    store.activateDatabaseView(viewID: view.id)
+                } label: {
+                    if view.id == document.activeViewID {
+                        Label(view.name, systemImage: "checkmark")
+                    } else {
+                        Text(view.name)
+                    }
+                }
+            }
+            Divider()
+            Button("新建视图") { store.createDatabaseView() }
+            Button("重命名当前视图…") {
+                ui.renameViewDraft = document.views.first { $0.id == document.activeViewID }?.name ?? ""
+                ui.isRenameViewPresented = true
+            }
+            if document.views.count > 1, let active = document.activeViewID {
+                Button("删除当前视图", role: .destructive) {
+                    store.deleteDatabaseView(viewID: active)
+                }
+            }
+        } label: {
+            let name = document.views.first { $0.id == document.activeViewID }?.name ?? "视图"
+            Label(name, systemImage: "rectangle.on.rectangle")
+        }
+        .menuStyle(.borderlessButton)
     }
 
     private func viewKindBinding(for document: DatabaseDocument) -> Binding<DatabaseViewKind> {
@@ -138,7 +199,6 @@ struct DatabaseTableView: View {
     @ViewBuilder
     private func tableBody(_ document: DatabaseDocument, properties: [DatabaseProperty]) -> some View {
         let rows = DatabaseQuery.visibleRows(in: document)
-
         if document.rows.isEmpty {
             Text("尚无行。点击「添加行」开始录入。")
                 .foregroundStyle(.secondary)
@@ -162,10 +222,7 @@ struct DatabaseTableView: View {
                                 .frame(minWidth: columnWidth(for: property), alignment: .leading)
                         }
                     }
-
-                    Divider()
-                        .gridCellColumns(properties.count + 1)
-
+                    Divider().gridCellColumns(properties.count + 1)
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         GridRow {
                             Text("\(index + 1)")
@@ -232,13 +289,39 @@ struct DatabaseTableView: View {
                             )
                         ])
                     }
+                case .date:
+                    Button("\(property.name) = 今天") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(
+                                propertyID: property.id,
+                                op: .dateOn,
+                                dateValue: Date()
+                            )
+                        ])
+                    }
+                    Button("\(property.name) 早于今天") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(
+                                propertyID: property.id,
+                                op: .dateBefore,
+                                dateValue: Date()
+                            )
+                        ])
+                    }
+                    Button("\(property.name) 晚于今天") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(
+                                propertyID: property.id,
+                                op: .dateAfter,
+                                dateValue: Date()
+                            )
+                        ])
+                    }
                 }
             }
             if !document.filters.isEmpty {
                 Divider()
-                Button("清除筛选", role: .destructive) {
-                    store.setDatabaseFilters([])
-                }
+                Button("清除筛选", role: .destructive) { store.setDatabaseFilters([]) }
             }
         } label: {
             Label(
@@ -259,9 +342,7 @@ struct DatabaseTableView: View {
             }
             if document.sort != nil {
                 Divider()
-                Button("清除排序", role: .destructive) {
-                    store.setDatabaseSort(nil)
-                }
+                Button("清除排序", role: .destructive) { store.setDatabaseSort(nil) }
             }
         } label: {
             Label(document.sort == nil ? "排序" : "已排序", systemImage: "arrow.up.arrow.down")
@@ -269,10 +350,8 @@ struct DatabaseTableView: View {
         .menuStyle(.borderlessButton)
 
         if !document.filters.isEmpty || document.sort != nil {
-            Button("清除条件") {
-                store.clearDatabaseQuery()
-            }
-            .buttonStyle(.borderless)
+            Button("清除条件") { store.clearDatabaseQuery() }
+                .buttonStyle(.borderless)
         }
     }
 
@@ -283,17 +362,16 @@ struct DatabaseTableView: View {
     ) -> some View {
         let propertyNames = Dictionary(uniqueKeysWithValues: properties.map { ($0.id, $0.name) })
         var parts: [String] = []
+        let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "zh_CN")
+        dayFormatter.dateStyle = .medium
         for filter in document.filters {
             let name = propertyNames[filter.propertyID] ?? "列"
             switch filter.op {
             case .contains:
                 parts.append("\(name) 含 “\(filter.textValue ?? "")”")
             case .equals:
-                if let number = filter.numberValue {
-                    parts.append("\(name) = \(number)")
-                } else {
-                    parts.append("\(name) =")
-                }
+                parts.append(filter.numberValue.map { "\(name) = \($0)" } ?? "\(name) =")
             case .isChecked:
                 parts.append("\(name) 已勾选")
             case .isUnchecked:
@@ -307,6 +385,12 @@ struct DatabaseTableView: View {
                 } else {
                     parts.append("\(name) 未选择")
                 }
+            case .dateOn:
+                parts.append("\(name) = \(filter.dateValue.map(dayFormatter.string) ?? "?")")
+            case .dateBefore:
+                parts.append("\(name) < \(filter.dateValue.map(dayFormatter.string) ?? "?")")
+            case .dateAfter:
+                parts.append("\(name) > \(filter.dateValue.map(dayFormatter.string) ?? "?")")
             }
         }
         if let sort = document.sort {
@@ -333,14 +417,11 @@ struct DatabaseTableView: View {
 
     private func columnWidth(for property: DatabaseProperty) -> CGFloat {
         switch property.type {
-        case .checkbox:
-            return 72
-        case .number:
-            return 100
-        case .select:
-            return 140
-        case .title, .text:
-            return 160
+        case .checkbox: return 72
+        case .number: return 100
+        case .select: return 140
+        case .date: return 150
+        case .title, .text: return 160
         }
     }
 
@@ -362,13 +443,8 @@ struct DatabaseTableView: View {
                 "数字",
                 text: Binding(
                     get: {
-                        if let number = value.number {
-                            if number.rounded() == number {
-                                return String(Int(number))
-                            }
-                            return String(number)
-                        }
-                        return ""
+                        guard let number = value.number else { return "" }
+                        return number.rounded() == number ? String(Int(number)) : String(number)
                     },
                     set: { raw in
                         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -397,11 +473,10 @@ struct DatabaseTableView: View {
                 selection: Binding(
                     get: { value.selectOptionID.map(\.uuidString) ?? "" },
                     set: { raw in
-                        let optionID = UUID(uuidString: raw)
                         store.updateDatabaseCell(
                             rowID: row.id,
                             propertyID: property.id,
-                            value: .select(optionID)
+                            value: .select(UUID(uuidString: raw))
                         )
                     }
                 )
@@ -414,6 +489,26 @@ struct DatabaseTableView: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .frame(maxWidth: 140, alignment: .leading)
+        case .date:
+            HStack(spacing: 4) {
+                DatePicker(
+                    "",
+                    selection: Binding(
+                        get: { value.date ?? Date() },
+                        set: { store.updateDatabaseCell(rowID: row.id, propertyID: property.id, value: .date($0)) }
+                    ),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .frame(maxWidth: 130, alignment: .leading)
+                if value.date != nil {
+                    Button("清除") {
+                        store.updateDatabaseCell(rowID: row.id, propertyID: property.id, value: .date(nil))
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+            }
         }
     }
 }

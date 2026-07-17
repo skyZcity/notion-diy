@@ -201,7 +201,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
-    func addDatabaseRow() {
+    func addDatabaseRow(datePropertyID: UUID? = nil, date: Date? = nil) {
         guard let databaseID = selectedPageDatabaseID else { return }
         apply(
             { state in
@@ -209,9 +209,13 @@ final class ProjectWorkspaceStore: ObservableObject {
                     return .failure(.targetNotFound)
                 }
                 let now = Date()
-                document.rows.append(
-                    DatabaseRow(position: document.rows.count, createdAt: now, updatedAt: now)
-                )
+                var row = DatabaseRow(position: document.rows.count, createdAt: now, updatedAt: now)
+                if let datePropertyID, let date,
+                   document.properties.contains(where: { $0.id == datePropertyID && $0.type == .date })
+                {
+                    row.setCell(.date(date), for: datePropertyID, now: now)
+                }
+                document.rows.append(row)
                 document.updatedAt = now
                 state.databaseDocuments[databaseID] = document
                 return .success(dirtyManifest: false)
@@ -248,12 +252,22 @@ final class ProjectWorkspaceStore: ObservableObject {
                 }
                 let now = Date()
                 let property: DatabaseProperty
-                if type == .select {
+                switch type {
+                case .select:
                     property = DatabaseProperty.makeSelect(
                         name: name,
                         position: document.properties.count
                     )
-                } else {
+                case .date:
+                    property = DatabaseProperty(
+                        name: name,
+                        type: .date,
+                        position: document.properties.count
+                    )
+                    if document.calendarDatePropertyID == nil {
+                        document.calendarDatePropertyID = property.id
+                    }
+                default:
                     property = DatabaseProperty(
                         name: name,
                         type: type,
@@ -262,6 +276,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                 }
                 document.properties.append(property)
                 document.updatedAt = now
+                document.syncWorkingStateToActiveView()
                 state.databaseDocuments[databaseID] = document
                 return .success(dirtyManifest: false)
             },
@@ -270,92 +285,205 @@ final class ProjectWorkspaceStore: ObservableObject {
     }
 
     func setDatabaseFilters(_ filters: [DatabaseFilter]) {
-        guard let databaseID = selectedPageDatabaseID else { return }
-        apply(
-            { state in
-                guard var document = state.databaseDocuments[databaseID] else {
-                    return .failure(.targetNotFound)
-                }
-                document.filters = filters
-                document.updatedAt = Date()
-                state.databaseDocuments[databaseID] = document
-                return .success(dirtyManifest: false)
-            },
-            dirtyDatabaseIDs: [databaseID]
-        )
+        _ = mutateSelectedDatabase { document in
+            document.filters = filters
+            document.syncWorkingStateToActiveView()
+            return true
+        }
     }
 
     func setDatabaseSort(_ sort: DatabaseSort?) {
-        guard let databaseID = selectedPageDatabaseID else { return }
-        apply(
-            { state in
-                guard var document = state.databaseDocuments[databaseID] else {
-                    return .failure(.targetNotFound)
-                }
-                document.sort = sort
-                document.updatedAt = Date()
-                state.databaseDocuments[databaseID] = document
-                return .success(dirtyManifest: false)
-            },
-            dirtyDatabaseIDs: [databaseID]
-        )
+        _ = mutateSelectedDatabase { document in
+            document.sort = sort
+            document.syncWorkingStateToActiveView()
+            return true
+        }
     }
 
     func clearDatabaseQuery() {
-        guard let databaseID = selectedPageDatabaseID else { return }
-        apply(
-            { state in
-                guard var document = state.databaseDocuments[databaseID] else {
-                    return .failure(.targetNotFound)
-                }
-                document.filters = []
-                document.sort = nil
-                document.updatedAt = Date()
-                state.databaseDocuments[databaseID] = document
-                return .success(dirtyManifest: false)
-            },
-            dirtyDatabaseIDs: [databaseID]
-        )
+        _ = mutateSelectedDatabase { document in
+            document.filters = []
+            document.sort = nil
+            document.syncWorkingStateToActiveView()
+            return true
+        }
     }
 
     func setDatabaseViewKind(_ viewKind: DatabaseViewKind) {
-        guard let databaseID = selectedPageDatabaseID else { return }
-        apply(
-            { state in
-                guard var document = state.databaseDocuments[databaseID] else {
-                    return .failure(.targetNotFound)
-                }
-                document.viewKind = viewKind
-                document.updatedAt = Date()
-                state.databaseDocuments[databaseID] = document
-                return .success(dirtyManifest: false)
-            },
-            dirtyDatabaseIDs: [databaseID]
-        )
+        _ = mutateSelectedDatabase { document in
+            document.viewKind = viewKind
+            document.syncWorkingStateToActiveView()
+            return true
+        }
     }
 
     func setBoardGroupPropertyID(_ propertyID: UUID?) {
-        guard let databaseID = selectedPageDatabaseID else { return }
+        mutateSelectedDatabase { document in
+            if let propertyID {
+                guard document.properties.contains(where: {
+                    $0.id == propertyID && ($0.type == .checkbox || $0.type == .select)
+                }) else {
+                    return false
+                }
+            }
+            document.boardGroupPropertyID = propertyID
+            document.syncWorkingStateToActiveView()
+            return true
+        }
+    }
+
+    func setCalendarDatePropertyID(_ propertyID: UUID?) {
+        mutateSelectedDatabase { document in
+            if let propertyID {
+                guard document.properties.contains(where: { $0.id == propertyID && $0.type == .date })
+                else {
+                    return false
+                }
+            }
+            document.calendarDatePropertyID = propertyID
+            document.syncWorkingStateToActiveView()
+            return true
+        }
+    }
+
+    func addSelectOption(propertyID: UUID, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        mutateSelectedDatabase { document in
+            guard let index = document.properties.firstIndex(where: {
+                $0.id == propertyID && $0.type == .select
+            }) else {
+                return false
+            }
+            let position = document.properties[index].options.count
+            document.properties[index].options.append(
+                DatabaseSelectOption(name: trimmed, position: position)
+            )
+            return true
+        }
+    }
+
+    func renameSelectOption(propertyID: UUID, optionID: UUID, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        mutateSelectedDatabase { document in
+            guard let propertyIndex = document.properties.firstIndex(where: {
+                $0.id == propertyID && $0.type == .select
+            }),
+                let optionIndex = document.properties[propertyIndex].options.firstIndex(where: {
+                    $0.id == optionID
+                })
+            else {
+                return false
+            }
+            document.properties[propertyIndex].options[optionIndex].name = trimmed
+            return true
+        }
+    }
+
+    func deleteSelectOption(propertyID: UUID, optionID: UUID) {
+        mutateSelectedDatabase { document in
+            guard let propertyIndex = document.properties.firstIndex(where: {
+                $0.id == propertyID && $0.type == .select
+            }) else {
+                return false
+            }
+            guard document.properties[propertyIndex].options.count > 1 else {
+                return false
+            }
+            document.properties[propertyIndex].options.removeAll { $0.id == optionID }
+            for rowIndex in document.rows.indices {
+                if document.rows[rowIndex].cell(for: propertyID).selectOptionID == optionID {
+                    document.rows[rowIndex].setCell(.select(nil), for: propertyID)
+                }
+            }
+            return true
+        }
+    }
+
+    func createDatabaseView(name: String = "新视图") {
+        mutateSelectedDatabase { document in
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return false }
+            let view = DatabaseSavedView(
+                name: trimmed,
+                viewKind: document.viewKind,
+                filters: document.filters,
+                sort: document.sort,
+                boardGroupPropertyID: document.boardGroupPropertyID,
+                calendarDatePropertyID: document.calendarDatePropertyID
+            )
+            document.views.append(view)
+            document.activeViewID = view.id
+            document.applyActiveViewToWorkingState()
+            return true
+        }
+    }
+
+    func renameDatabaseView(viewID: UUID, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        mutateSelectedDatabase { document in
+            guard let index = document.views.firstIndex(where: { $0.id == viewID }) else {
+                return false
+            }
+            document.views[index].name = trimmed
+            return true
+        }
+    }
+
+    func deleteDatabaseView(viewID: UUID) {
+        mutateSelectedDatabase { document in
+            guard document.views.count > 1,
+                  document.views.contains(where: { $0.id == viewID })
+            else {
+                return false
+            }
+            document.views.removeAll { $0.id == viewID }
+            if document.activeViewID == viewID {
+                document.activeViewID = document.views[0].id
+                document.applyActiveViewToWorkingState()
+            }
+            return true
+        }
+    }
+
+    func activateDatabaseView(viewID: UUID) {
+        mutateSelectedDatabase { document in
+            guard document.views.contains(where: { $0.id == viewID }) else {
+                return false
+            }
+            document.syncWorkingStateToActiveView()
+            document.activeViewID = viewID
+            document.applyActiveViewToWorkingState()
+            return true
+        }
+    }
+
+    /// Shared mutate helper for selected database document.
+    @discardableResult
+    private func mutateSelectedDatabase(
+        _ body: (inout DatabaseDocument) -> Bool
+    ) -> Bool {
+        guard let databaseID = selectedPageDatabaseID else { return false }
+        var succeeded = false
         apply(
             { state in
                 guard var document = state.databaseDocuments[databaseID] else {
                     return .failure(.targetNotFound)
                 }
-                if let propertyID {
-                    guard document.properties.contains(where: {
-                        $0.id == propertyID && ($0.type == .checkbox || $0.type == .select)
-                    })
-                    else {
-                        return .failure(.targetNotFound)
-                    }
+                let ok = body(&document)
+                guard ok else {
+                    return .failure(.targetNotFound)
                 }
-                document.boardGroupPropertyID = propertyID
                 document.updatedAt = Date()
                 state.databaseDocuments[databaseID] = document
+                succeeded = true
                 return .success(dirtyManifest: false)
             },
             dirtyDatabaseIDs: [databaseID]
         )
+        return succeeded
     }
 
     func renamePage(id: UUID, newTitle: String) {
