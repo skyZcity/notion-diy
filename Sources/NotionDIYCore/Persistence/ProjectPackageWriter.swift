@@ -73,6 +73,7 @@ public enum ProjectPackageWriter {
         dirtyPageIDs: Set<UUID>,
         dirtyDesignIDs: Set<UUID> = [],
         dirtyDatabaseIDs: Set<UUID> = [],
+        dirtyTemplateIDs: Set<UUID> = [],
         movedToTrash: Set<UUID> = [],
         restoredFromTrash: Set<UUID> = [],
         from state: ProjectState,
@@ -150,6 +151,23 @@ public enum ProjectPackageWriter {
             try writeDatabaseDocument(document, to: packageURL)
         }
 
+        for templateID in dirtyTemplateIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+            guard let document = state.templateDocuments[templateID] else {
+                throw ProjectPackageError.validationFailed(
+                    "Missing template document for \(templateID.uuidString)"
+                )
+            }
+            switch document.validate() {
+            case .success:
+                break
+            case .failure(let error):
+                throw ProjectPackageError.validationFailed(
+                    "Template \(templateID) invalid: \(String(describing: error))"
+                )
+            }
+            try writeTemplateDocument(document, to: packageURL)
+        }
+
         if dirtyManifest {
             try writeManifest(state.manifest, to: packageURL)
         }
@@ -162,7 +180,8 @@ public enum ProjectPackageWriter {
             ProjectPackagePaths.trashDirectoryName,
             ProjectPackagePaths.assetsDirectoryName,
             ProjectPackagePaths.designsDirectoryName,
-            ProjectPackagePaths.databasesDirectoryName
+            ProjectPackagePaths.databasesDirectoryName,
+            ProjectPackagePaths.templatesDirectoryName
         ] {
             try FileManager.default.createDirectory(
                 at: packageURL.appendingPathComponent(name, isDirectory: true),
@@ -229,6 +248,26 @@ public enum ProjectPackageWriter {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONEncoder.projectEncoder.encode(document)
             let destination = ProjectPackagePaths.databaseURL(databaseID: document.id, in: packageURL)
+            try AtomicFileWriter.write(data, to: destination)
+        } catch let error as ProjectPackageError {
+            throw error
+        } catch {
+            throw ProjectPackageError.writeFailed(String(describing: error))
+        }
+    }
+
+    private static func writeTemplateDocument(
+        _ document: TemplateDocument,
+        to packageURL: URL
+    ) throws {
+        do {
+            let directory = packageURL.appendingPathComponent(
+                ProjectPackagePaths.templatesDirectoryName,
+                isDirectory: true
+            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try JSONEncoder.projectEncoder.encode(document)
+            let destination = ProjectPackagePaths.templateURL(templateID: document.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)
         } catch let error as ProjectPackageError {
             throw error

@@ -17,14 +17,15 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M3-3**：数据库看板视图（schema v3；按勾选列分栏，表格/看板切换）
 - **M3-4**：Select 属性与多状态看板（schema v4；`optionEquals` 筛选）
 - **M3-5～M3-8**：日期属性、日历视图、Select 选项编辑、命名多视图（schema v8）
+- **M4-1**：项目内本地模板（`templates/*.json`；页面块 / 数据库 schema 另存与从模板新建）
 
 **未做（后续大阶段，见产品设计）：**
 
 - M2 剩余：组件/变体/令牌、过渡动画
 - **M3** 剩余：公式与关联、拖拽看板
-- **M4**：模板生态、插件、高级发布
+- **M4** 剩余：模板市场、插件、高级发布
 
-当前主分支已覆盖「需求笔记 → AI 画板 → 预览导出 → 数据库表/筛选/看板/日历/命名视图」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板 → 预览导出 → 数据库表/筛选/看板/日历/命名视图 → 本地模板」的本地闭环。
 
 ## 文档
 
@@ -69,6 +70,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M3-4 实施计划](docs/superpowers/plans/2026-07-17-m3-4-select-property.md)
 - [M3-5～M3-8 数据库连推设计](docs/superpowers/specs/2026-07-17-m3-5-to-m3-8-database-design.md)
 - [M3-5～M3-8 实施计划](docs/superpowers/plans/2026-07-17-m3-5-to-m3-8-database.md)
+- [M4-1 本地模板设计](docs/superpowers/specs/2026-07-17-m4-1-local-templates-design.md)
+- [M4-1 实施计划](docs/superpowers/plans/2026-07-17-m4-1-local-templates.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求

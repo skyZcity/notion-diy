@@ -26,6 +26,10 @@ private final class PageTreePaneModel: ObservableObject {
     @Published var renameTargetID: UUID?
     @Published var renameDraft = ""
     @Published var isRenamePresented = false
+    @Published var templateSourcePageID: UUID?
+    @Published var templateDraftName = ""
+    @Published var isSaveTemplatePresented = false
+    @Published var isSavingDatabaseTemplate = false
 }
 
 struct PageTreePane: View {
@@ -68,6 +72,20 @@ struct PageTreePane: View {
         )
     }
 
+    private var saveTemplatePresentedBinding: Binding<Bool> {
+        Binding(
+            get: { ui.isSaveTemplatePresented },
+            set: { ui.isSaveTemplatePresented = $0 }
+        )
+    }
+
+    private var templateDraftBinding: Binding<String> {
+        Binding(
+            get: { ui.templateDraftName },
+            set: { ui.templateDraftName = $0 }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -94,6 +112,18 @@ struct PageTreePane: View {
             .keyboardShortcut(.defaultAction)
         } message: {
             Text("输入新的页面标题。")
+        }
+        .alert("另存为模板", isPresented: saveTemplatePresentedBinding) {
+            TextField("模板名称", text: templateDraftBinding)
+            Button("取消", role: .cancel) {
+                ui.templateSourcePageID = nil
+            }
+            Button("存储") {
+                commitSaveTemplate()
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(ui.isSavingDatabaseTemplate ? "将保存数据库结构（不含行）。" : "将保存当前页面的块内容。")
         }
         .onKeyPress(.return) {
             guard ui.renameTargetID == nil else { return .ignored }
@@ -137,6 +167,23 @@ struct PageTreePane: View {
             .buttonStyle(.borderless)
             .help("新建数据库")
             .accessibilityLabel("新建数据库")
+
+            Menu {
+                if store.sortedTemplates.isEmpty {
+                    Text("暂无模板")
+                } else {
+                    ForEach(store.sortedTemplates) { template in
+                        Button(template.name) {
+                            store.createFromTemplate(templateID: template.id)
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "doc.badge.plus")
+            }
+            .menuStyle(.borderlessButton)
+            .help("从模板新建")
+            .accessibilityLabel("从模板新建")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -198,6 +245,9 @@ struct PageTreePane: View {
             Button("重命名…") {
                 presentRename(for: node.id, title: node.title)
             }
+            Button("另存为模板…") {
+                presentSaveTemplate(for: node.id, title: node.title, isDatabase: node.isDatabase)
+            }
             Divider()
             Button("上移") { moveUp(node.id) }
             Button("下移") { moveDown(node.id) }
@@ -248,10 +298,27 @@ struct PageTreePane: View {
         ui.isRenamePresented = true
     }
 
+    private func presentSaveTemplate(for id: UUID, title: String, isDatabase: Bool) {
+        ui.templateSourcePageID = id
+        ui.templateDraftName = title
+        ui.isSavingDatabaseTemplate = isDatabase
+        ui.isSaveTemplatePresented = true
+    }
+
     private func commitRename() {
         guard let id = ui.renameTargetID else { return }
         store.renamePage(id: id, newTitle: ui.renameDraft)
         ui.renameTargetID = nil
+    }
+
+    private func commitSaveTemplate() {
+        guard let id = ui.templateSourcePageID else { return }
+        if ui.isSavingDatabaseTemplate {
+            store.saveDatabaseAsTemplate(pageID: id, name: ui.templateDraftName)
+        } else {
+            store.savePageAsTemplate(pageID: id, name: ui.templateDraftName)
+        }
+        ui.templateSourcePageID = nil
     }
 
     private func trashSelection() {

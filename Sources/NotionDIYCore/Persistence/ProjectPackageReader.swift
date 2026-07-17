@@ -48,19 +48,25 @@ public enum ProjectPackageReader {
             packageURL: packageURL,
             manifest: manifest
         )
+        let (templateDocuments, templateIssues, schemaMigratedTemplateIDs) = try loadTemplateDocuments(
+            packageURL: packageURL
+        )
 
         return ProjectState(
             manifest: manifest,
             pageDocuments: pageDocuments,
             designDocuments: designDocuments,
             databaseDocuments: databaseDocuments,
+            templateDocuments: templateDocuments,
             pageIssues: pageIssues,
             designIssues: designIssues,
             databaseIssues: databaseIssues,
+            templateIssues: templateIssues,
             schemaMigratedPageIDs: schemaMigratedPageIDs,
             schemaMigratedManifest: schemaMigratedManifest,
             schemaMigratedDesignIDs: schemaMigratedDesignIDs,
-            schemaMigratedDatabaseIDs: schemaMigratedDatabaseIDs
+            schemaMigratedDatabaseIDs: schemaMigratedDatabaseIDs,
+            schemaMigratedTemplateIDs: schemaMigratedTemplateIDs
         )
     }
 
@@ -340,5 +346,63 @@ public enum ProjectPackageReader {
         }
 
         return (documents, issues)
+    }
+
+    private static func loadTemplateDocuments(
+        packageURL: URL
+    ) throws -> ([UUID: TemplateDocument], [UUID: ProjectIssue], Set<UUID>) {
+        let templatesDirectory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.templatesDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: templatesDirectory.path) else {
+            return ([:], [:], [])
+        }
+
+        var templateDocuments: [UUID: TemplateDocument] = [:]
+        var templateIssues: [UUID: ProjectIssue] = [:]
+        var schemaMigratedTemplateIDs: Set<UUID> = []
+
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: templatesDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for fileURL in fileURLs {
+            let templateIDFromFileName = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
+            do {
+                let data = try Data(contentsOf: fileURL)
+                var document = try JSONDecoder.projectDecoder.decode(TemplateDocument.self, from: data)
+                let needsSchemaMigration = document.schemaVersion < TemplateDocument.currentSchemaVersion
+                if needsSchemaMigration {
+                    document.schemaVersion = TemplateDocument.currentSchemaVersion
+                }
+                switch document.validate() {
+                case .success:
+                    if let expectedID = templateIDFromFileName, document.id != expectedID {
+                        templateIssues[document.id] = .decodeFailed(
+                            "templateIDMismatch(file: \(expectedID.uuidString), document: \(document.id.uuidString))"
+                        )
+                    } else {
+                        templateDocuments[document.id] = document
+                        if needsSchemaMigration {
+                            schemaMigratedTemplateIDs.insert(document.id)
+                        }
+                    }
+                case .failure(let error):
+                    templateIssues[document.id] = .decodeFailed(String(describing: error))
+                }
+            } catch {
+                if let templateID = templateIDFromFileName {
+                    templateIssues[templateID] = .decodeFailed(String(describing: error))
+                }
+            }
+        }
+
+        return (templateDocuments, templateIssues, schemaMigratedTemplateIDs)
     }
 }

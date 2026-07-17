@@ -201,6 +201,81 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    var sortedTemplates: [TemplateDocument] {
+        session.state.templateDocuments.values.sorted {
+            if $0.name != $1.name {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    func savePageAsTemplate(pageID: UUID, name: String) {
+        let templateID = UUID()
+        apply(
+            {
+                TemplateCommands.savePageAsTemplate(
+                    pageID: pageID,
+                    name: name,
+                    templateID: templateID,
+                    in: &$0
+                )
+            },
+            dirtyTemplateIDs: [templateID]
+        )
+    }
+
+    func saveDatabaseAsTemplate(pageID: UUID, name: String) {
+        let templateID = UUID()
+        apply(
+            {
+                TemplateCommands.saveDatabaseAsTemplate(
+                    pageID: pageID,
+                    name: name,
+                    templateID: templateID,
+                    in: &$0
+                )
+            },
+            dirtyTemplateIDs: [templateID]
+        )
+    }
+
+    func createFromTemplate(templateID: UUID, parentID explicitParentID: UUID? = nil) {
+        let parentID: UUID?
+        if let explicitParentID {
+            guard session.state.manifest.pages.contains(where: { $0.id == explicitParentID }) else {
+                return
+            }
+            parentID = explicitParentID
+            expandedPageIDs.insert(explicitParentID)
+        } else if let selectedPageID,
+                  let selected = session.state.manifest.pages.first(where: { $0.id == selectedPageID })
+        {
+            parentID = selected.parentID
+        } else {
+            parentID = nil
+        }
+
+        guard let template = session.state.templateDocuments[templateID] else { return }
+        let newPageID = UUID()
+        let newDatabaseID = UUID()
+        let result = apply(
+            {
+                TemplateCommands.createFromTemplate(
+                    templateID: templateID,
+                    parentID: parentID,
+                    pageID: newPageID,
+                    databaseID: newDatabaseID,
+                    in: &$0
+                )
+            },
+            dirtyDatabaseIDs: template.kind == .database ? [newDatabaseID] : []
+        )
+        if result.succeeded {
+            selectedPageID = newPageID
+        }
+    }
+
     func addDatabaseRow(datePropertyID: UUID? = nil, date: Date? = nil) {
         guard let databaseID = selectedPageDatabaseID else { return }
         apply(
@@ -855,7 +930,8 @@ final class ProjectWorkspaceStore: ObservableObject {
     private func apply(
         _ mutate: (inout ProjectState) -> CommandResult,
         dirtyDesignIDs: Set<UUID> = [],
-        dirtyDatabaseIDs: Set<UUID> = []
+        dirtyDatabaseIDs: Set<UUID> = [],
+        dirtyTemplateIDs: Set<UUID> = []
     ) -> CommandResult {
         let result = mutate(&session.state)
         guard result.succeeded else {
@@ -869,6 +945,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
         session.markDesignsDirty(dirtyDesignIDs)
         session.markDatabasesDirty(dirtyDatabaseIDs)
+        session.markTemplatesDirty(dirtyTemplateIDs)
         rebuildBacklinkIndex()
         rebuildSearchIndex()
         objectWillChange.send()
