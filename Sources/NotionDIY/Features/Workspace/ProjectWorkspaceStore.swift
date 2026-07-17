@@ -368,6 +368,32 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.designDocuments[designID]
     }
 
+    func reachableDesignExportPages() -> [DesignHTMLExportPage]? {
+        guard let startPageID = selectedPageID,
+              designForSelectedPage() != nil
+        else {
+            return nil
+        }
+
+        let pageIDs = Set(session.state.manifest.pages.map(\.id))
+        let validDesigns = session.state.designDocuments.filter { session.state.designIssues[$0.key] == nil }
+
+        let orderedPageIDs = DesignExportGraph.collect(
+            startPageID: startPageID,
+            designDocuments: validDesigns,
+            pageIDs: pageIDs
+        )
+
+        let pages = orderedPageIDs.compactMap { pageID -> DesignHTMLExportPage? in
+            guard let document = validDesigns.values.first(where: { $0.pageID == pageID }) else {
+                return nil
+            }
+            return DesignHTMLExportPage(pageID: pageID, document: document)
+        }
+
+        return pages.isEmpty ? nil : pages
+    }
+
     func createSampleDesignForSelectedPage() {
         guard let pageID = selectedPageID,
               let pageTitle = selectedPageTitle

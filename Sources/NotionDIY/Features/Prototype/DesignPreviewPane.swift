@@ -279,7 +279,9 @@ struct DesignPreviewPane: View {
     }
 
     private func exportDesignHTML() {
-        guard let design = store.designForSelectedPage() else { return }
+        guard let startPageID = store.selectedPageID,
+              let pages = store.reachableDesignExportPages()
+        else { return }
 
         guard let rendererJS = DesignWebView.loadRendererJavaScript() else {
             presentExportError(L10n.tr("design.export.error.rendererMissing"))
@@ -291,8 +293,9 @@ struct DesignPreviewPane: View {
             return
         case .success(let directory):
             do {
-                try DesignHTMLExporter.export(
-                    document: design,
+                try DesignHTMLExporter.exportSite(
+                    startPageID: startPageID,
+                    pages: pages,
                     device: previewDevice,
                     toDirectory: directory,
                     rendererJavaScript: rendererJS
