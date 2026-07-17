@@ -26,6 +26,7 @@ func runDesignChecks() throws {
     try checkDesignComponentExpand()
     try checkDesignComponentVariantExpand()
     try checkDesignNumberTokenResolve()
+    try checkDesignHoverFillResolve()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -571,4 +572,20 @@ func checkDesignNumberTokenResolve() throws {
     case .failure(let error):
         try check(error == .duplicateNumberTokenName("space.md"), "expected duplicateNumberTokenName")
     }
+}
+
+func checkDesignHoverFillResolve() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Hover")
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let background = presented.root.children
+        .first { $0.name == "Button" }?
+        .children.first { $0.name == "Background" }
+    try check(background?.fill == "#2563EB", "default fill resolves")
+    try check(background?.hoverFill == "#1D4ED8", "hoverFill token resolves")
+
+    let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
+    let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
+    try check(rendererJS.contains("applyHoverFill"), "renderer should implement hover fill")
+    try check(rendererJS.contains("hoverFill"), "renderer should read hoverFill")
 }

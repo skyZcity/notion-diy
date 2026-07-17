@@ -39,6 +39,17 @@
     }
   }
 
+  function applyHoverFill(el, node, cssProperty, baseValue) {
+    if (!node.hoverFill) return;
+    el.style.transition = cssProperty + " 0.15s ease";
+    el.addEventListener("mouseenter", function () {
+      el.style[cssProperty] = node.hoverFill;
+    });
+    el.addEventListener("mouseleave", function () {
+      el.style[cssProperty] = baseValue;
+    });
+  }
+
   function renderNode(node, parent) {
     const el = document.createElement("div");
     el.style.position = "absolute";
@@ -53,6 +64,7 @@
         if (node.fill) {
           el.style.backgroundColor = node.fill;
         }
+        applyHoverFill(el, node, "backgroundColor", node.fill || "");
         (node.children || []).forEach(function (child) {
           renderNode(child, el);
         });
@@ -61,11 +73,12 @@
         el.style.display = "flex";
         el.style.alignItems = "flex-start";
         el.style.overflow = "hidden";
-        el.style.color = "#111827";
+        el.style.color = node.fill || "#111827";
         el.style.fontSize = (node.fontSize || 16) + "px";
         el.style.lineHeight = "1.25";
         el.style.whiteSpace = "pre-wrap";
         el.textContent = node.text || "";
+        applyHoverFill(el, node, "color", node.fill || "#111827");
         break;
       case "rect":
         if (node.fill) {
@@ -74,6 +87,7 @@
         if (node.cornerRadius != null) {
           el.style.borderRadius = node.cornerRadius + "px";
         }
+        applyHoverFill(el, node, "backgroundColor", node.fill || "");
         break;
       default:
         throw new Error("Unknown node type: " + node.type);

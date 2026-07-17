@@ -19,6 +19,8 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var fontSize: Double?
     /// Literal `#hex` or token reference like `$accent`.
     public var fill: String?
+    /// Hover fill (same form as `fill`); applied by the design renderer.
+    public var hoverFill: String?
     public var cornerRadius: Double?
     public var linkURL: String?
     public var linkPageID: UUID?
@@ -46,6 +48,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         text: String? = nil,
         fontSize: Double? = nil,
         fill: String? = nil,
+        hoverFill: String? = nil,
         cornerRadius: Double? = nil,
         linkURL: String? = nil,
         linkPageID: UUID? = nil,
@@ -69,6 +72,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.text = text
         self.fontSize = fontSize
         self.fill = fill
+        self.hoverFill = hoverFill
         self.cornerRadius = cornerRadius
         self.linkURL = linkURL
         self.linkPageID = linkPageID
@@ -123,7 +127,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 7
+    public static let currentSchemaVersion = 8
 
     public var schemaVersion: Int
     public var id: UUID
@@ -317,11 +321,13 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         let titleText = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sample" : name
         let surface = DesignToken(name: "surface", color: "#F5F5F5")
         let accent = DesignToken(name: "accent", color: "#2563EB")
+        let accentHover = DesignToken(name: "accentHover", color: "#1D4ED8")
         let danger = DesignToken(name: "danger", color: "#DC2626")
+        let dangerHover = DesignToken(name: "dangerHover", color: "#B91C1C")
         let buttonComponentID = UUID()
         let destructiveVariantID = UUID()
 
-        func buttonTree(label: String, fill: String) -> DesignNode {
+        func buttonTree(label: String, fill: String, hoverFill: String) -> DesignNode {
             DesignNode(
                 id: UUID(),
                 type: .frame,
@@ -342,6 +348,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         width: 342,
                         height: 48,
                         fill: fill,
+                        hoverFill: hoverFill,
                         cornerRadius: 8,
                         widthToken: "$button.width",
                         heightToken: "$button.height",
@@ -369,12 +376,12 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         let buttonComponent = DesignComponent(
             id: buttonComponentID,
             name: "PrimaryButton",
-            root: buttonTree(label: "Continue", fill: "$accent"),
+            root: buttonTree(label: "Continue", fill: "$accent", hoverFill: "$accentHover"),
             variants: [
                 DesignComponentVariant(
                     id: destructiveVariantID,
                     name: "Destructive",
-                    root: buttonTree(label: "Delete", fill: "$danger")
+                    root: buttonTree(label: "Delete", fill: "$danger", hoverFill: "$dangerHover")
                 )
             ]
         )
@@ -382,7 +389,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             id: UUID(),
             pageID: pageID,
             name: name,
-            tokens: [surface, accent, danger],
+            tokens: [surface, accent, accentHover, danger, dangerHover],
             numberTokens: [
                 DesignNumberToken(name: "space.sm", value: 8),
                 DesignNumberToken(name: "space.md", value: 16),

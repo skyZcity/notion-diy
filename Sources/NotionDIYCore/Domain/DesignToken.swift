@@ -79,6 +79,7 @@ public enum DesignTokenResolver {
     ) -> DesignNode {
         var next = node
         next.fill = resolveColor(node.fill, tokens: colorTokens)
+        next.hoverFill = resolveColor(node.hoverFill, tokens: colorTokens)
         if let value = resolveNumber(node.xToken, tokens: numberTokens) {
             next.x = value
         }
