@@ -11,6 +11,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-2**：离线 HTML 导出（`index.html` + `renderer.js`）
 - **M2-3**：设计节点 `linkURL` 点击打开（预览 bridge + 导出 `window.open`）
 - **M2-4**：设计节点 `linkPageID` 应用内页间跳转（预览 bridge；导出忽略）
+- **M2-5**：多页 HTML 站点导出（`linkPageID` 可达页 → `index.html` + `page-*.html` + 共用 `renderer.js`）
 
 **未做（后续大阶段，见产品设计）：**
 
@@ -51,6 +52,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-3 实施计划](docs/superpowers/plans/2026-07-17-m2-3-click-links.md)
 - [M2-4 页间原型跳转设计](docs/superpowers/specs/2026-07-17-m2-4-page-links-design.md)
 - [M2-4 实施计划](docs/superpowers/plans/2026-07-17-m2-4-page-links.md)
+- [M2-5 多页 HTML 导出设计](docs/superpowers/specs/2026-07-17-m2-5-multipage-export-design.md)
+- [M2-5 实施计划](docs/superpowers/plans/2026-07-17-m2-5-multipage-export.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
 ## 环境要求
@@ -215,9 +218,23 @@ M2-4 为 `DesignNode` 增加可选 `linkPageID`（schema v3），预览内点击
 - **导出**：`linkPageID` 忽略（不跳转、不回退 `linkURL`）；仍使用 `linkURL` 行为
 - **目标页**：不存在则静默忽略；无设计则切页后显示空态
 
-本轮不做：导出多页站点、返回栈/转场、热区编辑器。
+本轮不做：返回栈/转场、热区编辑器。
 
 详见 [M2-4 设计](docs/superpowers/specs/2026-07-17-m2-4-page-links-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-4-page-links.md)。
+
+### M2-5 范围
+
+M2-5 从当前页 Design 出发，经 `linkPageID` BFS 收集可达且有设计的页面，导出为多页静态站点：
+
+- **文件**：起始页 `index.html`；其它页 `page-<uuid>.html`；共用 `renderer.js`
+- **注入**：每页 HTML 含 `window.__notiondiyPageFiles` 映射（uuid → 文件名）
+- **导出点击**：浏览器中 `linkPageID` 查表 `location.href` 跳转；WK 预览仍走 `openPage` bridge
+- **冲突**：目标目录中任一将写入文件已存在 → `outputExists`
+- **单页**：无外链可达页时仍仅 `index.html` + `renderer.js`（与 M2-2 兼容）
+
+本轮不做：全项目页导出、资源拷贝、返回栈 UI。
+
+详见 [M2-5 设计](docs/superpowers/specs/2026-07-17-m2-5-multipage-export-design.md) 与 [实施计划](docs/superpowers/plans/2026-07-17-m2-5-multipage-export.md)。
 
 ### M1B-1 范围
 
