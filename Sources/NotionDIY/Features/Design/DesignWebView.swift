@@ -7,9 +7,10 @@ struct DesignWebView: NSViewRepresentable {
     let design: DesignDocument
     var device: DesignPreviewDevice = .phone
     var onRendererError: ((String) -> Void)?
+    var onOpenPage: ((UUID) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onRendererError: onRendererError)
+        Coordinator(onRendererError: onRendererError, onOpenPage: onOpenPage)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -33,6 +34,7 @@ struct DesignWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onRendererError = onRendererError
+        context.coordinator.onOpenPage = onOpenPage
         context.coordinator.design = design
         context.coordinator.device = device
         context.coordinator.pushDesignIfReady()
@@ -80,10 +82,12 @@ extension DesignWebView {
         var design: DesignDocument?
         var device: DesignPreviewDevice = .phone
         var onRendererError: ((String) -> Void)?
+        var onOpenPage: ((UUID) -> Void)?
         private var isReady = false
 
-        init(onRendererError: ((String) -> Void)?) {
+        init(onRendererError: ((String) -> Void)?, onOpenPage: ((UUID) -> Void)?) {
             self.onRendererError = onRendererError
+            self.onOpenPage = onOpenPage
         }
 
         func userContentController(
@@ -108,6 +112,11 @@ extension DesignWebView {
                 if let urlString = body["url"] as? String,
                    let url = URL(string: urlString) {
                     NSWorkspace.shared.open(url)
+                }
+            case "openPage":
+                if let pageIDString = body["pageID"] as? String,
+                   let pageID = UUID(uuidString: pageIDString) {
+                    onOpenPage?(pageID)
                 }
             default:
                 break

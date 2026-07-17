@@ -15,6 +15,12 @@
     post("error", { message: String(message) });
   }
 
+  function linkPageID(node) {
+    if (!node.linkPageID) return null;
+    var raw = String(node.linkPageID).trim();
+    return raw || null;
+  }
+
   function effectiveLinkURL(node) {
     if (!node.linkURL) return null;
     var raw = String(node.linkURL).trim();
@@ -73,14 +79,26 @@
         throw new Error("Unknown node type: " + node.type);
     }
 
-    var link = effectiveLinkURL(node);
-    if (link) {
+    var pageID = linkPageID(node);
+    if (pageID) {
       el.style.cursor = "pointer";
       el.addEventListener("click", function (event) {
         event.preventDefault();
         event.stopPropagation();
-        openLink(link);
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.designBridge) {
+          post("openPage", { pageID: pageID });
+        }
       });
+    } else {
+      var link = effectiveLinkURL(node);
+      if (link) {
+        el.style.cursor = "pointer";
+        el.addEventListener("click", function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          openLink(link);
+        });
+      }
     }
 
     parent.appendChild(el);

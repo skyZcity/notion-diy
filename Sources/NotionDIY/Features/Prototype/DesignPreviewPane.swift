@@ -113,7 +113,11 @@ struct DesignPreviewPane: View {
                 pendingCurrentIssueState(issue)
             } else if let design = store.designForSelectedPage() {
                 deviceChrome {
-                    DesignWebView(design: design, device: previewDevice)
+                    DesignWebView(
+                        design: design,
+                        device: previewDevice,
+                        onOpenPage: { store.selectPage($0) }
+                    )
                 }
             } else {
                 pendingCurrentEmptyState
@@ -129,7 +133,11 @@ struct DesignPreviewPane: View {
                 .foregroundStyle(.secondary)
 
             deviceChrome {
-                DesignWebView(design: document, device: previewDevice)
+                DesignWebView(
+                    design: document,
+                    device: previewDevice,
+                    onOpenPage: { store.selectPage($0) }
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -198,7 +206,11 @@ struct DesignPreviewPane: View {
                 .font(.headline)
 
             deviceChrome {
-                DesignWebView(design: design, device: previewDevice)
+                DesignWebView(
+                    design: design,
+                    device: previewDevice,
+                    onOpenPage: { store.selectPage($0) }
+                )
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
