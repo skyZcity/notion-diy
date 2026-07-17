@@ -98,13 +98,17 @@ public enum DatabaseValidationError: Error, Equatable, Sendable {
 }
 
 public struct DatabaseDocument: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public let id: UUID
     public var pageID: UUID
     public var properties: [DatabaseProperty]
     public var rows: [DatabaseRow]
+    /// AND-combined filters for the default table view.
+    public var filters: [DatabaseFilter]
+    /// Optional single-column sort for the default table view.
+    public var sort: DatabaseSort?
     public let createdAt: Date
     public var updatedAt: Date
 
@@ -114,6 +118,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         pageID: UUID,
         properties: [DatabaseProperty],
         rows: [DatabaseRow] = [],
+        filters: [DatabaseFilter] = [],
+        sort: DatabaseSort? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
@@ -122,8 +128,35 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         self.pageID = pageID
         self.properties = properties
         self.rows = rows
+        self.filters = filters
+        self.sort = sort
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case id
+        case pageID
+        case properties
+        case rows
+        case filters
+        case sort
+        case createdAt
+        case updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        id = try container.decode(UUID.self, forKey: .id)
+        pageID = try container.decode(UUID.self, forKey: .pageID)
+        properties = try container.decode([DatabaseProperty].self, forKey: .properties)
+        rows = try container.decode([DatabaseRow].self, forKey: .rows)
+        filters = try container.decodeIfPresent([DatabaseFilter].self, forKey: .filters) ?? []
+        sort = try container.decodeIfPresent(DatabaseSort.self, forKey: .sort)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
 
     public static func makeDefault(
@@ -143,6 +176,8 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
                 DatabaseProperty(id: doneID, name: "Done", type: .checkbox, position: 2)
             ],
             rows: [],
+            filters: [],
+            sort: nil,
             createdAt: now,
             updatedAt: now
         )
@@ -155,6 +190,7 @@ public struct DatabaseDocument: Codable, Equatable, Sendable {
         }
     }
 
+    /// Raw row order by `position` (ignores filters/sort). Prefer `DatabaseQuery.visibleRows`.
     public var sortedRows: [DatabaseRow] {
         rows.sorted {
             if $0.position != $1.position { return $0.position < $1.position }

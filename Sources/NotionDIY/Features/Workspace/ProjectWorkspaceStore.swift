@@ -258,6 +258,55 @@ final class ProjectWorkspaceStore: ObservableObject {
         )
     }
 
+    func setDatabaseFilters(_ filters: [DatabaseFilter]) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.filters = filters
+                document.updatedAt = Date()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func setDatabaseSort(_ sort: DatabaseSort?) {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.sort = sort
+                document.updatedAt = Date()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
+    func clearDatabaseQuery() {
+        guard let databaseID = selectedPageDatabaseID else { return }
+        apply(
+            { state in
+                guard var document = state.databaseDocuments[databaseID] else {
+                    return .failure(.targetNotFound)
+                }
+                document.filters = []
+                document.sort = nil
+                document.updatedAt = Date()
+                state.databaseDocuments[databaseID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDatabaseIDs: [databaseID]
+        )
+    }
+
     func renamePage(id: UUID, newTitle: String) {
         apply {
             ProjectCommands.renamePage(id: id, newTitle: newTitle, in: &$0)

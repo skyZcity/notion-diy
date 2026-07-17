@@ -1,12 +1,34 @@
 import NotionDIYCore
 import SwiftUI
 
+@MainActor
+private final class DatabaseTableUIModel: ObservableObject {
+    @Published var textFilterProperty: DatabaseProperty?
+    @Published var textFilterDraft = ""
+    @Published var isTextFilterPresented = false
+}
+
 /// Editable table for a page-bound `DatabaseDocument`.
 struct DatabaseTableView: View {
     @ObservedObject var store: ProjectWorkspaceStore
+    @StateObject private var ui = DatabaseTableUIModel()
 
     private var document: DatabaseDocument? {
         store.selectedDatabaseDocument
+    }
+
+    private var textFilterPresentedBinding: Binding<Bool> {
+        Binding(
+            get: { ui.isTextFilterPresented },
+            set: { ui.isTextFilterPresented = $0 }
+        )
+    }
+
+    private var textFilterDraftBinding: Binding<String> {
+        Binding(
+            get: { ui.textFilterDraft },
+            set: { ui.textFilterDraft = $0 }
+        )
     }
 
     var body: some View {
@@ -28,18 +50,36 @@ struct DatabaseTableView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .alert(
+            "筛选包含文本",
+            isPresented: textFilterPresentedBinding
+        ) {
+            TextField("包含…", text: textFilterDraftBinding)
+            Button("取消", role: .cancel) {
+                ui.textFilterProperty = nil
+                ui.textFilterDraft = ""
+            }
+            Button("应用") {
+                commitTextFilter()
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(ui.textFilterProperty.map { "按「\($0.name)」包含匹配。" } ?? "输入要匹配的文本。")
+        }
     }
 
     @ViewBuilder
     private func tableContent(_ document: DatabaseDocument) -> some View {
         let properties = document.sortedProperties
-        let rows = document.sortedRows
+        let rows = DatabaseQuery.visibleRows(in: document)
+        let hasQuery = !document.filters.isEmpty || document.sort != nil
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(store.selectedPageTitle ?? "数据库")
                     .font(.title2.weight(.semibold))
                 Spacer(minLength: 0)
+                queryMenus(document: document, properties: properties)
                 Menu {
                     Button("文本列") {
                         store.addDatabaseProperty(name: "Text", type: .text)
@@ -63,8 +103,16 @@ struct DatabaseTableView: View {
                 .buttonStyle(.borderless)
             }
 
-            if rows.isEmpty {
+            if hasQuery {
+                querySummary(document: document, properties: properties, visibleCount: rows.count)
+            }
+
+            if document.rows.isEmpty {
                 Text("尚无行。点击「添加行」开始录入。")
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 24)
+            } else if rows.isEmpty {
+                Text("没有符合筛选条件的行。")
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 24)
             } else {
@@ -86,9 +134,9 @@ struct DatabaseTableView: View {
                         Divider()
                             .gridCellColumns(properties.count + 1)
 
-                        ForEach(rows) { row in
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             GridRow {
-                                Text("\(row.position + 1)")
+                                Text("\(index + 1)")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 28, alignment: .leading)
                                 ForEach(properties) { property in
@@ -102,6 +150,124 @@ struct DatabaseTableView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func queryMenus(document: DatabaseDocument, properties: [DatabaseProperty]) -> some View {
+        Menu {
+            ForEach(properties) { property in
+                switch property.type {
+                case .title, .text:
+                    Button("包含「\(property.name)」…") {
+                        ui.textFilterProperty = property
+                        ui.textFilterDraft = ""
+                        ui.isTextFilterPresented = true
+                    }
+                case .number:
+                    Button("\(property.name) = 0") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(propertyID: property.id, op: .equals, numberValue: 0)
+                        ])
+                    }
+                case .checkbox:
+                    Button("\(property.name) 已勾选") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(propertyID: property.id, op: .isChecked)
+                        ])
+                    }
+                    Button("\(property.name) 未勾选") {
+                        store.setDatabaseFilters([
+                            DatabaseFilter(propertyID: property.id, op: .isUnchecked)
+                        ])
+                    }
+                }
+            }
+            if !document.filters.isEmpty {
+                Divider()
+                Button("清除筛选", role: .destructive) {
+                    store.setDatabaseFilters([])
+                }
+            }
+        } label: {
+            Label(
+                document.filters.isEmpty ? "筛选" : "筛选 (\(document.filters.count))",
+                systemImage: "line.3.horizontal.decrease.circle"
+            )
+        }
+        .menuStyle(.borderlessButton)
+
+        Menu {
+            ForEach(properties) { property in
+                Button("\(property.name) ↑") {
+                    store.setDatabaseSort(DatabaseSort(propertyID: property.id, ascending: true))
+                }
+                Button("\(property.name) ↓") {
+                    store.setDatabaseSort(DatabaseSort(propertyID: property.id, ascending: false))
+                }
+            }
+            if document.sort != nil {
+                Divider()
+                Button("清除排序", role: .destructive) {
+                    store.setDatabaseSort(nil)
+                }
+            }
+        } label: {
+            Label(document.sort == nil ? "排序" : "已排序", systemImage: "arrow.up.arrow.down")
+        }
+        .menuStyle(.borderlessButton)
+
+        if !document.filters.isEmpty || document.sort != nil {
+            Button("清除条件") {
+                store.clearDatabaseQuery()
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func querySummary(
+        document: DatabaseDocument,
+        properties: [DatabaseProperty],
+        visibleCount: Int
+    ) -> some View {
+        let propertyNames = Dictionary(uniqueKeysWithValues: properties.map { ($0.id, $0.name) })
+        var parts: [String] = []
+        for filter in document.filters {
+            let name = propertyNames[filter.propertyID] ?? "列"
+            switch filter.op {
+            case .contains:
+                parts.append("\(name) 含 “\(filter.textValue ?? "")”")
+            case .equals:
+                if let number = filter.numberValue {
+                    parts.append("\(name) = \(number)")
+                } else {
+                    parts.append("\(name) =")
+                }
+            case .isChecked:
+                parts.append("\(name) 已勾选")
+            case .isUnchecked:
+                parts.append("\(name) 未勾选")
+            }
+        }
+        if let sort = document.sort {
+            let name = propertyNames[sort.propertyID] ?? "列"
+            parts.append("按 \(name) \(sort.ascending ? "升序" : "降序")")
+        }
+        return Text("显示 \(visibleCount)/\(document.rows.count) 行 · " + parts.joined(separator: " · "))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func commitTextFilter() {
+        defer {
+            ui.textFilterProperty = nil
+            ui.textFilterDraft = ""
+        }
+        guard let property = ui.textFilterProperty else { return }
+        let needle = ui.textFilterDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return }
+        store.setDatabaseFilters([
+            DatabaseFilter(propertyID: property.id, op: .contains, textValue: needle)
+        ])
     }
 
     private func columnWidth(for property: DatabaseProperty) -> CGFloat {

@@ -6,6 +6,8 @@ func runDatabaseChecks() throws {
     try checkDatabaseRoundTrip()
     try checkCreateDatabasePage()
     try checkDatabasePersistenceRoundTrip()
+    try checkDatabaseQueryFilterAndSort()
+    try checkDatabaseSchemaV1LoadsWithEmptyQuery()
 }
 
 private func checkDefaultDatabaseValid() throws {
@@ -17,6 +19,9 @@ private func checkDefaultDatabaseValid() throws {
     case .failure(let error):
         throw CheckFailure(description: "default database should validate: \(error)")
     }
+    precondition(document.schemaVersion == 2, "default schema should be v2")
+    precondition(document.filters.isEmpty, "default filters empty")
+    precondition(document.sort == nil, "default sort nil")
     precondition(document.properties.contains { $0.type == .title }, "default needs title property")
     precondition(document.properties.count == 3, "default should have 3 properties")
 }
@@ -117,4 +122,71 @@ private func checkDatabasePersistenceRoundTrip() throws {
         reloadedDB.rows[0].cell(for: titleProp.id).text == "Ship M3-1",
         "cell value not persisted"
     )
+}
+
+private func checkDatabaseQueryFilterAndSort() throws {
+    let pageID = UUID()
+    var document = DatabaseDocument.makeDefault(pageID: pageID)
+    let titleProp = document.sortedProperties.first { $0.type == .title }!
+    let doneProp = document.sortedProperties.first { $0.type == .checkbox }!
+
+    var alpha = DatabaseRow(position: 0)
+    alpha.setCell(.title("Alpha"), for: titleProp.id)
+    alpha.setCell(.checkbox(false), for: doneProp.id)
+
+    var beta = DatabaseRow(position: 1)
+    beta.setCell(.title("Beta"), for: titleProp.id)
+    beta.setCell(.checkbox(true), for: doneProp.id)
+
+    var gamma = DatabaseRow(position: 2)
+    gamma.setCell(.title("Alpine"), for: titleProp.id)
+    gamma.setCell(.checkbox(true), for: doneProp.id)
+
+    document.rows = [alpha, beta, gamma]
+    document.filters = [
+        DatabaseFilter(propertyID: titleProp.id, op: .contains, textValue: "Al"),
+        DatabaseFilter(propertyID: doneProp.id, op: .isChecked)
+    ]
+    document.sort = DatabaseSort(propertyID: titleProp.id, ascending: false)
+
+    let visible = DatabaseQuery.visibleRows(in: document)
+    precondition(visible.count == 1, "AND filter should leave Alpine only")
+    precondition(visible[0].cell(for: titleProp.id).text == "Alpine", "wrong filtered row")
+
+    document.filters = []
+    document.sort = DatabaseSort(propertyID: titleProp.id, ascending: true)
+    let sorted = DatabaseQuery.visibleRows(in: document).map { $0.cell(for: titleProp.id).text ?? "" }
+    precondition(sorted == ["Alpha", "Alpine", "Beta"], "ascending title sort failed: \(sorted)")
+}
+
+private func checkDatabaseSchemaV1LoadsWithEmptyQuery() throws {
+    let json = """
+    {
+      "schemaVersion" : 1,
+      "id" : "00000000-0000-0000-0000-0000000000aa",
+      "pageID" : "00000000-0000-0000-0000-0000000000bb",
+      "properties" : [
+        {
+          "id" : "00000000-0000-0000-0000-0000000000cc",
+          "name" : "Name",
+          "type" : "title",
+          "position" : 0
+        }
+      ],
+      "rows" : [],
+      "createdAt" : "2023-11-14T22:13:20Z",
+      "updatedAt" : "2023-11-14T22:13:20Z"
+    }
+    """
+    let data = Data(json.utf8)
+    var document = try JSONDecoder.projectDecoder.decode(DatabaseDocument.self, from: data)
+    precondition(document.filters.isEmpty, "v1 missing filters should decode empty")
+    precondition(document.sort == nil, "v1 missing sort should decode nil")
+    document.schemaVersion = DatabaseDocument.currentSchemaVersion
+    switch document.validate() {
+    case .success:
+        break
+    case .failure(let error):
+        throw CheckFailure(description: "migrated v1 database should validate: \(error)")
+    }
 }
