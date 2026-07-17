@@ -87,6 +87,11 @@
         event.stopPropagation();
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.designBridge) {
           post("openPage", { pageID: pageID });
+        } else if (window.__notiondiyPageFiles) {
+          var file = window.__notiondiyPageFiles[pageID];
+          if (file) {
+            location.href = file;
+          }
         }
       });
     } else {
