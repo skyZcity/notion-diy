@@ -31,11 +31,12 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-11**：按下态填充（Design schema v9；`pressFill`；press > hover > base）
 - **M2-12**：过渡时长（Design schema v10；`transitionMs`；缺省 150ms）
 - **M2-13**：响应式约束（Design schema v11；`responsive` 按设备覆盖布局/隐藏）
+- **M4-5**：本地评审包（`.notdiyreview`；多页 HTML + `review.json` 元数据）
 
 **未做（后续大阶段，见产品设计）：**
 
 - M2 剩余：设计检查器
-- **M4** 剩余：插件边界、可选生成器、本地评审包
+- **M4** 剩余：插件边界、可选生成器
 
 当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式）→ 预览导出 → 数据库 → 本地模板与模板包」的本地闭环。
 
@@ -110,6 +111,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-12 实施计划](docs/superpowers/plans/2026-07-18-m2-12-transition-ms.md)
 - [M2-13 响应式约束设计](docs/superpowers/specs/2026-07-18-m2-13-responsive-design.md)
 - [M2-13 实施计划](docs/superpowers/plans/2026-07-18-m2-13-responsive.md)
+- [M4-5 本地评审包设计](docs/superpowers/specs/2026-07-18-m4-5-review-pack-design.md)
+- [M4-5 实施计划](docs/superpowers/plans/2026-07-18-m4-5-review-pack.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 

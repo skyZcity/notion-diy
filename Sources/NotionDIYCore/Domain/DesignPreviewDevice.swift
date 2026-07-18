@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-public enum DesignPreviewDevice: String, CaseIterable, Equatable, Sendable {
+public enum DesignPreviewDevice: String, CaseIterable, Codable, Equatable, Sendable {
     case phone
     case tablet
     case desktop

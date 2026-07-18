@@ -214,7 +214,13 @@ enum L10n {
         "design.export.error.directoryMissing": "The selected folder is missing or unavailable.",
         "design.export.error.encodingFailed": "The design could not be encoded for export.",
         "design.export.error.writeFailed": "Could not write export files to disk.",
-        "design.export.error.rendererMissing": "The design renderer could not be loaded."
+        "design.export.error.rendererMissing": "The design renderer could not be loaded.",
+        "design.reviewExport.button": "Export Review Pack…",
+        "design.reviewExport.error.outputExists": "A review pack already exists at that location. Choose another name.",
+        "panel.reviewExport.title": "Export Review Pack",
+        "panel.reviewExport.message": "Choose where to save the .notdiyreview review pack.",
+        "panel.reviewExport.prompt": "Export",
+        "panel.reviewExport.nameLabel": "Name:"
     ]
 
     private static let zhHans: [String: String] = [
@@ -400,6 +406,12 @@ enum L10n {
         "design.export.error.directoryMissing": "所选文件夹不存在或不可用。",
         "design.export.error.encodingFailed": "无法将设计编码为导出内容。",
         "design.export.error.writeFailed": "无法将导出文件写入磁盘。",
-        "design.export.error.rendererMissing": "无法加载设计渲染器。"
+        "design.export.error.rendererMissing": "无法加载设计渲染器。",
+        "design.reviewExport.button": "导出评审包…",
+        "design.reviewExport.error.outputExists": "该位置已存在评审包，请换一个名称。",
+        "panel.reviewExport.title": "导出评审包",
+        "panel.reviewExport.message": "选择 .notdiyreview 评审包的保存位置。",
+        "panel.reviewExport.prompt": "导出",
+        "panel.reviewExport.nameLabel": "名称："
     ]
 }

@@ -87,7 +87,28 @@ enum ProjectFilePanels {
         return .success(chosen)
     }
 
-    /// Save panel for a `.notdiytpl` template pack file.
+    /// Save panel for a `.notdiyreview` design review pack directory.
+    @MainActor
+    static func pickReviewPackExportLocation(
+        defaultName: String = "design-review"
+    ) -> Result<URL, SelectionError> {
+        let panel = NSSavePanel()
+        panel.title = L10n.tr("panel.reviewExport.title")
+        panel.message = L10n.tr("panel.reviewExport.message")
+        panel.prompt = L10n.tr("panel.reviewExport.prompt")
+        panel.nameFieldLabel = L10n.tr("panel.reviewExport.nameLabel")
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowsOtherFileTypes = true
+        panel.allowedContentTypes = []
+        panel.nameFieldStringValue = "\(defaultName).\(DesignReviewPackDocument.packageExtension)"
+
+        guard panel.runModal() == .OK, let chosen = panel.url else {
+            return .failure(.cancelled)
+        }
+        return .success(normalizedReviewPackURL(from: chosen))
+    }
+
     @MainActor
     static func pickTemplatePackExportLocation(
         defaultName: String = "templates"
@@ -133,6 +154,13 @@ enum ProjectFilePanels {
             return url
         }
         return url.appendingPathExtension(packageExtension)
+    }
+
+    private static func normalizedReviewPackURL(from url: URL) -> URL {
+        if url.pathExtension.lowercased() == DesignReviewPackDocument.packageExtension {
+            return url
+        }
+        return url.appendingPathExtension(DesignReviewPackDocument.packageExtension)
     }
 
     private static func normalizedTemplatePackURL(from url: URL) -> URL {

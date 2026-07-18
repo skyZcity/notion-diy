@@ -129,6 +129,9 @@ struct DesignPreviewPane: View {
                 Button(L10n.tr("design.export.button")) {
                     exportDesignHTML()
                 }
+                Button(L10n.tr("design.reviewExport.button")) {
+                    exportDesignReviewPack()
+                }
             }
 
             Spacer()
@@ -500,6 +503,75 @@ struct DesignPreviewPane: View {
             return message
         case .validationFailed(let error):
             return String(describing: error)
+        }
+    }
+
+    private func exportDesignReviewPack() {
+        guard let startPageID = store.selectedPageID,
+              let pages = store.reachableDesignExportPages()
+        else { return }
+
+        guard let rendererJS = DesignWebView.loadRendererJavaScript() else {
+            presentExportError(L10n.tr("design.export.error.rendererMissing"))
+            return
+        }
+
+        let defaultName = reviewPackDefaultName()
+        let title = reviewPackTitle()
+
+        switch ProjectFilePanels.pickReviewPackExportLocation(defaultName: defaultName) {
+        case .failure(.cancelled):
+            return
+        case .success(let packageURL):
+            do {
+                try DesignReviewExporter.export(
+                    title: title,
+                    startPageID: startPageID,
+                    pages: pages,
+                    device: previewDevice,
+                    toPackageDirectory: packageURL,
+                    rendererJavaScript: rendererJS
+                )
+                let indexURL = packageURL.appendingPathComponent("index.html")
+                NSWorkspace.shared.activateFileViewerSelecting([indexURL])
+            } catch let error as DesignReviewExportError {
+                presentExportError(reviewExportErrorMessage(error))
+            } catch {
+                presentExportError(String(describing: error))
+            }
+        case .failure:
+            return
+        }
+    }
+
+    private func reviewPackDefaultName() -> String {
+        let pageTitle = store.selectedPageTitle ?? "design-review"
+        let sanitized = pageTitle
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+        return sanitized.isEmpty ? "design-review" : sanitized
+    }
+
+    private func reviewPackTitle() -> String {
+        let project = store.projectTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let page = store.selectedPageTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if project.isEmpty {
+            return page.isEmpty ? "Design Review" : page
+        }
+        if page.isEmpty || page == project {
+            return project
+        }
+        return "\(project) — \(page)"
+    }
+
+    private func reviewExportErrorMessage(_ error: DesignReviewExportError) -> String {
+        switch error {
+        case .outputExists:
+            return L10n.tr("design.reviewExport.error.outputExists")
+        case .encodingFailed:
+            return L10n.tr("design.export.error.encodingFailed")
+        case .writeFailed:
+            return L10n.tr("design.export.error.writeFailed")
         }
     }
 

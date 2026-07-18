@@ -9,6 +9,7 @@ func runDesignExportChecks() throws {
     try checkDesignHTMLExportWritesFiles()
     try checkDesignHTMLExportRejectsExistingOutput()
     try checkDesignHTMLExportMultipageSite()
+    try checkDesignReviewPackExport()
 }
 
 private func sampleExportDocument() -> DesignDocument {
@@ -142,4 +143,66 @@ func checkDesignHTMLExportMultipageSite() throws {
     let linkedHTML = try String(contentsOf: linkedURL, encoding: .utf8)
     try check(linkedHTML.contains("window.__notiondiyPageFiles"), "linked HTML should contain pageFiles")
     try check(linkedHTML.contains(linkedDocument.name), "linked HTML should contain linked design name")
+}
+
+func checkDesignReviewPackExport() throws {
+    let parentDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("notiondiy-review-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
+
+    defer {
+        try? FileManager.default.removeItem(at: parentDir)
+    }
+
+    let packageURL = parentDir.appendingPathComponent("Sample.notdiyreview", isDirectory: true)
+    let exportedAt = Date(timeIntervalSince1970: 1_700_000_000)
+
+    var startDocument = DesignDocument.sample(pageID: exportPageID, name: "Start Page")
+    let linkedDocument = DesignDocument.sample(pageID: exportLinkedPageID, name: "Linked Page")
+    startDocument.root.children[1].linkPageID = exportLinkedPageID
+
+    let pages = [
+        DesignHTMLExportPage(pageID: exportPageID, document: startDocument),
+        DesignHTMLExportPage(pageID: exportLinkedPageID, document: linkedDocument),
+    ]
+
+    try DesignReviewExporter.export(
+        title: "Demo Review",
+        startPageID: exportPageID,
+        pages: pages,
+        device: .tablet,
+        toPackageDirectory: packageURL,
+        rendererJavaScript: stubRendererJS,
+        exportedAt: exportedAt
+    )
+
+    var isDir: ObjCBool = false
+    try check(
+        FileManager.default.fileExists(atPath: packageURL.path, isDirectory: &isDir) && isDir.boolValue,
+        "Review pack should be a directory"
+    )
+
+    let indexURL = packageURL.appendingPathComponent("index.html")
+    let linkedURL = packageURL.appendingPathComponent("page-\(exportLinkedPageID.uuidString).html")
+    let jsURL = packageURL.appendingPathComponent("renderer.js")
+    let metadataURL = packageURL.appendingPathComponent(DesignReviewPackDocument.metadataFileName)
+
+    try check(FileManager.default.fileExists(atPath: indexURL.path), "review pack should contain index.html")
+    try check(FileManager.default.fileExists(atPath: linkedURL.path), "review pack should contain linked page HTML")
+    try check(FileManager.default.fileExists(atPath: jsURL.path), "review pack should contain renderer.js")
+    try check(FileManager.default.fileExists(atPath: metadataURL.path), "review pack should contain review.json")
+
+    let metadata = try DesignReviewExporter.readMetadata(from: packageURL)
+    try check(metadata.title == "Demo Review", "review.json title should match export")
+    try check(metadata.device == .tablet, "review.json device should match export")
+    try check(metadata.startPageID == exportPageID, "review.json startPageID should match")
+    try check(metadata.pages.count == 2, "review.json should list two pages")
+    try check(
+        metadata.pages.first?.fileName == "index.html",
+        "start page should map to index.html in review.json"
+    )
+    try check(
+        metadata.pages.contains(where: { $0.pageID == exportLinkedPageID && $0.fileName == "page-\(exportLinkedPageID.uuidString).html" }),
+        "linked page should map to page-*.html in review.json"
+    )
 }
