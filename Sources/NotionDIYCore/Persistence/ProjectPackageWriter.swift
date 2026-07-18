@@ -74,6 +74,7 @@ public enum ProjectPackageWriter {
         dirtyDesignIDs: Set<UUID> = [],
         dirtyDatabaseIDs: Set<UUID> = [],
         dirtyTemplateIDs: Set<UUID> = [],
+        dirtyPluginIDs: Set<String> = [],
         movedToTrash: Set<UUID> = [],
         restoredFromTrash: Set<UUID> = [],
         from state: ProjectState,
@@ -168,6 +169,23 @@ public enum ProjectPackageWriter {
             try writeTemplateDocument(document, to: packageURL)
         }
 
+        for pluginID in dirtyPluginIDs.sorted() {
+            guard let manifest = state.pluginManifests[pluginID] else {
+                throw ProjectPackageError.validationFailed(
+                    "Missing plugin manifest for \(pluginID)"
+                )
+            }
+            switch manifest.validate() {
+            case .success:
+                break
+            case .failure(let error):
+                throw ProjectPackageError.validationFailed(
+                    "Plugin \(pluginID) invalid: \(String(describing: error))"
+                )
+            }
+            try writePluginManifest(manifest, to: packageURL)
+        }
+
         if dirtyManifest {
             try writeManifest(state.manifest, to: packageURL)
         }
@@ -181,7 +199,8 @@ public enum ProjectPackageWriter {
             ProjectPackagePaths.assetsDirectoryName,
             ProjectPackagePaths.designsDirectoryName,
             ProjectPackagePaths.databasesDirectoryName,
-            ProjectPackagePaths.templatesDirectoryName
+            ProjectPackagePaths.templatesDirectoryName,
+            ProjectPackagePaths.pluginsDirectoryName
         ] {
             try FileManager.default.createDirectory(
                 at: packageURL.appendingPathComponent(name, isDirectory: true),
@@ -268,6 +287,26 @@ public enum ProjectPackageWriter {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONEncoder.projectEncoder.encode(document)
             let destination = ProjectPackagePaths.templateURL(templateID: document.id, in: packageURL)
+            try AtomicFileWriter.write(data, to: destination)
+        } catch let error as ProjectPackageError {
+            throw error
+        } catch {
+            throw ProjectPackageError.writeFailed(String(describing: error))
+        }
+    }
+
+    private static func writePluginManifest(
+        _ manifest: PluginManifest,
+        to packageURL: URL
+    ) throws {
+        do {
+            let directory = packageURL.appendingPathComponent(
+                ProjectPackagePaths.pluginsDirectoryName,
+                isDirectory: true
+            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try JSONEncoder.projectEncoder.encode(manifest)
+            let destination = ProjectPackagePaths.pluginURL(pluginID: manifest.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)
         } catch let error as ProjectPackageError {
             throw error

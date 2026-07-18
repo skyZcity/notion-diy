@@ -32,6 +32,7 @@ try runDesignChecks()
 try runDesignExportChecks()
 try runDatabaseChecks()
 try runTemplateChecks()
+try runPluginChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")

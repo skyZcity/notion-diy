@@ -238,6 +238,15 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    var sortedPlugins: [PluginManifest] {
+        session.state.pluginManifests.values.sorted {
+            if $0.name != $1.name {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.id < $1.id
+        }
+    }
+
     func savePageAsTemplate(pageID: UUID, name: String) {
         let templateID = UUID()
         apply(

@@ -23,6 +23,7 @@ extension FocusedValues {
 @MainActor
 private final class PageTreePaneModel: ObservableObject {
     @Published var isTrashExpanded = true
+    @Published var isPluginsExpanded = false
     @Published var renameTargetID: UUID?
     @Published var renameDraft = ""
     @Published var isRenamePresented = false
@@ -57,6 +58,13 @@ struct PageTreePane: View {
         Binding(
             get: { ui.isTrashExpanded },
             set: { ui.isTrashExpanded = $0 }
+        )
+    }
+
+    private var pluginsExpandedBinding: Binding<Bool> {
+        Binding(
+            get: { ui.isPluginsExpanded },
+            set: { ui.isPluginsExpanded = $0 }
         )
     }
 
@@ -233,6 +241,50 @@ struct PageTreePane: View {
                     }
                 } label: {
                     Label("回收站", systemImage: "trash")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                DisclosureGroup(isExpanded: pluginsExpandedBinding) {
+                    if store.sortedPlugins.isEmpty {
+                        Text("暂无插件。可在项目包 plugins/ 目录添加清单 JSON。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(store.sortedPlugins) { plugin in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(plugin.name)
+                                        .font(.caption.weight(.medium))
+                                    Spacer(minLength: 0)
+                                    Text("v\(plugin.version)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                if let description = plugin.description, !description.isEmpty {
+                                    Text(description)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                if plugin.capabilities.isEmpty {
+                                    Text("无能力声明")
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.tertiary)
+                                } else {
+                                    Text(plugin.capabilities.joined(separator: ", "))
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                } label: {
+                    Label("插件（\(store.sortedPlugins.count)）", systemImage: "puzzlepiece.extension")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                 }

@@ -51,6 +51,9 @@ public enum ProjectPackageReader {
         let (templateDocuments, templateIssues, schemaMigratedTemplateIDs) = try loadTemplateDocuments(
             packageURL: packageURL
         )
+        let (pluginManifests, pluginIssues, schemaMigratedPluginIDs) = try loadPluginManifests(
+            packageURL: packageURL
+        )
 
         return ProjectState(
             manifest: manifest,
@@ -58,15 +61,18 @@ public enum ProjectPackageReader {
             designDocuments: designDocuments,
             databaseDocuments: databaseDocuments,
             templateDocuments: templateDocuments,
+            pluginManifests: pluginManifests,
             pageIssues: pageIssues,
             designIssues: designIssues,
             databaseIssues: databaseIssues,
             templateIssues: templateIssues,
+            pluginIssues: pluginIssues,
             schemaMigratedPageIDs: schemaMigratedPageIDs,
             schemaMigratedManifest: schemaMigratedManifest,
             schemaMigratedDesignIDs: schemaMigratedDesignIDs,
             schemaMigratedDatabaseIDs: schemaMigratedDatabaseIDs,
-            schemaMigratedTemplateIDs: schemaMigratedTemplateIDs
+            schemaMigratedTemplateIDs: schemaMigratedTemplateIDs,
+            schemaMigratedPluginIDs: schemaMigratedPluginIDs
         )
     }
 
@@ -404,5 +410,65 @@ public enum ProjectPackageReader {
         }
 
         return (templateDocuments, templateIssues, schemaMigratedTemplateIDs)
+    }
+
+    private static func loadPluginManifests(
+        packageURL: URL
+    ) throws -> ([String: PluginManifest], [String: ProjectIssue], Set<String>) {
+        let pluginsDirectory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.pluginsDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: pluginsDirectory.path) else {
+            return ([:], [:], [])
+        }
+
+        var pluginManifests: [String: PluginManifest] = [:]
+        var pluginIssues: [String: ProjectIssue] = [:]
+        var schemaMigratedPluginIDs: Set<String> = []
+
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: pluginsDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for fileURL in fileURLs {
+            let pluginIDFromFileName = fileURL.deletingPathExtension().lastPathComponent
+            do {
+                let data = try Data(contentsOf: fileURL)
+                var manifest = try JSONDecoder.projectDecoder.decode(PluginManifest.self, from: data)
+                let needsSchemaMigration = manifest.schemaVersion < PluginManifest.currentSchemaVersion
+                if needsSchemaMigration {
+                    manifest.schemaVersion = PluginManifest.currentSchemaVersion
+                }
+                switch manifest.validate() {
+                case .success:
+                    if manifest.id != pluginIDFromFileName {
+                        pluginIssues[manifest.id] = .decodeFailed(
+                            "pluginIDMismatch(file: \(pluginIDFromFileName), manifest: \(manifest.id))"
+                        )
+                    } else if pluginManifests[manifest.id] != nil {
+                        pluginIssues[manifest.id] = .decodeFailed("duplicatePluginID(\(manifest.id))")
+                    } else {
+                        pluginManifests[manifest.id] = manifest
+                        if needsSchemaMigration {
+                            schemaMigratedPluginIDs.insert(manifest.id)
+                        }
+                    }
+                case .failure(let error):
+                    let issueKey = pluginIDFromFileName.isEmpty ? manifest.id : pluginIDFromFileName
+                    pluginIssues[issueKey] = .decodeFailed(String(describing: error))
+                }
+            } catch {
+                let issueKey = pluginIDFromFileName.isEmpty ? fileURL.lastPathComponent : pluginIDFromFileName
+                pluginIssues[issueKey] = .decodeFailed(String(describing: error))
+            }
+        }
+
+        return (pluginManifests, pluginIssues, schemaMigratedPluginIDs)
     }
 }
