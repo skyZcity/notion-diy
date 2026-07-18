@@ -39,6 +39,8 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var heightToken: String?
     public var fontSizeToken: String?
     public var cornerRadiusToken: String?
+    /// Per-device layout overrides applied during presentation for the active preview/export device.
+    public var responsive: DesignResponsiveOverrides?
     public var children: [DesignNode]
 
     public init(
@@ -66,6 +68,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         heightToken: String? = nil,
         fontSizeToken: String? = nil,
         cornerRadiusToken: String? = nil,
+        responsive: DesignResponsiveOverrides? = nil,
         children: [DesignNode] = []
     ) {
         self.id = id
@@ -92,6 +95,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.heightToken = heightToken
         self.fontSizeToken = fontSizeToken
         self.cornerRadiusToken = cornerRadiusToken
+        self.responsive = responsive
         self.children = children
     }
 
@@ -135,7 +139,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 10
+    public static let currentSchemaVersion = 11
 
     public var schemaVersion: Int
     public var id: UUID
@@ -444,7 +448,27 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         fontSize: 28,
                         xToken: "$space.md",
                         widthToken: "$button.width",
-                        fontSizeToken: "$font.lg"
+                        fontSizeToken: "$font.lg",
+                        responsive: DesignResponsiveOverrides(
+                            tablet: DesignLayoutOverride(y: 120, fontSize: 36),
+                            desktop: DesignLayoutOverride(y: 160, width: 480, fontSize: 40)
+                        )
+                    ),
+                    DesignNode(
+                        id: UUID(),
+                        type: .text,
+                        name: "PhoneOnlyHint",
+                        x: 24,
+                        y: 140,
+                        width: 342,
+                        height: 24,
+                        text: "Phone layout",
+                        fontSize: 14,
+                        fill: "#6B7280",
+                        responsive: DesignResponsiveOverrides(
+                            tablet: DesignLayoutOverride(hidden: true),
+                            desktop: DesignLayoutOverride(hidden: true)
+                        )
                     ),
                     DesignNode(
                         id: UUID(),

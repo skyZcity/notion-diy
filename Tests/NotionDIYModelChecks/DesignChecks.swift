@@ -29,6 +29,7 @@ func runDesignChecks() throws {
     try checkDesignHoverFillResolve()
     try checkDesignPressFillResolve()
     try checkDesignTransitionMs()
+    try checkDesignResponsiveOverrides()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -628,4 +629,28 @@ func checkDesignTransitionMs() throws {
     let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
     try check(rendererJS.contains("transitionMs"), "renderer should read transitionMs")
     _ = background
+}
+
+func checkDesignResponsiveOverrides() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Responsive")
+    try check(
+        document.root.children.contains { $0.name == "PhoneOnlyHint" },
+        "sample includes phone-only hint"
+    )
+
+    let phone = DesignComponentResolver.presentationDocument(document, device: .phone)
+    try check(phone.root.children.contains { $0.name == "PhoneOnlyHint" }, "hint visible on phone")
+    let phoneTitle = phone.root.children.first { $0.name == "Title" }
+    try check(phoneTitle?.fontSize == 28, "phone title uses font.lg token")
+
+    let tablet = DesignComponentResolver.presentationDocument(document, device: .tablet)
+    try check(!tablet.root.children.contains { $0.name == "PhoneOnlyHint" }, "hint hidden on tablet")
+    let tabletTitle = tablet.root.children.first { $0.name == "Title" }
+    try check(tabletTitle?.y == 120, "tablet title y override")
+    try check(tabletTitle?.fontSize == 36, "tablet title fontSize override beats token")
+
+    let desktop = DesignComponentResolver.presentationDocument(document, device: .desktop)
+    let desktopTitle = desktop.root.children.first { $0.name == "Title" }
+    try check(desktopTitle?.width == 480, "desktop title width override")
+    try check(desktopTitle?.fontSize == 40, "desktop title fontSize override")
 }

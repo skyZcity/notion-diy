@@ -59,9 +59,14 @@ public enum DesignComponentResolver {
         return copy
     }
 
-    /// Presentation pipeline: expand components, then resolve color tokens.
-    public static func presentationDocument(_ document: DesignDocument) -> DesignDocument {
-        DesignTokenResolver.resolvedDocument(resolvedDocument(document))
+    /// Presentation pipeline: expand components, apply device overrides, then resolve tokens.
+    public static func presentationDocument(
+        _ document: DesignDocument,
+        device: DesignPreviewDevice = .phone
+    ) -> DesignDocument {
+        let expanded = resolvedDocument(document)
+        let responsive = DesignResponsiveResolver.resolvedDocument(expanded, device: device)
+        return DesignTokenResolver.resolvedDocument(responsive)
     }
 
     private static func resolveNode(

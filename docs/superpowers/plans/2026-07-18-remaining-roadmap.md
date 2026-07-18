@@ -1,0 +1,13 @@
+# 剩余路线图交付清单（本地优先）
+
+依据产品设计 M2/M4，排除云同步、账号、在线模板市场。
+
+| ID | 内容 | 完成标准 |
+|----|------|----------|
+| M2-13 | 响应式约束 | 节点可按 Phone/Tablet/Desktop 覆盖布局；预览/导出按设备应用 |
+| M2-14 | 设计检查器 | 预览点选节点，侧栏改 fill/text/尺寸并写回 |
+| M4-3 | 插件边界 | `plugins/*.json` 清单 + 只读能力声明；无任意代码执行 |
+| M4-4 | 可选生成器 | Design → SwiftUI / React 源码文本导出 |
+| M4-5 | 本地评审包 | 导出 `.notdiyreview`（多页 HTML + meta） |
+
+每项：`swift build` + `swift run NotionDIYModelChecks` → 合本地 main → cumulative PR。

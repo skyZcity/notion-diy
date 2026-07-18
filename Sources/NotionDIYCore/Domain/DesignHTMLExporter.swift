@@ -67,7 +67,7 @@ public enum DesignHTMLExporter {
                 throw DesignHTMLExportError.encodingFailed
             }
 
-            guard let json = encodeDesignJSON(page.document) else {
+            guard let json = encodeDesignJSON(page.document, device: device) else {
                 throw DesignHTMLExportError.encodingFailed
             }
 
@@ -127,10 +127,13 @@ public enum DesignHTMLExporter {
         return json
     }
 
-    private static func encodeDesignJSON(_ document: DesignDocument) -> String? {
+    private static func encodeDesignJSON(
+        _ document: DesignDocument,
+        device: DesignPreviewDevice
+    ) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let resolved = DesignComponentResolver.presentationDocument(document)
+        let resolved = DesignComponentResolver.presentationDocument(document, device: device)
         guard let data = try? encoder.encode(resolved),
               let json = String(data: data, encoding: .utf8)
         else {
