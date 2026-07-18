@@ -18,6 +18,7 @@ func checkDesignSwiftUIGeneratorSample() throws {
     try check(source.contains("View"), "SwiftUI output should contain View")
     try check(source.contains("Generator Sample"), "SwiftUI output should contain title text")
     try check(source.contains("Continue"), "SwiftUI output should contain button label")
+    try check(source.contains(".opacity(") || source.contains(".stroke("), "SwiftUI output should include opacity or stroke from sample")
 }
 
 func checkDesignReactGeneratorSample() throws {
@@ -29,4 +30,5 @@ func checkDesignReactGeneratorSample() throws {
     try check(source.contains("<div"), "React output should contain div")
     try check(source.contains("Generator Sample"), "React output should contain title text")
     try check(source.contains("Continue"), "React output should contain button label")
+    try check(source.contains("opacity:") || source.contains("borderColor:"), "React output should include opacity or stroke from sample")
 }

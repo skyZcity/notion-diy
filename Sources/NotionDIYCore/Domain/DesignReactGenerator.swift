@@ -62,6 +62,7 @@ public enum DesignReactGenerator {
         if let radius = node.cornerRadius, radius > 0 {
             lines.append("\(indent)    borderRadius: \(formatNumber(radius)),")
         }
+        lines.append(contentsOf: reactOpacityAndStrokeStyleLines(node, indent: indent + "    "))
         lines.append("\(indent)  }}")
         lines.append("\(indent)>")
         for child in node.children {
@@ -87,6 +88,7 @@ public enum DesignReactGenerator {
         if let radius = node.cornerRadius, radius > 0 {
             lines.append("\(indent)    borderRadius: \(formatNumber(radius)),")
         }
+        lines.append(contentsOf: reactOpacityAndStrokeStyleLines(node, indent: indent + "    "))
         lines.append("\(indent)  }}")
         lines.append("\(indent)/>")
         return lines
@@ -108,10 +110,26 @@ public enum DesignReactGenerator {
         if let fill = node.fill {
             lines.append("\(indent)    color: \"\(escapeJSString(fill))\",")
         }
+        lines.append(contentsOf: reactOpacityAndStrokeStyleLines(node, indent: indent + "    "))
         lines.append("\(indent)  }}")
         lines.append("\(indent)>")
         lines.append("\(indent)  {\(jsStringLiteral(content))}")
         lines.append("\(indent)</div>")
+        return lines
+    }
+
+    private static func reactOpacityAndStrokeStyleLines(_ node: DesignNode, indent: String) -> [String] {
+        var lines: [String] = []
+        if let opacity = node.opacity {
+            lines.append("\(indent)opacity: \(formatNumber(min(max(opacity, 0), 1))),")
+        }
+        if let stroke = node.stroke, !stroke.isEmpty {
+            let width = node.strokeWidth ?? 1
+            lines.append("\(indent)borderStyle: \"solid\",")
+            lines.append("\(indent)borderColor: \"\(escapeJSString(stroke))\",")
+            lines.append("\(indent)borderWidth: \(formatNumber(max(width, 0))),")
+            lines.append("\(indent)boxSizing: \"border-box\",")
+        }
         return lines
     }
 

@@ -98,6 +98,22 @@
     applySelectionHighlight();
   }
 
+
+  function applyOpacityAndStroke(el, node) {
+    if (node.opacity != null && isFinite(Number(node.opacity))) {
+      var opacity = Number(node.opacity);
+      if (opacity < 0) opacity = 0;
+      if (opacity > 1) opacity = 1;
+      el.style.opacity = String(opacity);
+    }
+    if (node.stroke) {
+      el.style.borderStyle = "solid";
+      el.style.borderColor = node.stroke;
+      var width = node.strokeWidth != null && isFinite(Number(node.strokeWidth)) ? Number(node.strokeWidth) : 1;
+      el.style.borderWidth = width + "px";
+    }
+  }
+
   function renderNode(node, parent) {
     const el = document.createElement("div");
     el.setAttribute("data-node-id", node.id);
@@ -107,6 +123,7 @@
     el.style.width = node.width + "px";
     el.style.height = node.height + "px";
     el.style.boxSizing = "border-box";
+    applyOpacityAndStroke(el, node);
 
     switch (node.type) {
       case "frame":

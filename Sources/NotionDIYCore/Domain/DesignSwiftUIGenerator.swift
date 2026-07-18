@@ -43,6 +43,7 @@ public enum DesignSwiftUIGenerator {
         if let fill = node.fill {
             lines.append("\(indent)\(swiftFillView(fill))")
             lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)))")
+            lines.append(contentsOf: appendOpacityAndStrokeModifiers(node, indent: indent + "    "))
             lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
         }
         for child in node.children {
@@ -53,12 +54,13 @@ public enum DesignSwiftUIGenerator {
 
     private static func emitRect(_ node: DesignNode, indent: String) -> [String] {
         let shape = (node.cornerRadius ?? 0) > 0 ? "RoundedRectangle(cornerRadius: \(formatNumber(node.cornerRadius ?? 0)))" : "Rectangle()"
-        let lines = [
+        var lines = [
             "\(indent)\(shape)",
             "\(indent)    .fill(\(swiftColorExpression(node.fill)))",
             "\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)))",
-            "\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))",
         ]
+        lines.append(contentsOf: appendOpacityAndStrokeModifiers(node, indent: indent + "    "))
+        lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
         return lines
     }
 
@@ -73,7 +75,27 @@ public enum DesignSwiftUIGenerator {
             lines.append("\(indent)    .foregroundStyle(\(swiftColorExpression(fill)))")
         }
         lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)), alignment: .topLeading)")
+        lines.append(contentsOf: appendOpacityAndStrokeModifiers(node, indent: indent + "    ", strokeAsBorder: false))
         lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
+        return lines
+    }
+
+    private static func appendOpacityAndStrokeModifiers(
+        _ node: DesignNode,
+        indent: String,
+        strokeAsBorder: Bool = true
+    ) -> [String] {
+        var lines: [String] = []
+        if let opacity = node.opacity {
+            lines.append("\(indent).opacity(\(formatNumber(min(max(opacity, 0), 1))))")
+        }
+        if strokeAsBorder, let stroke = node.stroke, !stroke.isEmpty {
+            let width = node.strokeWidth ?? 1
+            lines.append("\(indent).overlay(")
+            lines.append("\(indent)    RoundedRectangle(cornerRadius: \(formatNumber(node.cornerRadius ?? 0)))")
+            lines.append("\(indent)        .stroke(\(swiftColorExpression(stroke)), lineWidth: \(formatNumber(max(width, 0))))")
+            lines.append("\(indent))")
+        }
         return lines
     }
 

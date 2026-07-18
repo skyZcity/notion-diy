@@ -35,12 +35,13 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-13**：响应式约束（Design schema v11；`responsive` 按设备覆盖布局/隐藏）
 - **M4-5**：本地评审包（`.notdiyreview`；多页 HTML + `review.json` 元数据）
 - **M2-14**：设计检查器（预览点选节点；侧栏编辑 fill/text/几何并写回；无 schema 变更）
+- **M2-15**：描边与透明度（Design schema v12；`opacity` / `stroke` / `strokeWidth`；预览/导出/生成器/检查器）
 
 **未做（后续大阶段，见产品设计）：**
 
 - （路线图本地切片已清完；云同步/账号/在线市场仍不在范围）
 
-当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式、描边透明度、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
 
 ## 文档
 
@@ -121,6 +122,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M4-5 实施计划](docs/superpowers/plans/2026-07-18-m4-5-review-pack.md)
 - [M2-14 设计检查器设计](docs/superpowers/specs/2026-07-18-m2-14-inspector-design.md)
 - [M2-14 实施计划](docs/superpowers/plans/2026-07-18-m2-14-inspector.md)
+- [M2-15 描边与透明度设计](docs/superpowers/specs/2026-07-18-m2-15-stroke-opacity-design.md)
+- [M2-15 实施计划](docs/superpowers/plans/2026-07-18-m2-15-stroke-opacity.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 

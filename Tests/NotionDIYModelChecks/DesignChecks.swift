@@ -29,6 +29,7 @@ func runDesignChecks() throws {
     try checkDesignHoverFillResolve()
     try checkDesignPressFillResolve()
     try checkDesignTransitionMs()
+    try checkDesignOpacityAndStroke()
     try checkDesignResponsiveOverrides()
     try checkDesignNodeFindAndReplace()
     try checkDesignInspectorRendererBridge()
@@ -631,6 +632,45 @@ func checkDesignTransitionMs() throws {
     let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
     try check(rendererJS.contains("transitionMs"), "renderer should read transitionMs")
     _ = background
+}
+
+func checkDesignOpacityAndStroke() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Stroke")
+    try check(document.schemaVersion == 12, "sample schema should be v12")
+
+    let componentBackground = document.components
+        .first { $0.name == "PrimaryButton" }?
+        .root.children.first { $0.name == "Background" }
+    try check(componentBackground?.opacity == 1, "sample button background opacity")
+    try check(componentBackground?.stroke == "#FFFFFF", "sample button stroke")
+    try check(componentBackground?.strokeWidth == 1, "sample button strokeWidth")
+
+    let phoneHint = document.root.children.first { $0.name == "PhoneOnlyHint" }
+    try check(phoneHint?.opacity == 0.85, "phone hint opacity")
+
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let resolvedBackground = presented.root.children
+        .first { $0.name == "Button" }?
+        .children.first { $0.name == "Background" }
+    try check(resolvedBackground?.stroke == "#FFFFFF", "stroke survives presentation resolve")
+    try check(resolvedBackground?.opacity == 1, "opacity survives presentation resolve")
+
+    let hintPresented = presented.root.children.first { $0.name == "PhoneOnlyHint" }
+    try check(hintPresented?.opacity == 0.85, "hint opacity survives presentation")
+
+    let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
+    let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
+    try check(rendererJS.contains("applyOpacityAndStroke"), "renderer should implement opacity/stroke")
+    try check(rendererJS.contains("strokeWidth"), "renderer should read strokeWidth")
+
+    let swift = DesignSwiftUIGenerator.generate(document: document, device: .phone)
+    try check(swift.contains(".opacity("), "SwiftUI generator emits opacity")
+    try check(swift.contains(".stroke("), "SwiftUI generator emits stroke")
+
+    let react = DesignReactGenerator.generate(document: document, device: .phone)
+    try check(react.contains("opacity:"), "React generator emits opacity")
+    try check(react.contains("borderColor:"), "React generator emits stroke")
 }
 
 func checkDesignResponsiveOverrides() throws {

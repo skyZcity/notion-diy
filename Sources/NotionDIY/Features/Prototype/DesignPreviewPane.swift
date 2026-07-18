@@ -18,6 +18,9 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var inspectorY = ""
     @Published var inspectorWidth = ""
     @Published var inspectorHeight = ""
+    @Published var inspectorOpacity = ""
+    @Published var inspectorStroke = ""
+    @Published var inspectorStrokeWidth = ""
     @Published var isInspectorSyncing = false
 }
 
@@ -375,6 +378,27 @@ struct DesignPreviewPane: View {
                             commitInspectorGeometry()
                         }
                     }
+                    HStack(spacing: 8) {
+                        inspectorNumberField("opacity", value: $previewDeviceState.inspectorOpacity) {
+                            commitInspectorStyle()
+                        }
+                        inspectorNumberField("strokeWidth", value: $previewDeviceState.inspectorStrokeWidth) {
+                            commitInspectorStyle()
+                        }
+                    }
+                    TextField(
+                        "stroke",
+                        text: Binding(
+                            get: { previewDeviceState.inspectorStroke },
+                            set: { previewDeviceState.inspectorStroke = $0 }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { commitInspectorStyle() }
+                    .onChange(of: previewDeviceState.inspectorStroke) { _, _ in
+                        guard !previewDeviceState.isInspectorSyncing else { return }
+                        commitInspectorStyle()
+                    }
 
                     Button("清除选中") {
                         clearDesignNodeSelection()
@@ -422,6 +446,9 @@ struct DesignPreviewPane: View {
         previewDeviceState.inspectorY = ""
         previewDeviceState.inspectorWidth = ""
         previewDeviceState.inspectorHeight = ""
+        previewDeviceState.inspectorOpacity = ""
+        previewDeviceState.inspectorStroke = ""
+        previewDeviceState.inspectorStrokeWidth = ""
         previewDeviceState.isInspectorSyncing = false
     }
 
@@ -434,6 +461,9 @@ struct DesignPreviewPane: View {
             previewDeviceState.inspectorY = formattedInspectorNumber(node.y)
             previewDeviceState.inspectorWidth = formattedInspectorNumber(node.width)
             previewDeviceState.inspectorHeight = formattedInspectorNumber(node.height)
+            previewDeviceState.inspectorOpacity = node.opacity.map(formattedInspectorNumber) ?? ""
+            previewDeviceState.inspectorStroke = node.stroke ?? ""
+            previewDeviceState.inspectorStrokeWidth = node.strokeWidth.map(formattedInspectorNumber) ?? ""
         } else {
             previewDeviceState.inspectorFill = ""
             previewDeviceState.inspectorText = ""
@@ -441,6 +471,9 @@ struct DesignPreviewPane: View {
             previewDeviceState.inspectorY = ""
             previewDeviceState.inspectorWidth = ""
             previewDeviceState.inspectorHeight = ""
+            previewDeviceState.inspectorOpacity = ""
+            previewDeviceState.inspectorStroke = ""
+            previewDeviceState.inspectorStrokeWidth = ""
         }
         previewDeviceState.isInspectorSyncing = false
     }
@@ -481,6 +514,26 @@ struct DesignPreviewPane: View {
             node.y = y
             node.width = width
             node.height = height
+        }
+    }
+
+    private func commitInspectorStyle() {
+        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        let stroke = previewDeviceState.inspectorStroke.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opacityRaw = previewDeviceState.inspectorOpacity.trimmingCharacters(in: .whitespacesAndNewlines)
+        let strokeWidthRaw = previewDeviceState.inspectorStrokeWidth.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.updateDesignNode(id: nodeID) { node in
+            node.stroke = stroke.isEmpty ? nil : stroke
+            if opacityRaw.isEmpty {
+                node.opacity = nil
+            } else if let opacity = Double(opacityRaw) {
+                node.opacity = min(max(opacity, 0), 1)
+            }
+            if strokeWidthRaw.isEmpty {
+                node.strokeWidth = nil
+            } else if let strokeWidth = Double(strokeWidthRaw) {
+                node.strokeWidth = max(strokeWidth, 0)
+            }
         }
     }
 

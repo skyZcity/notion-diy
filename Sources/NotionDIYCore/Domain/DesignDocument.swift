@@ -25,6 +25,11 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var pressFill: String?
     /// Interactive fill transition duration in milliseconds; renderer defaults to 150 when nil.
     public var transitionMs: Double?
+    /// 0...1 opacity; renderer defaults to 1 when nil.
+    public var opacity: Double?
+    /// Stroke color as `#hex` or `$token`.
+    public var stroke: String?
+    public var strokeWidth: Double?
     public var cornerRadius: Double?
     public var linkURL: String?
     public var linkPageID: UUID?
@@ -57,6 +62,9 @@ public struct DesignNode: Equatable, Sendable, Codable {
         hoverFill: String? = nil,
         pressFill: String? = nil,
         transitionMs: Double? = nil,
+        opacity: Double? = nil,
+        stroke: String? = nil,
+        strokeWidth: Double? = nil,
         cornerRadius: Double? = nil,
         linkURL: String? = nil,
         linkPageID: UUID? = nil,
@@ -84,6 +92,9 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.hoverFill = hoverFill
         self.pressFill = pressFill
         self.transitionMs = transitionMs
+        self.opacity = opacity
+        self.stroke = stroke
+        self.strokeWidth = strokeWidth
         self.cornerRadius = cornerRadius
         self.linkURL = linkURL
         self.linkPageID = linkPageID
@@ -139,7 +150,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 11
+    public static let currentSchemaVersion = 12
 
     public var schemaVersion: Int
     public var id: UUID
@@ -401,6 +412,9 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         hoverFill: hoverFill,
                         pressFill: pressFill,
                         transitionMs: 200,
+                        opacity: 1,
+                        stroke: "#FFFFFF",
+                        strokeWidth: 1,
                         cornerRadius: 8,
                         widthToken: "$button.width",
                         heightToken: "$button.height",
@@ -501,6 +515,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         text: "Phone layout",
                         fontSize: 14,
                         fill: "#6B7280",
+                        opacity: 0.85,
                         responsive: DesignResponsiveOverrides(
                             tablet: DesignLayoutOverride(hidden: true),
                             desktop: DesignLayoutOverride(hidden: true)
