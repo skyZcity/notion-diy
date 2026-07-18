@@ -5,6 +5,7 @@ import WebKit
 
 struct DesignWebView: NSViewRepresentable {
     let design: DesignDocument
+    var library: [DesignComponent] = []
     var device: DesignPreviewDevice = .phone
     var selectedNodeID: UUID? = nil
     var onRendererError: ((String) -> Void)?
@@ -27,6 +28,7 @@ struct DesignWebView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         context.coordinator.webView = webView
         context.coordinator.design = design
+        context.coordinator.library = library
         context.coordinator.device = device
 
         if let htmlURL = Self.rendererHTMLURL() {
@@ -43,6 +45,7 @@ struct DesignWebView: NSViewRepresentable {
         context.coordinator.onOpenPage = onOpenPage
         context.coordinator.onSelectNode = onSelectNode
         context.coordinator.design = design
+        context.coordinator.library = library
         context.coordinator.device = device
         context.coordinator.selectedNodeID = selectedNodeID
         context.coordinator.pushDesignIfReady()
@@ -89,6 +92,7 @@ extension DesignWebView {
     final class Coordinator: NSObject, WKScriptMessageHandler {
         weak var webView: WKWebView?
         var design: DesignDocument?
+        var library: [DesignComponent] = []
         var device: DesignPreviewDevice = .phone
         var selectedNodeID: UUID?
         var onRendererError: ((String) -> Void)?
@@ -148,7 +152,11 @@ extension DesignWebView {
             guard isReady, let webView, let design else { return }
 
             do {
-                let resolved = DesignComponentResolver.presentationDocument(design, device: device)
+                let resolved = DesignComponentResolver.presentationDocument(
+                    design,
+                    device: device,
+                    library: library
+                )
                 let data = try JSONEncoder.projectEncoder.encode(resolved)
                 guard let jsonString = String(data: data, encoding: .utf8) else {
                     onRendererError?(L10n.tr("design.error.renderer"))

@@ -75,6 +75,7 @@ public enum ProjectPackageWriter {
         dirtyDatabaseIDs: Set<UUID> = [],
         dirtyTemplateIDs: Set<UUID> = [],
         dirtyPluginIDs: Set<String> = [],
+        dirtyComponentLibraryIDs: Set<UUID> = [],
         movedToTrash: Set<UUID> = [],
         restoredFromTrash: Set<UUID> = [],
         from state: ProjectState,
@@ -124,7 +125,8 @@ public enum ProjectPackageWriter {
             guard let document = state.designDocuments[designID] else {
                 throw ProjectPackageError.validationFailed("Missing design document for \(designID.uuidString)")
             }
-            switch document.validate() {
+            let library = state.componentLibraryDocuments.values.map(\.asComponent)
+            switch document.validate(library: library) {
             case .success:
                 break
             case .failure(let error):
@@ -186,6 +188,29 @@ public enum ProjectPackageWriter {
             try writePluginManifest(manifest, to: packageURL)
         }
 
+        for componentID in dirtyComponentLibraryIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
+            if let document = state.componentLibraryDocuments[componentID] {
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure(let error):
+                    throw ProjectPackageError.validationFailed(
+                        "Component library \(componentID) invalid: \(String(describing: error))"
+                    )
+                }
+                try writeComponentLibraryDocument(document, to: packageURL)
+            } else {
+                let destination = ProjectPackagePaths.componentURL(
+                    componentID: componentID,
+                    in: packageURL
+                )
+                if FileManager.default.fileExists(atPath: destination.path) {
+                    try FileManager.default.removeItem(at: destination)
+                }
+            }
+        }
+
+
         if dirtyManifest {
             try writeManifest(state.manifest, to: packageURL)
         }
@@ -200,7 +225,8 @@ public enum ProjectPackageWriter {
             ProjectPackagePaths.designsDirectoryName,
             ProjectPackagePaths.databasesDirectoryName,
             ProjectPackagePaths.templatesDirectoryName,
-            ProjectPackagePaths.pluginsDirectoryName
+            ProjectPackagePaths.pluginsDirectoryName,
+            ProjectPackagePaths.componentsDirectoryName
         ] {
             try FileManager.default.createDirectory(
                 at: packageURL.appendingPathComponent(name, isDirectory: true),
@@ -307,6 +333,26 @@ public enum ProjectPackageWriter {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONEncoder.projectEncoder.encode(manifest)
             let destination = ProjectPackagePaths.pluginURL(pluginID: manifest.id, in: packageURL)
+            try AtomicFileWriter.write(data, to: destination)
+        } catch let error as ProjectPackageError {
+            throw error
+        } catch {
+            throw ProjectPackageError.writeFailed(String(describing: error))
+        }
+    }
+
+    private static func writeComponentLibraryDocument(
+        _ document: DesignComponentDocument,
+        to packageURL: URL
+    ) throws {
+        do {
+            let directory = packageURL.appendingPathComponent(
+                ProjectPackagePaths.componentsDirectoryName,
+                isDirectory: true
+            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try JSONEncoder.projectEncoder.encode(document)
+            let destination = ProjectPackagePaths.componentURL(componentID: document.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)
         } catch let error as ProjectPackageError {
             throw error

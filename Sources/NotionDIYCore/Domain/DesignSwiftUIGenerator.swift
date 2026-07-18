@@ -3,9 +3,14 @@ import Foundation
 public enum DesignSwiftUIGenerator {
     public static func generate(
         document: DesignDocument,
-        device: DesignPreviewDevice = .phone
+        device: DesignPreviewDevice = .phone,
+        library: [DesignComponent] = []
     ) -> String {
-        let presented = DesignComponentResolver.presentationDocument(document, device: device)
+        let presented = DesignComponentResolver.presentationDocument(
+            document,
+            device: device,
+            library: library
+        )
         let structName = swiftStructName(from: presented.name)
         let root = presented.root
         var lines: [String] = [

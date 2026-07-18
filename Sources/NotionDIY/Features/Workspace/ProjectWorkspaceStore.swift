@@ -247,6 +247,19 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    var sortedProjectComponents: [DesignComponentDocument] {
+        session.state.componentLibraryDocuments.values.sorted {
+            if $0.name != $1.name {
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    var projectComponentLibrary: [DesignComponent] {
+        sortedProjectComponents.map(\.asComponent)
+    }
+
     func savePageAsTemplate(pageID: UUID, name: String) {
         let templateID = UUID()
         apply(
@@ -1024,7 +1037,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                     return .failure(.targetNotFound)
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
                 case .success:
                     break
                 case .failure:
@@ -1060,7 +1073,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                     document.tokens.append(DesignToken(name: trimmedName, color: trimmedColor))
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
                 case .success:
                     break
                 case .failure:
@@ -1111,7 +1124,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                     document.numberTokens.append(DesignNumberToken(name: trimmedName, value: value))
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
                 case .success:
                     break
                 case .failure:
@@ -1162,7 +1175,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                     document.components.append(DesignComponent(name: trimmedName, root: root))
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
                 case .success:
                     break
                 case .failure:
@@ -1207,9 +1220,15 @@ final class ProjectWorkspaceStore: ObservableObject {
         guard let designID = selectedPageDesignID else { return }
         apply(
             { state in
-                guard var document = state.designDocuments[designID],
-                      let component = document.components.first(where: { $0.id == componentID })
-                else {
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                let library = state.componentLibraryDocuments.values.map(\.asComponent)
+                let merged = DesignComponentResolver.mergedComponents(
+                    documentComponents: document.components,
+                    library: library
+                )
+                guard let component = merged.first(where: { $0.id == componentID }) else {
                     return .failure(.targetNotFound)
                 }
                 if let variantID {
@@ -1239,7 +1258,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                 )
                 document.root.children.append(instance)
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: library) {
                 case .success:
                     break
                 case .failure:
@@ -1249,6 +1268,53 @@ final class ProjectWorkspaceStore: ObservableObject {
                 return .success(dirtyManifest: false)
             },
             dirtyDesignIDs: [designID]
+        )
+    }
+
+    func publishDesignComponentToLibrary(componentID: UUID) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard let document = state.designDocuments[designID],
+                      let component = document.components.first(where: { $0.id == componentID })
+                else {
+                    return .failure(.targetNotFound)
+                }
+                var libraryDoc = DesignComponentDocument(from: component)
+                if let existing = state.componentLibraryDocuments[componentID] {
+                    libraryDoc = DesignComponentDocument(
+                        schemaVersion: DesignComponentDocument.currentSchemaVersion,
+                        id: component.id,
+                        name: component.name,
+                        root: component.root,
+                        variants: component.variants,
+                        createdAt: existing.createdAt,
+                        updatedAt: Date()
+                    )
+                }
+                switch libraryDoc.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.componentLibraryDocuments[componentID] = libraryDoc
+                return .success(dirtyManifest: false)
+            },
+            dirtyComponentLibraryIDs: [componentID]
+        )
+    }
+
+    func deleteProjectComponent(componentID: UUID) {
+        apply(
+            { state in
+                guard state.componentLibraryDocuments[componentID] != nil else {
+                    return .failure(.targetNotFound)
+                }
+                state.componentLibraryDocuments.removeValue(forKey: componentID)
+                return .success(dirtyManifest: false)
+            },
+            dirtyComponentLibraryIDs: [componentID]
         )
     }
 
@@ -1293,7 +1359,7 @@ final class ProjectWorkspaceStore: ObservableObject {
                     }
                 }
                 document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate() {
+                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
                 case .success:
                     break
                 case .failure:
@@ -1319,7 +1385,8 @@ final class ProjectWorkspaceStore: ObservableObject {
         let orderedPageIDs = DesignExportGraph.collect(
             startPageID: startPageID,
             designDocuments: validDesigns,
-            pageIDs: pageIDs
+            pageIDs: pageIDs,
+            library: projectComponentLibrary
         )
 
         let pages = orderedPageIDs.compactMap { pageID -> DesignHTMLExportPage? in
@@ -1457,7 +1524,8 @@ final class ProjectWorkspaceStore: ObservableObject {
         _ mutate: (inout ProjectState) -> CommandResult,
         dirtyDesignIDs: Set<UUID> = [],
         dirtyDatabaseIDs: Set<UUID> = [],
-        dirtyTemplateIDs: Set<UUID> = []
+        dirtyTemplateIDs: Set<UUID> = [],
+        dirtyComponentLibraryIDs: Set<UUID> = []
     ) -> CommandResult {
         let result = mutate(&session.state)
         guard result.succeeded else {
@@ -1472,6 +1540,7 @@ final class ProjectWorkspaceStore: ObservableObject {
         session.markDesignsDirty(dirtyDesignIDs)
         session.markDatabasesDirty(dirtyDatabaseIDs)
         session.markTemplatesDirty(dirtyTemplateIDs)
+        session.markComponentLibraryDirty(dirtyComponentLibraryIDs)
         rebuildBacklinkIndex()
         rebuildSearchIndex()
         objectWillChange.send()

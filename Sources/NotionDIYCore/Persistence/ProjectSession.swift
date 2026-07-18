@@ -9,6 +9,7 @@ public protocol ProjectPackageSaving: Sendable {
         dirtyDatabaseIDs: Set<UUID>,
         dirtyTemplateIDs: Set<UUID>,
         dirtyPluginIDs: Set<String>,
+        dirtyComponentLibraryIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -26,6 +27,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
         dirtyDatabaseIDs: Set<UUID>,
         dirtyTemplateIDs: Set<UUID>,
         dirtyPluginIDs: Set<String>,
+        dirtyComponentLibraryIDs: Set<UUID>,
         movedToTrash: Set<UUID>,
         restoredFromTrash: Set<UUID>,
         from state: ProjectState,
@@ -38,6 +40,7 @@ public struct DefaultProjectPackageSaver: ProjectPackageSaving {
             dirtyDatabaseIDs: dirtyDatabaseIDs,
             dirtyTemplateIDs: dirtyTemplateIDs,
             dirtyPluginIDs: dirtyPluginIDs,
+            dirtyComponentLibraryIDs: dirtyComponentLibraryIDs,
             movedToTrash: movedToTrash,
             restoredFromTrash: restoredFromTrash,
             from: state,
@@ -63,6 +66,7 @@ public final class ProjectSession {
     public private(set) var dirtyDatabaseIDs: Set<UUID> = []
     public private(set) var dirtyTemplateIDs: Set<UUID> = []
     public private(set) var dirtyPluginIDs: Set<String> = []
+    public private(set) var dirtyComponentLibraryIDs: Set<UUID> = []
     public private(set) var movedToTrash: Set<UUID> = []
     public private(set) var restoredFromTrash: Set<UUID> = []
 
@@ -77,6 +81,7 @@ public final class ProjectSession {
             || !dirtyDatabaseIDs.isEmpty
             || !dirtyTemplateIDs.isEmpty
             || !dirtyPluginIDs.isEmpty
+            || !dirtyComponentLibraryIDs.isEmpty
             || !movedToTrash.isEmpty
             || !restoredFromTrash.isEmpty
     }
@@ -121,6 +126,9 @@ public final class ProjectSession {
         }
         if !state.schemaMigratedPluginIDs.isEmpty {
             session.markPluginsDirty(state.schemaMigratedPluginIDs)
+        }
+        if !state.schemaMigratedComponentLibraryIDs.isEmpty {
+            session.markComponentLibraryDirty(state.schemaMigratedComponentLibraryIDs)
         }
         return session
     }
@@ -178,6 +186,11 @@ public final class ProjectSession {
         dirtyPluginIDs.formUnion(pluginIDs)
     }
 
+    public func markComponentLibraryDirty(_ componentIDs: Set<UUID>) {
+        guard !componentIDs.isEmpty else { return }
+        dirtyComponentLibraryIDs.formUnion(componentIDs)
+    }
+
     /// Immediately persists any dirty state.
     /// Session-level mutex: concurrent callers never overlap `Task.detached` package writes.
     public func saveNow() async {
@@ -212,6 +225,7 @@ public final class ProjectSession {
             let dirtyDatabaseIDsSnapshot = dirtyDatabaseIDs
             let dirtyTemplateIDsSnapshot = dirtyTemplateIDs
             let dirtyPluginIDsSnapshot = dirtyPluginIDs
+            let dirtyComponentLibraryIDsSnapshot = dirtyComponentLibraryIDs
             let movedToTrashSnapshot = movedToTrash
             let restoredFromTrashSnapshot = restoredFromTrash
             let stateSnapshot = state
@@ -224,6 +238,7 @@ public final class ProjectSession {
             dirtyDatabaseIDs = []
             dirtyTemplateIDs = []
             dirtyPluginIDs = []
+            dirtyComponentLibraryIDs = []
             movedToTrash = []
             restoredFromTrash = []
 
@@ -236,6 +251,7 @@ public final class ProjectSession {
                         dirtyDatabaseIDs: dirtyDatabaseIDsSnapshot,
                         dirtyTemplateIDs: dirtyTemplateIDsSnapshot,
                         dirtyPluginIDs: dirtyPluginIDsSnapshot,
+                        dirtyComponentLibraryIDs: dirtyComponentLibraryIDsSnapshot,
                         movedToTrash: movedToTrashSnapshot,
                         restoredFromTrash: restoredFromTrashSnapshot,
                         from: stateSnapshot,
@@ -258,6 +274,7 @@ public final class ProjectSession {
                 dirtyDatabaseIDs.formUnion(dirtyDatabaseIDsSnapshot)
                 dirtyTemplateIDs.formUnion(dirtyTemplateIDsSnapshot)
                 dirtyPluginIDs.formUnion(dirtyPluginIDsSnapshot)
+                dirtyComponentLibraryIDs.formUnion(dirtyComponentLibraryIDsSnapshot)
                 movedToTrash.formUnion(movedToTrashSnapshot)
                 restoredFromTrash.formUnion(restoredFromTrashSnapshot)
                 saveStatus = .failed(Self.failureReason(from: error))

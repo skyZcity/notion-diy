@@ -6,12 +6,13 @@ public enum DesignExportGraph {
     public static func collect(
         startPageID: UUID,
         designDocuments: [UUID: DesignDocument],
-        pageIDs: Set<UUID>
+        pageIDs: Set<UUID>,
+        library: [DesignComponent] = []
     ) -> [UUID] {
         var designByPageID: [UUID: DesignDocument] = [:]
         for document in designDocuments.values {
             guard pageIDs.contains(document.pageID),
-                  case .success = document.validate()
+                  case .success = document.validate(library: library)
             else {
                 continue
             }

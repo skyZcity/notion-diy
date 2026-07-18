@@ -22,14 +22,16 @@ public enum DesignHTMLExporter {
         document: DesignDocument,
         device: DesignPreviewDevice,
         toDirectory directory: URL,
-        rendererJavaScript: String
+        rendererJavaScript: String,
+        library: [DesignComponent] = []
     ) throws {
         try exportSite(
             startPageID: document.pageID,
             pages: [DesignHTMLExportPage(pageID: document.pageID, document: document)],
             device: device,
             toDirectory: directory,
-            rendererJavaScript: rendererJavaScript
+            rendererJavaScript: rendererJavaScript,
+            library: library
         )
     }
 
@@ -38,7 +40,8 @@ public enum DesignHTMLExporter {
         pages: [DesignHTMLExportPage],
         device: DesignPreviewDevice,
         toDirectory directory: URL,
-        rendererJavaScript: String
+        rendererJavaScript: String,
+        library: [DesignComponent] = []
     ) throws {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDir),
@@ -63,11 +66,11 @@ public enum DesignHTMLExporter {
 
         var htmlByFile: [String: String] = [:]
         for page in pages {
-            guard case .success = page.document.validate() else {
+            guard case .success = page.document.validate(library: library) else {
                 throw DesignHTMLExportError.encodingFailed
             }
 
-            guard let json = encodeDesignJSON(page.document, device: device) else {
+            guard let json = encodeDesignJSON(page.document, device: device, library: library) else {
                 throw DesignHTMLExportError.encodingFailed
             }
 
@@ -129,11 +132,16 @@ public enum DesignHTMLExporter {
 
     private static func encodeDesignJSON(
         _ document: DesignDocument,
-        device: DesignPreviewDevice
+        device: DesignPreviewDevice,
+        library: [DesignComponent]
     ) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let resolved = DesignComponentResolver.presentationDocument(document, device: device)
+        let resolved = DesignComponentResolver.presentationDocument(
+            document,
+            device: device,
+            library: library
+        )
         guard let data = try? encoder.encode(resolved),
               let json = String(data: data, encoding: .utf8)
         else {

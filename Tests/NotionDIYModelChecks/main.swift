@@ -34,6 +34,7 @@ try runDesignGeneratorChecks()
 try runDatabaseChecks()
 try runTemplateChecks()
 try runPluginChecks()
+try runComponentLibraryChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")

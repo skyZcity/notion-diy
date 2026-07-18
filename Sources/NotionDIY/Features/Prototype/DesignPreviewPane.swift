@@ -222,6 +222,7 @@ struct DesignPreviewPane: View {
     private func designWebView(design: DesignDocument) -> some View {
         DesignWebView(
             design: design,
+            library: store.projectComponentLibrary,
             device: previewDevice,
             selectedNodeID: previewDeviceState.selectedDesignNodeID,
             onOpenPage: { store.selectPage($0) },
@@ -307,6 +308,7 @@ struct DesignPreviewPane: View {
             tokensSection(design)
             numberTokensSection(design)
             componentsSection(design)
+            projectLibrarySection()
             nodeInspectorSection(design)
 
             deviceChrome {
@@ -656,6 +658,13 @@ struct DesignPreviewPane: View {
                             }
                             .menuStyle(.borderlessButton)
                             .help("在画布根下插入实例或变体")
+                            Button {
+                                store.publishDesignComponentToLibrary(componentID: component.id)
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("发布到项目组件库")
                             Button(role: .destructive) {
                                 store.deleteDesignComponent(componentID: component.id)
                             } label: {
@@ -680,6 +689,62 @@ struct DesignPreviewPane: View {
             .font(.caption)
         } label: {
             Text("设计组件（\(design.components.count)）")
+                .font(.subheadline.weight(.medium))
+        }
+    }
+
+
+    @ViewBuilder
+    private func projectLibrarySection() -> some View {
+        DisclosureGroup {
+            if store.sortedProjectComponents.isEmpty {
+                Text("项目库为空。可将本页组件发布到库，供其他设计页引用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(store.sortedProjectComponents) { component in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "shippingbox")
+                                .font(.caption)
+                            Text(component.name)
+                                .font(.caption.monospaced())
+                            if !component.variants.isEmpty {
+                                Text("+\(component.variants.count)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Menu {
+                                Button("默认") {
+                                    store.insertDesignComponentInstance(componentID: component.id)
+                                }
+                                ForEach(component.variants) { variant in
+                                    Button(variant.name) {
+                                        store.insertDesignComponentInstance(
+                                            componentID: component.id,
+                                            variantID: variant.id
+                                        )
+                                    }
+                                }
+                            } label: {
+                                Text("插入")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .help("插入项目库组件实例")
+                            Button(role: .destructive) {
+                                store.deleteProjectComponent(componentID: component.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("从项目库删除")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text("项目组件库（\(store.sortedProjectComponents.count)）")
                 .font(.subheadline.weight(.medium))
         }
     }
@@ -770,7 +835,8 @@ struct DesignPreviewPane: View {
                     pages: pages,
                     device: previewDevice,
                     toPackageDirectory: packageURL,
-                    rendererJavaScript: rendererJS
+                    rendererJavaScript: rendererJS,
+                    library: store.projectComponentLibrary
                 )
                 let indexURL = packageURL.appendingPathComponent("index.html")
                 NSWorkspace.shared.activateFileViewerSelecting([indexURL])
@@ -828,7 +894,8 @@ struct DesignPreviewPane: View {
         case .success(let url):
             let source = DesignSwiftUIGenerator.generate(
                 document: design,
-                device: previewDevice
+                device: previewDevice,
+                library: store.projectComponentLibrary
             )
             do {
                 try source.write(to: url, atomically: true, encoding: .utf8)
@@ -854,7 +921,8 @@ struct DesignPreviewPane: View {
         case .success(let url):
             let source = DesignReactGenerator.generate(
                 document: design,
-                device: previewDevice
+                device: previewDevice,
+                library: store.projectComponentLibrary
             )
             do {
                 try source.write(to: url, atomically: true, encoding: .utf8)
@@ -896,7 +964,8 @@ struct DesignPreviewPane: View {
                     pages: pages,
                     device: previewDevice,
                     toDirectory: directory,
-                    rendererJavaScript: rendererJS
+                    rendererJavaScript: rendererJS,
+                    library: store.projectComponentLibrary
                 )
                 let indexURL = directory.appendingPathComponent("index.html")
                 NSWorkspace.shared.activateFileViewerSelecting([indexURL])

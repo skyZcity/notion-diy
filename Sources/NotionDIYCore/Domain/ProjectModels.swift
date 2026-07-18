@@ -188,11 +188,13 @@ public struct ProjectState: Equatable, Sendable {
     public var databaseDocuments: [UUID: DatabaseDocument]
     public var templateDocuments: [UUID: TemplateDocument]
     public var pluginManifests: [String: PluginManifest]
+    public var componentLibraryDocuments: [UUID: DesignComponentDocument]
     public var pageIssues: [UUID: ProjectIssue]
     public var designIssues: [UUID: ProjectIssue]
     public var databaseIssues: [UUID: ProjectIssue]
     public var templateIssues: [UUID: ProjectIssue]
     public var pluginIssues: [String: ProjectIssue]
+    public var componentLibraryIssues: [UUID: ProjectIssue]
     /// Page IDs upgraded from schema v1→v2 during load; not persisted.
     public var schemaMigratedPageIDs: Set<UUID>
     /// Manifest upgraded from schema v1→v2 during load; not persisted.
@@ -205,6 +207,8 @@ public struct ProjectState: Equatable, Sendable {
     public var schemaMigratedTemplateIDs: Set<UUID>
     /// Plugin IDs upgraded during load; not persisted.
     public var schemaMigratedPluginIDs: Set<String>
+    /// Component library IDs upgraded during load; not persisted.
+    public var schemaMigratedComponentLibraryIDs: Set<UUID>
     /// Design undo stack; not persisted.
     public var designUndoStack: [DesignUndoEntry]
     /// Last mutation kind for undo routing; not persisted.
@@ -217,17 +221,20 @@ public struct ProjectState: Equatable, Sendable {
         databaseDocuments: [UUID: DatabaseDocument] = [:],
         templateDocuments: [UUID: TemplateDocument] = [:],
         pluginManifests: [String: PluginManifest] = [:],
+        componentLibraryDocuments: [UUID: DesignComponentDocument] = [:],
         pageIssues: [UUID: ProjectIssue] = [:],
         designIssues: [UUID: ProjectIssue] = [:],
         databaseIssues: [UUID: ProjectIssue] = [:],
         templateIssues: [UUID: ProjectIssue] = [:],
         pluginIssues: [String: ProjectIssue] = [:],
+        componentLibraryIssues: [UUID: ProjectIssue] = [:],
         schemaMigratedPageIDs: Set<UUID> = [],
         schemaMigratedManifest: Bool = false,
         schemaMigratedDesignIDs: Set<UUID> = [],
         schemaMigratedDatabaseIDs: Set<UUID> = [],
         schemaMigratedTemplateIDs: Set<UUID> = [],
         schemaMigratedPluginIDs: Set<String> = [],
+        schemaMigratedComponentLibraryIDs: Set<UUID> = [],
         designUndoStack: [DesignUndoEntry] = [],
         lastMutationKind: LastMutationKind = .block
     ) {
@@ -237,17 +244,20 @@ public struct ProjectState: Equatable, Sendable {
         self.databaseDocuments = databaseDocuments
         self.templateDocuments = templateDocuments
         self.pluginManifests = pluginManifests
+        self.componentLibraryDocuments = componentLibraryDocuments
         self.pageIssues = pageIssues
         self.designIssues = designIssues
         self.databaseIssues = databaseIssues
         self.templateIssues = templateIssues
         self.pluginIssues = pluginIssues
+        self.componentLibraryIssues = componentLibraryIssues
         self.schemaMigratedPageIDs = schemaMigratedPageIDs
         self.schemaMigratedManifest = schemaMigratedManifest
         self.schemaMigratedDesignIDs = schemaMigratedDesignIDs
         self.schemaMigratedDatabaseIDs = schemaMigratedDatabaseIDs
         self.schemaMigratedTemplateIDs = schemaMigratedTemplateIDs
         self.schemaMigratedPluginIDs = schemaMigratedPluginIDs
+        self.schemaMigratedComponentLibraryIDs = schemaMigratedComponentLibraryIDs
         self.designUndoStack = designUndoStack
         self.lastMutationKind = lastMutationKind
     }
@@ -259,17 +269,20 @@ public struct ProjectState: Equatable, Sendable {
         self.databaseDocuments = [:]
         self.templateDocuments = [:]
         self.pluginManifests = [:]
+        self.componentLibraryDocuments = [:]
         self.pageIssues = pageIssues
         self.designIssues = [:]
         self.databaseIssues = [:]
         self.templateIssues = [:]
         self.pluginIssues = [:]
+        self.componentLibraryIssues = [:]
         self.schemaMigratedPageIDs = []
         self.schemaMigratedManifest = false
         self.schemaMigratedDesignIDs = []
         self.schemaMigratedDatabaseIDs = []
         self.schemaMigratedTemplateIDs = []
         self.schemaMigratedPluginIDs = []
+        self.schemaMigratedComponentLibraryIDs = []
         self.designUndoStack = []
         self.lastMutationKind = .block
     }

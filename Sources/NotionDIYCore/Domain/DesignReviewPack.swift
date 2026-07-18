@@ -57,7 +57,8 @@ public enum DesignReviewExporter {
         device: DesignPreviewDevice,
         toPackageDirectory packageDirectory: URL,
         rendererJavaScript: String,
-        exportedAt: Date = Date()
+        exportedAt: Date = Date(),
+        library: [DesignComponent] = []
     ) throws {
         if FileManager.default.fileExists(atPath: packageDirectory.path) {
             throw DesignReviewExportError.outputExists
@@ -78,7 +79,8 @@ public enum DesignReviewExporter {
                 pages: pages,
                 device: device,
                 toDirectory: packageDirectory,
-                rendererJavaScript: rendererJavaScript
+                rendererJavaScript: rendererJavaScript,
+                library: library
             )
         } catch let error as DesignHTMLExportError {
             try? FileManager.default.removeItem(at: packageDirectory)

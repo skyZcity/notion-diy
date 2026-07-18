@@ -51,20 +51,40 @@ public struct DesignComponent: Identifiable, Equatable, Sendable, Codable {
 }
 
 public enum DesignComponentResolver {
+    /// Merges project library with document-local components. Same ID: document wins.
+    public static func mergedComponents(
+        documentComponents: [DesignComponent],
+        library: [DesignComponent]
+    ) -> [DesignComponent] {
+        var byID: [UUID: DesignComponent] = [:]
+        for component in library {
+            byID[component.id] = component
+        }
+        for component in documentComponents {
+            byID[component.id] = component
+        }
+        return Array(byID.values)
+    }
+
     /// Expands `instance` nodes into cloned component trees (new UUIDs).
     /// Unknown components/variants and cycles leave the instance unchanged.
-    public static func resolvedDocument(_ document: DesignDocument) -> DesignDocument {
+    public static func resolvedDocument(
+        _ document: DesignDocument,
+        library: [DesignComponent] = []
+    ) -> DesignDocument {
         var copy = document
-        copy.root = resolveNode(document.root, components: document.components, stack: [])
+        let components = mergedComponents(documentComponents: document.components, library: library)
+        copy.root = resolveNode(document.root, components: components, stack: [])
         return copy
     }
 
     /// Presentation pipeline: expand components, apply device overrides, then resolve tokens.
     public static func presentationDocument(
         _ document: DesignDocument,
-        device: DesignPreviewDevice = .phone
+        device: DesignPreviewDevice = .phone,
+        library: [DesignComponent] = []
     ) -> DesignDocument {
-        let expanded = resolvedDocument(document)
+        let expanded = resolvedDocument(document, library: library)
         let responsive = DesignResponsiveResolver.resolvedDocument(expanded, device: device)
         return DesignTokenResolver.resolvedDocument(responsive)
     }

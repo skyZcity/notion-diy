@@ -9,6 +9,7 @@ public enum ProjectPackagePaths {
     public static let databasesDirectoryName = "databases"
     public static let templatesDirectoryName = "templates"
     public static let pluginsDirectoryName = "plugins"
+    public static let componentsDirectoryName = "components"
 
     public static func manifestURL(in packageURL: URL) -> URL {
         packageURL.appendingPathComponent(manifestFileName, isDirectory: false)
@@ -43,5 +44,11 @@ public enum ProjectPackagePaths {
         packageURL
             .appendingPathComponent(pluginsDirectoryName, isDirectory: true)
             .appendingPathComponent("\(pluginID).json", isDirectory: false)
+    }
+
+    public static func componentURL(componentID: UUID, in packageURL: URL) -> URL {
+        packageURL
+            .appendingPathComponent(componentsDirectoryName, isDirectory: true)
+            .appendingPathComponent("\(componentID.uuidString.lowercased()).json", isDirectory: false)
     }
 }

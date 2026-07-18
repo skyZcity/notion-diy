@@ -54,6 +54,8 @@ public enum ProjectPackageReader {
         let (pluginManifests, pluginIssues, schemaMigratedPluginIDs) = try loadPluginManifests(
             packageURL: packageURL
         )
+        let (componentLibraryDocuments, componentLibraryIssues, schemaMigratedComponentLibraryIDs) =
+            try loadComponentLibraryDocuments(packageURL: packageURL)
 
         return ProjectState(
             manifest: manifest,
@@ -62,17 +64,20 @@ public enum ProjectPackageReader {
             databaseDocuments: databaseDocuments,
             templateDocuments: templateDocuments,
             pluginManifests: pluginManifests,
+            componentLibraryDocuments: componentLibraryDocuments,
             pageIssues: pageIssues,
             designIssues: designIssues,
             databaseIssues: databaseIssues,
             templateIssues: templateIssues,
             pluginIssues: pluginIssues,
+            componentLibraryIssues: componentLibraryIssues,
             schemaMigratedPageIDs: schemaMigratedPageIDs,
             schemaMigratedManifest: schemaMigratedManifest,
             schemaMigratedDesignIDs: schemaMigratedDesignIDs,
             schemaMigratedDatabaseIDs: schemaMigratedDatabaseIDs,
             schemaMigratedTemplateIDs: schemaMigratedTemplateIDs,
-            schemaMigratedPluginIDs: schemaMigratedPluginIDs
+            schemaMigratedPluginIDs: schemaMigratedPluginIDs,
+            schemaMigratedComponentLibraryIDs: schemaMigratedComponentLibraryIDs
         )
     }
 
@@ -470,5 +475,67 @@ public enum ProjectPackageReader {
         }
 
         return (pluginManifests, pluginIssues, schemaMigratedPluginIDs)
+    }
+
+    private static func loadComponentLibraryDocuments(
+        packageURL: URL
+    ) throws -> ([UUID: DesignComponentDocument], [UUID: ProjectIssue], Set<UUID>) {
+        let componentsDirectory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.componentsDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: componentsDirectory.path) else {
+            return ([:], [:], [])
+        }
+
+        var documents: [UUID: DesignComponentDocument] = [:]
+        var issues: [UUID: ProjectIssue] = [:]
+        var schemaMigratedIDs: Set<UUID> = []
+
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: componentsDirectory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        for fileURL in fileURLs {
+            let idFromFileName = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
+            do {
+                let data = try Data(contentsOf: fileURL)
+                var document = try JSONDecoder.projectDecoder.decode(
+                    DesignComponentDocument.self,
+                    from: data
+                )
+                let needsSchemaMigration =
+                    document.schemaVersion < DesignComponentDocument.currentSchemaVersion
+                if needsSchemaMigration {
+                    document.schemaVersion = DesignComponentDocument.currentSchemaVersion
+                }
+                switch document.validate() {
+                case .success:
+                    if let expectedID = idFromFileName, document.id != expectedID {
+                        issues[document.id] = .decodeFailed(
+                            "componentIDMismatch(file: \(expectedID.uuidString), document: \(document.id.uuidString))"
+                        )
+                    } else {
+                        documents[document.id] = document
+                        if needsSchemaMigration {
+                            schemaMigratedIDs.insert(document.id)
+                        }
+                    }
+                case .failure(let error):
+                    issues[document.id] = .decodeFailed(String(describing: error))
+                }
+            } catch {
+                if let componentID = idFromFileName {
+                    issues[componentID] = .decodeFailed(String(describing: error))
+                }
+            }
+        }
+
+        return (documents, issues, schemaMigratedIDs)
     }
 }

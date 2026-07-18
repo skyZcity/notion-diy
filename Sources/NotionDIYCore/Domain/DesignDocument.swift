@@ -197,7 +197,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         root = try container.decode(DesignNode.self, forKey: .root)
     }
 
-    public func validate() -> Result<Void, DesignValidationError> {
+    public func validate(library: [DesignComponent] = []) -> Result<Void, DesignValidationError> {
         guard (1...Self.currentSchemaVersion).contains(schemaVersion) else {
             return .failure(.unsupportedSchemaVersion(schemaVersion))
         }
@@ -232,8 +232,6 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         }
 
         var seenComponentNames = Set<String>()
-        var componentIDs = Set<UUID>()
-        var variantIDsByComponent: [UUID: Set<UUID>] = [:]
         for component in components {
             let name = component.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else {
@@ -245,10 +243,8 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             guard component.root.type == .frame else {
                 return .failure(.componentRootMustBeFrame(component.id))
             }
-            componentIDs.insert(component.id)
 
             var seenVariantNames = Set<String>()
-            var variantIDs = Set<UUID>()
             for variant in component.variants {
                 let variantName = variant.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !variantName.isEmpty else {
@@ -260,9 +256,18 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                 guard variant.root.type == .frame else {
                     return .failure(.variantRootMustBeFrame(variant.id))
                 }
-                variantIDs.insert(variant.id)
             }
-            variantIDsByComponent[component.id] = variantIDs
+        }
+
+        let effectiveComponents = DesignComponentResolver.mergedComponents(
+            documentComponents: components,
+            library: library
+        )
+        var componentIDs = Set<UUID>()
+        var variantIDsByComponent: [UUID: Set<UUID>] = [:]
+        for component in effectiveComponents {
+            componentIDs.insert(component.id)
+            variantIDsByComponent[component.id] = Set(component.variants.map(\.id))
         }
 
         var seen = Set<UUID>()
@@ -296,14 +301,22 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             if let error = walkIDs(component.root) {
                 return .failure(error)
             }
-            if let error = detectComponentCycles(in: component.root, stack: [component.id]) {
+            if let error = detectComponentCycles(
+                in: component.root,
+                stack: [component.id],
+                components: effectiveComponents
+            ) {
                 return .failure(error)
             }
             for variant in component.variants {
                 if let error = walkIDs(variant.root) {
                     return .failure(error)
                 }
-                if let error = detectComponentCycles(in: variant.root, stack: [component.id]) {
+                if let error = detectComponentCycles(
+                    in: variant.root,
+                    stack: [component.id],
+                    components: effectiveComponents
+                ) {
                     return .failure(error)
                 }
             }
@@ -312,7 +325,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         if let error = walkIDs(root) {
             return .failure(error)
         }
-        if let error = detectComponentCycles(in: root, stack: []) {
+        if let error = detectComponentCycles(in: root, stack: [], components: effectiveComponents) {
             return .failure(error)
         }
         return .success(())
@@ -354,7 +367,11 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         Self.findNode(id: id, in: root)
     }
 
-    private func detectComponentCycles(in node: DesignNode, stack: Set<UUID>) -> DesignValidationError? {
+    private func detectComponentCycles(
+        in node: DesignNode,
+        stack: Set<UUID>,
+        components: [DesignComponent]
+    ) -> DesignValidationError? {
         if node.type == .instance, let componentID = node.componentID {
             if stack.contains(componentID) {
                 return .componentCycle(componentID)
@@ -366,10 +383,10 @@ public struct DesignDocument: Equatable, Sendable, Codable {
             }
             var next = stack
             next.insert(componentID)
-            return detectComponentCycles(in: nextRoot, stack: next)
+            return detectComponentCycles(in: nextRoot, stack: next, components: components)
         }
         for child in node.children {
-            if let error = detectComponentCycles(in: child, stack: stack) {
+            if let error = detectComponentCycles(in: child, stack: stack, components: components) {
                 return error
             }
         }
