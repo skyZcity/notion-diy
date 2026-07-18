@@ -84,6 +84,7 @@ public enum DesignComponentResolver {
             }
 
             var expanded = remapIDs(sourceRoot)
+            expanded.id = node.id
             expanded.x = node.x
             expanded.y = node.y
             expanded.width = node.width

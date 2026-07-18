@@ -30,6 +30,8 @@ func runDesignChecks() throws {
     try checkDesignPressFillResolve()
     try checkDesignTransitionMs()
     try checkDesignResponsiveOverrides()
+    try checkDesignNodeFindAndReplace()
+    try checkDesignInspectorRendererBridge()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -653,4 +655,39 @@ func checkDesignResponsiveOverrides() throws {
     let desktopTitle = desktop.root.children.first { $0.name == "Title" }
     try check(desktopTitle?.width == 480, "desktop title width override")
     try check(desktopTitle?.fontSize == 40, "desktop title fontSize override")
+}
+
+func checkDesignNodeFindAndReplace() throws {
+    var document = validDesignDocument()
+    let titleID = titleNodeID
+    try check(document.node(id: titleID)?.text == "Home", "findNode should locate title")
+    try check(document.node(id: UUID()) == nil, "missing node should return nil")
+
+    let updated = DesignDocument.replaceNode(id: titleID, in: &document.root) { node in
+        node.text = "Updated"
+        node.x = 40
+    }
+    try check(updated, "replaceNode should succeed for existing id")
+    try check(document.node(id: titleID)?.text == "Updated", "replaceNode should mutate text")
+    try check(document.node(id: titleID)?.x == 40, "replaceNode should mutate x")
+
+    var missing = document
+    let failed = DesignDocument.replaceNode(id: UUID(), in: &missing.root) { _ in }
+    try check(!failed, "replaceNode should fail for unknown id")
+}
+
+func checkDesignInspectorRendererBridge() throws {
+    let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
+    let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
+    try check(rendererJS.contains("selectNode"), "renderer should post selectNode")
+    try check(rendererJS.contains("setSelectedNode"), "renderer should expose setSelectedNode")
+    try check(rendererJS.contains("data-node-id"), "renderer should tag nodes for selection")
+    try check(rendererJS.contains("event.altKey"), "renderer should allow Option+click to select linked nodes")
+
+    let sample = DesignDocument.sample(pageID: designPageID, name: "Inspector")
+    let presented = DesignComponentResolver.presentationDocument(sample)
+    let button = presented.root.children.first { $0.name == "Button" }
+    let sourceButton = sample.root.children.first { $0.name == "Button" }
+    try check(button?.id == sourceButton?.id, "expanded instance root should keep instance id")
 }

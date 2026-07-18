@@ -33,13 +33,13 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-12**：过渡时长（Design schema v10；`transitionMs`；缺省 150ms）
 - **M2-13**：响应式约束（Design schema v11；`responsive` 按设备覆盖布局/隐藏）
 - **M4-5**：本地评审包（`.notdiyreview`；多页 HTML + `review.json` 元数据）
+- **M2-14**：设计检查器（预览点选节点；侧栏编辑 fill/text/几何并写回；无 schema 变更）
 
 **未做（后续大阶段，见产品设计）：**
 
-- M2 剩余：设计检查器
 - **M4** 剩余：可选生成器
 
-当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式）→ 预览导出 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式、检查器）→ 预览导出 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
 
 ## 文档
 
@@ -116,6 +116,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-13 实施计划](docs/superpowers/plans/2026-07-18-m2-13-responsive.md)
 - [M4-5 本地评审包设计](docs/superpowers/specs/2026-07-18-m4-5-review-pack-design.md)
 - [M4-5 实施计划](docs/superpowers/plans/2026-07-18-m4-5-review-pack.md)
+- [M2-14 设计检查器设计](docs/superpowers/specs/2026-07-18-m2-14-inspector-design.md)
+- [M2-14 实施计划](docs/superpowers/plans/2026-07-18-m2-14-inspector.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 

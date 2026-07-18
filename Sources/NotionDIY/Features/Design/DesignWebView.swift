@@ -6,11 +6,17 @@ import WebKit
 struct DesignWebView: NSViewRepresentable {
     let design: DesignDocument
     var device: DesignPreviewDevice = .phone
+    var selectedNodeID: UUID? = nil
     var onRendererError: ((String) -> Void)?
     var onOpenPage: ((UUID) -> Void)? = nil
+    var onSelectNode: ((UUID) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onRendererError: onRendererError, onOpenPage: onOpenPage)
+        Coordinator(
+            onRendererError: onRendererError,
+            onOpenPage: onOpenPage,
+            onSelectNode: onSelectNode
+        )
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -35,9 +41,12 @@ struct DesignWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onRendererError = onRendererError
         context.coordinator.onOpenPage = onOpenPage
+        context.coordinator.onSelectNode = onSelectNode
         context.coordinator.design = design
         context.coordinator.device = device
+        context.coordinator.selectedNodeID = selectedNodeID
         context.coordinator.pushDesignIfReady()
+        context.coordinator.pushSelectedNodeIfReady()
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -81,13 +90,20 @@ extension DesignWebView {
         weak var webView: WKWebView?
         var design: DesignDocument?
         var device: DesignPreviewDevice = .phone
+        var selectedNodeID: UUID?
         var onRendererError: ((String) -> Void)?
         var onOpenPage: ((UUID) -> Void)?
+        var onSelectNode: ((UUID) -> Void)?
         private var isReady = false
 
-        init(onRendererError: ((String) -> Void)?, onOpenPage: ((UUID) -> Void)?) {
+        init(
+            onRendererError: ((String) -> Void)?,
+            onOpenPage: ((UUID) -> Void)?,
+            onSelectNode: ((UUID) -> Void)?
+        ) {
             self.onRendererError = onRendererError
             self.onOpenPage = onOpenPage
+            self.onSelectNode = onSelectNode
         }
 
         func userContentController(
@@ -118,6 +134,11 @@ extension DesignWebView {
                    let pageID = UUID(uuidString: pageIDString) {
                     onOpenPage?(pageID)
                 }
+            case "selectNode":
+                if let nodeIDString = body["nodeID"] as? String,
+                   let nodeID = UUID(uuidString: nodeIDString) {
+                    onSelectNode?(nodeID)
+                }
             default:
                 break
             }
@@ -144,10 +165,32 @@ extension DesignWebView {
                         Task { @MainActor in
                             self.onRendererError?(error.localizedDescription)
                         }
+                    } else {
+                        Task { @MainActor in
+                            self.pushSelectedNodeIfReady()
+                        }
                     }
                 }
             } catch {
                 onRendererError?(error.localizedDescription)
+            }
+        }
+
+        func pushSelectedNodeIfReady() {
+            guard isReady, let webView else { return }
+            let nodeLiteral: String
+            if let selectedNodeID {
+                nodeLiteral = "\"\(selectedNodeID.uuidString)\""
+            } else {
+                nodeLiteral = "null"
+            }
+            let script = "window.__notiondiy.setSelectedNode(\(nodeLiteral));"
+            webView.evaluateJavaScript(script) { _, error in
+                if let error {
+                    Task { @MainActor in
+                        self.onRendererError?(error.localizedDescription)
+                    }
+                }
             }
         }
     }

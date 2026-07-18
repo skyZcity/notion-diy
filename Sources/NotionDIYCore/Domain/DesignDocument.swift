@@ -307,6 +307,42 @@ public struct DesignDocument: Equatable, Sendable, Codable {
         return .success(())
     }
 
+    /// Finds a node by ID in the page root tree (does not search component libraries).
+    public static func findNode(id: UUID, in node: DesignNode) -> DesignNode? {
+        if node.id == id {
+            return node
+        }
+        for child in node.children {
+            if let found = findNode(id: id, in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    /// Mutates the first node matching `id` in `node` and its descendants.
+    @discardableResult
+    public static func replaceNode(
+        id: UUID,
+        in node: inout DesignNode,
+        mutate: (inout DesignNode) -> Void
+    ) -> Bool {
+        if node.id == id {
+            mutate(&node)
+            return true
+        }
+        for index in node.children.indices {
+            if replaceNode(id: id, in: &node.children[index], mutate: mutate) {
+                return true
+            }
+        }
+        return false
+    }
+
+    public func node(id: UUID) -> DesignNode? {
+        Self.findNode(id: id, in: root)
+    }
+
     private func detectComponentCycles(in node: DesignNode, stack: Set<UUID>) -> DesignValidationError? {
         if node.type == .instance, let componentID = node.componentID {
             if stack.contains(componentID) {

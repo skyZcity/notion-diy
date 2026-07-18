@@ -1009,6 +1009,34 @@ final class ProjectWorkspaceStore: ObservableObject {
         return session.state.designDocuments[designID]
     }
 
+    func designNode(id: UUID) -> DesignNode? {
+        designForSelectedPage()?.node(id: id)
+    }
+
+    func updateDesignNode(id: UUID, mutate: (inout DesignNode) -> Void) {
+        guard let designID = selectedPageDesignID else { return }
+        apply(
+            { state in
+                guard var document = state.designDocuments[designID] else {
+                    return .failure(.targetNotFound)
+                }
+                guard DesignDocument.replaceNode(id: id, in: &document.root, mutate: mutate) else {
+                    return .failure(.targetNotFound)
+                }
+                document.schemaVersion = DesignDocument.currentSchemaVersion
+                switch document.validate() {
+                case .success:
+                    break
+                case .failure:
+                    return .failure(.emptyTitle)
+                }
+                state.designDocuments[designID] = document
+                return .success(dirtyManifest: false)
+            },
+            dirtyDesignIDs: [designID]
+        )
+    }
+
     func upsertDesignToken(name: String, color: String, tokenID: UUID? = nil) {
         guard let designID = selectedPageDesignID else { return }
         apply(

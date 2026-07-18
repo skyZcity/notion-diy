@@ -11,6 +11,14 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var isAddNumberTokenPresented = false
     @Published var numberTokenNameDraft = ""
     @Published var numberTokenValueDraft = "16"
+    @Published var selectedDesignNodeID: UUID?
+    @Published var inspectorFill = ""
+    @Published var inspectorText = ""
+    @Published var inspectorX = ""
+    @Published var inspectorY = ""
+    @Published var inspectorWidth = ""
+    @Published var inspectorHeight = ""
+    @Published var isInspectorSyncing = false
 }
 
 struct DesignPreviewPane: View {
@@ -35,6 +43,9 @@ struct DesignPreviewPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: store.selectedPageID) { _, _ in
+            clearDesignNodeSelection()
+        }
         .alert(
             "添加颜色令牌",
             isPresented: Binding(
@@ -190,17 +201,23 @@ struct DesignPreviewPane: View {
                 pendingCurrentIssueState(issue)
             } else if let design = store.designForSelectedPage() {
                 deviceChrome {
-                    DesignWebView(
-                        design: design,
-                        device: previewDevice,
-                        onOpenPage: { store.selectPage($0) }
-                    )
+                    designWebView(design: design)
                 }
             } else {
                 pendingCurrentEmptyState
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func designWebView(design: DesignDocument) -> some View {
+        DesignWebView(
+            design: design,
+            device: previewDevice,
+            selectedNodeID: previewDeviceState.selectedDesignNodeID,
+            onOpenPage: { store.selectPage($0) },
+            onSelectNode: { selectDesignNode($0) }
+        )
     }
 
     private func proposalPane(_ document: DesignDocument) -> some View {
@@ -210,11 +227,7 @@ struct DesignPreviewPane: View {
                 .foregroundStyle(.secondary)
 
             deviceChrome {
-                DesignWebView(
-                    design: document,
-                    device: previewDevice,
-                    onOpenPage: { store.selectPage($0) }
-                )
+                designWebView(design: document)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -285,16 +298,184 @@ struct DesignPreviewPane: View {
             tokensSection(design)
             numberTokensSection(design)
             componentsSection(design)
+            nodeInspectorSection(design)
 
             deviceChrome {
-                DesignWebView(
-                    design: design,
-                    device: previewDevice,
-                    onOpenPage: { store.selectPage($0) }
-                )
+                designWebView(design: design)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func nodeInspectorSection(_ design: DesignDocument) -> some View {
+        if let nodeID = previewDeviceState.selectedDesignNodeID,
+           let node = design.node(id: nodeID)
+        {
+            DisclosureGroup(isExpanded: .constant(true)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("类型：\(node.type.rawValue)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let name = node.name, !name.isEmpty {
+                        Text("名称：\(name)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    TextField(
+                        "fill",
+                        text: Binding(
+                            get: { previewDeviceState.inspectorFill },
+                            set: { previewDeviceState.inspectorFill = $0 }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { commitInspectorFill() }
+                    .onChange(of: previewDeviceState.inspectorFill) { _, _ in
+                        guard !previewDeviceState.isInspectorSyncing else { return }
+                        commitInspectorFill()
+                    }
+
+                    if node.type == .text {
+                        TextField(
+                            "text",
+                            text: Binding(
+                                get: { previewDeviceState.inspectorText },
+                                set: { previewDeviceState.inspectorText = $0 }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { commitInspectorText() }
+                        .onChange(of: previewDeviceState.inspectorText) { _, _ in
+                            guard !previewDeviceState.isInspectorSyncing else { return }
+                            commitInspectorText()
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        inspectorNumberField("x", value: $previewDeviceState.inspectorX) {
+                            commitInspectorGeometry()
+                        }
+                        inspectorNumberField("y", value: $previewDeviceState.inspectorY) {
+                            commitInspectorGeometry()
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        inspectorNumberField("width", value: $previewDeviceState.inspectorWidth) {
+                            commitInspectorGeometry()
+                        }
+                        inspectorNumberField("height", value: $previewDeviceState.inspectorHeight) {
+                            commitInspectorGeometry()
+                        }
+                    }
+
+                    Button("清除选中") {
+                        clearDesignNodeSelection()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+            } label: {
+                Text("检查器 · \(node.name ?? node.type.rawValue)")
+                    .font(.subheadline.weight(.medium))
+            }
+        }
+    }
+
+    private func inspectorNumberField(
+        _ label: String,
+        value: Binding<String>,
+        onCommit: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            TextField(label, text: value)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(onCommit)
+                .onChange(of: value.wrappedValue) { _, _ in
+                    guard !previewDeviceState.isInspectorSyncing else { return }
+                    onCommit()
+                }
+        }
+    }
+
+    private func selectDesignNode(_ nodeID: UUID) {
+        previewDeviceState.selectedDesignNodeID = nodeID
+        syncInspectorFields(from: store.designNode(id: nodeID))
+    }
+
+    private func clearDesignNodeSelection() {
+        previewDeviceState.selectedDesignNodeID = nil
+        previewDeviceState.isInspectorSyncing = true
+        previewDeviceState.inspectorFill = ""
+        previewDeviceState.inspectorText = ""
+        previewDeviceState.inspectorX = ""
+        previewDeviceState.inspectorY = ""
+        previewDeviceState.inspectorWidth = ""
+        previewDeviceState.inspectorHeight = ""
+        previewDeviceState.isInspectorSyncing = false
+    }
+
+    private func syncInspectorFields(from node: DesignNode?) {
+        previewDeviceState.isInspectorSyncing = true
+        if let node {
+            previewDeviceState.inspectorFill = node.fill ?? ""
+            previewDeviceState.inspectorText = node.text ?? ""
+            previewDeviceState.inspectorX = formattedInspectorNumber(node.x)
+            previewDeviceState.inspectorY = formattedInspectorNumber(node.y)
+            previewDeviceState.inspectorWidth = formattedInspectorNumber(node.width)
+            previewDeviceState.inspectorHeight = formattedInspectorNumber(node.height)
+        } else {
+            previewDeviceState.inspectorFill = ""
+            previewDeviceState.inspectorText = ""
+            previewDeviceState.inspectorX = ""
+            previewDeviceState.inspectorY = ""
+            previewDeviceState.inspectorWidth = ""
+            previewDeviceState.inspectorHeight = ""
+        }
+        previewDeviceState.isInspectorSyncing = false
+    }
+
+    private func formattedInspectorNumber(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        return String(value)
+    }
+
+    private func commitInspectorFill() {
+        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        let fill = previewDeviceState.inspectorFill.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.updateDesignNode(id: nodeID) { node in
+            node.fill = fill.isEmpty ? nil : fill
+        }
+    }
+
+    private func commitInspectorText() {
+        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        store.updateDesignNode(id: nodeID) { node in
+            node.text = previewDeviceState.inspectorText
+        }
+    }
+
+    private func commitInspectorGeometry() {
+        guard let nodeID = previewDeviceState.selectedDesignNodeID,
+              let x = Double(previewDeviceState.inspectorX),
+              let y = Double(previewDeviceState.inspectorY),
+              let width = Double(previewDeviceState.inspectorWidth),
+              let height = Double(previewDeviceState.inspectorHeight)
+        else {
+            return
+        }
+        store.updateDesignNode(id: nodeID) { node in
+            node.x = x
+            node.y = y
+            node.width = width
+            node.height = height
+        }
     }
 
     @ViewBuilder
