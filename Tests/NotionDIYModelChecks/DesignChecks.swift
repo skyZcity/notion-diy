@@ -28,6 +28,7 @@ func runDesignChecks() throws {
     try checkDesignNumberTokenResolve()
     try checkDesignHoverFillResolve()
     try checkDesignPressFillResolve()
+    try checkDesignTransitionMs()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -604,4 +605,27 @@ func checkDesignPressFillResolve() throws {
     let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
     try check(rendererJS.contains("pressFill"), "renderer should read pressFill")
     try check(rendererJS.contains("mousedown"), "renderer should handle mousedown for press")
+}
+
+func checkDesignTransitionMs() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Transition")
+    let background = document.root.children
+        .first { $0.type == .instance && $0.name == "Button" }
+    // Source instance may not carry transitionMs; component tree does.
+    let componentBackground = document.components
+        .first { $0.name == "PrimaryButton" }?
+        .root.children.first { $0.name == "Background" }
+    try check(componentBackground?.transitionMs == 200, "sample button uses 200ms transition")
+
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let resolvedBackground = presented.root.children
+        .first { $0.name == "Button" }?
+        .children.first { $0.name == "Background" }
+    try check(resolvedBackground?.transitionMs == 200, "transitionMs survives presentation resolve")
+
+    let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
+    let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
+    try check(rendererJS.contains("transitionMs"), "renderer should read transitionMs")
+    _ = background
 }

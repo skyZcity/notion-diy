@@ -23,6 +23,8 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var hoverFill: String?
     /// Pressed fill (same form as `fill`); applied by the design renderer.
     public var pressFill: String?
+    /// Interactive fill transition duration in milliseconds; renderer defaults to 150 when nil.
+    public var transitionMs: Double?
     public var cornerRadius: Double?
     public var linkURL: String?
     public var linkPageID: UUID?
@@ -52,6 +54,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         fill: String? = nil,
         hoverFill: String? = nil,
         pressFill: String? = nil,
+        transitionMs: Double? = nil,
         cornerRadius: Double? = nil,
         linkURL: String? = nil,
         linkPageID: UUID? = nil,
@@ -77,6 +80,7 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.fill = fill
         self.hoverFill = hoverFill
         self.pressFill = pressFill
+        self.transitionMs = transitionMs
         self.cornerRadius = cornerRadius
         self.linkURL = linkURL
         self.linkPageID = linkPageID
@@ -131,7 +135,7 @@ public enum DesignValidationError: Error, Equatable, Sendable {
 }
 
 public struct DesignDocument: Equatable, Sendable, Codable {
-    public static let currentSchemaVersion = 9
+    public static let currentSchemaVersion = 10
 
     public var schemaVersion: Int
     public var id: UUID
@@ -356,6 +360,7 @@ public struct DesignDocument: Equatable, Sendable, Codable {
                         fill: fill,
                         hoverFill: hoverFill,
                         pressFill: pressFill,
+                        transitionMs: 200,
                         cornerRadius: 8,
                         widthToken: "$button.width",
                         heightToken: "$button.height",

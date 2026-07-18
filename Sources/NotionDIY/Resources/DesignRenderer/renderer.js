@@ -41,7 +41,9 @@
 
   function applyInteractiveFill(el, node, cssProperty, baseValue) {
     if (!node.hoverFill && !node.pressFill) return;
-    el.style.transition = cssProperty + " 0.15s ease";
+    var ms = Number(node.transitionMs);
+    if (!isFinite(ms) || ms < 0) ms = 150;
+    el.style.transition = cssProperty + " " + (ms / 1000) + "s ease";
     var hovering = false;
     var pressing = false;
 
