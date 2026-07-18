@@ -39,14 +39,38 @@
     }
   }
 
-  function applyHoverFill(el, node, cssProperty, baseValue) {
-    if (!node.hoverFill) return;
+  function applyInteractiveFill(el, node, cssProperty, baseValue) {
+    if (!node.hoverFill && !node.pressFill) return;
     el.style.transition = cssProperty + " 0.15s ease";
+    var hovering = false;
+    var pressing = false;
+
+    function paint() {
+      if (pressing && node.pressFill) {
+        el.style[cssProperty] = node.pressFill;
+      } else if (hovering && node.hoverFill) {
+        el.style[cssProperty] = node.hoverFill;
+      } else {
+        el.style[cssProperty] = baseValue;
+      }
+    }
+
     el.addEventListener("mouseenter", function () {
-      el.style[cssProperty] = node.hoverFill;
+      hovering = true;
+      paint();
     });
     el.addEventListener("mouseleave", function () {
-      el.style[cssProperty] = baseValue;
+      hovering = false;
+      pressing = false;
+      paint();
+    });
+    el.addEventListener("mousedown", function () {
+      pressing = true;
+      paint();
+    });
+    el.addEventListener("mouseup", function () {
+      pressing = false;
+      paint();
     });
   }
 
@@ -64,7 +88,7 @@
         if (node.fill) {
           el.style.backgroundColor = node.fill;
         }
-        applyHoverFill(el, node, "backgroundColor", node.fill || "");
+        applyInteractiveFill(el, node, "backgroundColor", node.fill || "");
         (node.children || []).forEach(function (child) {
           renderNode(child, el);
         });
@@ -78,7 +102,7 @@
         el.style.lineHeight = "1.25";
         el.style.whiteSpace = "pre-wrap";
         el.textContent = node.text || "";
-        applyHoverFill(el, node, "color", node.fill || "#111827");
+        applyInteractiveFill(el, node, "color", node.fill || "#111827");
         break;
       case "rect":
         if (node.fill) {
@@ -87,7 +111,7 @@
         if (node.cornerRadius != null) {
           el.style.borderRadius = node.cornerRadius + "px";
         }
-        applyHoverFill(el, node, "backgroundColor", node.fill || "");
+        applyInteractiveFill(el, node, "backgroundColor", node.fill || "");
         break;
       default:
         throw new Error("Unknown node type: " + node.type);

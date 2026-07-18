@@ -27,6 +27,7 @@ func runDesignChecks() throws {
     try checkDesignComponentVariantExpand()
     try checkDesignNumberTokenResolve()
     try checkDesignHoverFillResolve()
+    try checkDesignPressFillResolve()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -586,6 +587,21 @@ func checkDesignHoverFillResolve() throws {
     let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
     let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
-    try check(rendererJS.contains("applyHoverFill"), "renderer should implement hover fill")
+    try check(rendererJS.contains("applyInteractiveFill"), "renderer should implement interactive fill")
     try check(rendererJS.contains("hoverFill"), "renderer should read hoverFill")
+}
+
+func checkDesignPressFillResolve() throws {
+    let document = DesignDocument.sample(pageID: designPageID, name: "Press")
+    let presented = DesignComponentResolver.presentationDocument(document)
+    let background = presented.root.children
+        .first { $0.name == "Button" }?
+        .children.first { $0.name == "Background" }
+    try check(background?.pressFill == "#1E40AF", "pressFill token resolves")
+
+    let rendererPath = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Sources/NotionDIY/Resources/DesignRenderer/renderer.js")
+    let rendererJS = try String(contentsOf: rendererPath, encoding: .utf8)
+    try check(rendererJS.contains("pressFill"), "renderer should read pressFill")
+    try check(rendererJS.contains("mousedown"), "renderer should handle mousedown for press")
 }
