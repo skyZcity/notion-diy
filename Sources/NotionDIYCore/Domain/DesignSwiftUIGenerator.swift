@@ -1,0 +1,133 @@
+import Foundation
+
+public enum DesignSwiftUIGenerator {
+    public static func generate(
+        document: DesignDocument,
+        device: DesignPreviewDevice = .phone
+    ) -> String {
+        let presented = DesignComponentResolver.presentationDocument(document, device: device)
+        let structName = swiftStructName(from: presented.name)
+        let root = presented.root
+        var lines: [String] = [
+            "import SwiftUI",
+            "",
+            "struct \(structName): View {",
+            "    var body: some View {",
+            "        ZStack(alignment: .topLeading) {",
+        ]
+        lines.append(contentsOf: emitNode(root, indent: "            "))
+        lines.append(contentsOf: [
+            "        }",
+            "        .frame(width: \(formatNumber(root.width)), height: \(formatNumber(root.height)))",
+            "    }",
+            "}",
+        ])
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func emitNode(_ node: DesignNode, indent: String) -> [String] {
+        switch node.type {
+        case .frame:
+            return emitFrame(node, indent: indent)
+        case .rect:
+            return emitRect(node, indent: indent)
+        case .text:
+            return emitText(node, indent: indent)
+        case .instance:
+            return []
+        }
+    }
+
+    private static func emitFrame(_ node: DesignNode, indent: String) -> [String] {
+        var lines: [String] = []
+        if let fill = node.fill {
+            lines.append("\(indent)\(swiftFillView(fill))")
+            lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)))")
+            lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
+        }
+        for child in node.children {
+            lines.append(contentsOf: emitNode(child, indent: indent))
+        }
+        return lines
+    }
+
+    private static func emitRect(_ node: DesignNode, indent: String) -> [String] {
+        let shape = (node.cornerRadius ?? 0) > 0 ? "RoundedRectangle(cornerRadius: \(formatNumber(node.cornerRadius ?? 0)))" : "Rectangle()"
+        let lines = [
+            "\(indent)\(shape)",
+            "\(indent)    .fill(\(swiftColorExpression(node.fill)))",
+            "\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)))",
+            "\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))",
+        ]
+        return lines
+    }
+
+    private static func emitText(_ node: DesignNode, indent: String) -> [String] {
+        let content = escapeSwiftString(node.text ?? "")
+        let fontSize = node.fontSize ?? 16
+        var lines = [
+            "\(indent)Text(\"\(content)\")",
+            "\(indent)    .font(.system(size: \(formatNumber(fontSize))))",
+        ]
+        if let fill = node.fill {
+            lines.append("\(indent)    .foregroundStyle(\(swiftColorExpression(fill)))")
+        }
+        lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)), alignment: .topLeading)")
+        lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
+        return lines
+    }
+
+    private static func swiftFillView(_ fill: String) -> String {
+        "Rectangle().fill(\(swiftColorExpression(fill)))"
+    }
+
+    private static func swiftColorExpression(_ fill: String?) -> String {
+        guard let fill, !fill.isEmpty else {
+            return "Color.clear"
+        }
+        if fill.hasPrefix("#"), let components = hexRGBComponents(fill) {
+            return "Color(red: \(formatNumber(components.red)), green: \(formatNumber(components.green)), blue: \(formatNumber(components.blue)))"
+        }
+        return "Color.clear"
+    }
+
+    private static func swiftStructName(from name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = trimmed.split { !$0.isLetter && !$0.isNumber }
+        let parts = words.map { part -> String in
+            let s = String(part)
+            guard let first = s.first else { return "" }
+            return String(first).uppercased() + s.dropFirst()
+        }.filter { !$0.isEmpty }
+        let base = parts.joined()
+        return base.isEmpty ? "GeneratedScreen" : "\(base)View"
+    }
+
+    private static func escapeSwiftString(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+    }
+
+    private static func formatNumber(_ value: Double) -> String {
+        if value.rounded() == value {
+            return String(Int(value))
+        }
+        return String(value)
+    }
+
+    private static func hexRGBComponents(_ hex: String) -> (red: Double, green: Double, blue: Double)? {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") {
+            value.removeFirst()
+        }
+        guard value.count == 6, let int = UInt64(value, radix: 16) else {
+            return nil
+        }
+        let red = Double((int >> 16) & 0xFF) / 255
+        let green = Double((int >> 8) & 0xFF) / 255
+        let blue = Double(int & 0xFF) / 255
+        return (red, green, blue)
+    }
+}

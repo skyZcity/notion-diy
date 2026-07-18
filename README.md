@@ -23,6 +23,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M3-11**：公式属性（schema v10；`prop()` / 算术 / `if`；只读计算列）
 - **M4-2**：模板包导入/导出（`.notdiytpl`；导入时重映射模板 ID）
 - **M4-3**：本地插件边界（`plugins/*.json`；只读能力声明；无代码执行）
+- **M4-4**：可选代码生成器（Design → SwiftUI / React 源码文本导出）
 - **M3-12**：汇总（Rollup）属性（schema v11；关联计数/求和/勾选数/显示原文）
 - **M2-6**：设计颜色令牌（Design schema v4；`fill: $name`；预览/导出解析）
 - **M2-7**：设计组件实例（Design schema v5；`components[]` + `instance`；预览/导出展开）
@@ -37,9 +38,9 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 
 **未做（后续大阶段，见产品设计）：**
 
-- **M4** 剩余：可选生成器
+- （路线图本地切片已清完；云同步/账号/在线市场仍不在范围）
 
-当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式、检查器）→ 预览导出 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体、交互态、响应式、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
 
 ## 文档
 
@@ -96,6 +97,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M4-2 实施计划](docs/superpowers/plans/2026-07-18-m4-2-template-pack.md)
 - [M4-3 插件边界设计](docs/superpowers/specs/2026-07-18-m4-3-plugin-boundary-design.md)
 - [M4-3 实施计划](docs/superpowers/plans/2026-07-18-m4-3-plugin-boundary.md)
+- [M4-4 代码生成器设计](docs/superpowers/specs/2026-07-18-m4-4-code-generators-design.md)
+- [M4-4 实施计划](docs/superpowers/plans/2026-07-18-m4-4-code-generators.md)
 - [M3-12 汇总属性设计](docs/superpowers/specs/2026-07-18-m3-12-rollup-property-design.md)
 - [M3-12 实施计划](docs/superpowers/plans/2026-07-18-m3-12-rollup-property.md)
 - [M2-6 设计令牌设计](docs/superpowers/specs/2026-07-18-m2-6-design-tokens-design.md)

@@ -143,6 +143,12 @@ struct DesignPreviewPane: View {
                 Button(L10n.tr("design.reviewExport.button")) {
                     exportDesignReviewPack()
                 }
+                Button("导出 SwiftUI…") {
+                    exportGeneratedSwiftUI()
+                }
+                Button("导出 React…") {
+                    exportGeneratedReact()
+                }
             }
 
             Spacer()
@@ -754,6 +760,67 @@ struct DesignPreviewPane: View {
         case .writeFailed:
             return L10n.tr("design.export.error.writeFailed")
         }
+    }
+
+    private func exportGeneratedSwiftUI() {
+        guard let design = store.designForSelectedPage() else { return }
+
+        let defaultName = sanitizedExportBaseName(design.name)
+        switch ProjectFilePanels.pickGeneratedSourceSaveLocation(
+            defaultName: defaultName,
+            fileExtension: "swift"
+        ) {
+        case .failure(.cancelled):
+            return
+        case .success(let url):
+            let source = DesignSwiftUIGenerator.generate(
+                document: design,
+                device: previewDevice
+            )
+            do {
+                try source.write(to: url, atomically: true, encoding: .utf8)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                presentExportError(String(describing: error))
+            }
+        case .failure:
+            return
+        }
+    }
+
+    private func exportGeneratedReact() {
+        guard let design = store.designForSelectedPage() else { return }
+
+        let defaultName = sanitizedExportBaseName(design.name)
+        switch ProjectFilePanels.pickGeneratedSourceSaveLocation(
+            defaultName: defaultName,
+            fileExtension: "tsx"
+        ) {
+        case .failure(.cancelled):
+            return
+        case .success(let url):
+            let source = DesignReactGenerator.generate(
+                document: design,
+                device: previewDevice
+            )
+            do {
+                try source.write(to: url, atomically: true, encoding: .utf8)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                presentExportError(String(describing: error))
+            }
+        case .failure:
+            return
+        }
+    }
+
+    private func sanitizedExportBaseName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = trimmed.map { char -> Character in
+            char.isLetter || char.isNumber || char == "-" || char == "_" ? char : "-"
+        }
+        let base = String(allowed).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return base.isEmpty ? "GeneratedScreen" : base
     }
 
     private func exportDesignHTML() {

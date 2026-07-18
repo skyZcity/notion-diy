@@ -130,6 +130,35 @@ enum ProjectFilePanels {
         return .success(normalizedTemplatePackURL(from: chosen))
     }
 
+    /// Save panel for generated source code (`.swift`, `.tsx`, etc.).
+    @MainActor
+    static func pickGeneratedSourceSaveLocation(
+        defaultName: String,
+        fileExtension: String
+    ) -> Result<URL, SelectionError> {
+        let panel = NSSavePanel()
+        panel.title = "导出生成代码"
+        panel.message = "选择生成代码的保存位置。"
+        panel.prompt = "保存"
+        panel.nameFieldLabel = "名称："
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        panel.allowsOtherFileTypes = true
+        panel.allowedContentTypes = []
+        panel.nameFieldStringValue = fileExtension.isEmpty
+            ? defaultName
+            : "\(defaultName).\(fileExtension)"
+
+        guard panel.runModal() == .OK, let chosen = panel.url else {
+            return .failure(.cancelled)
+        }
+
+        if fileExtension.isEmpty || chosen.pathExtension.lowercased() == fileExtension.lowercased() {
+            return .success(chosen)
+        }
+        return .success(chosen.appendingPathExtension(fileExtension))
+    }
+
     /// Open panel for an existing `.notdiytpl` template pack.
     @MainActor
     static func pickTemplatePackImport() -> Result<URL, SelectionError> {
