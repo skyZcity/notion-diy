@@ -8,15 +8,19 @@ struct DesignWebView: NSViewRepresentable {
     var library: [DesignComponent] = []
     var device: DesignPreviewDevice = .phone
     var selectedNodeID: UUID? = nil
+    var interactionMode: DesignPreviewInteractionMode = .edit
     var onRendererError: ((String) -> Void)?
     var onOpenPage: ((UUID) -> Void)? = nil
     var onSelectNode: ((UUID) -> Void)? = nil
+    var onMoveNode: ((UUID, Double, Double) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onRendererError: onRendererError,
             onOpenPage: onOpenPage,
-            onSelectNode: onSelectNode
+            onSelectNode: onSelectNode,
+            onMoveNode: onMoveNode,
+            interactionMode: interactionMode
         )
     }
 
@@ -30,6 +34,7 @@ struct DesignWebView: NSViewRepresentable {
         context.coordinator.design = design
         context.coordinator.library = library
         context.coordinator.device = device
+        context.coordinator.interactionMode = interactionMode
 
         if let htmlURL = Self.rendererHTMLURL() {
             webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
@@ -44,12 +49,15 @@ struct DesignWebView: NSViewRepresentable {
         context.coordinator.onRendererError = onRendererError
         context.coordinator.onOpenPage = onOpenPage
         context.coordinator.onSelectNode = onSelectNode
+        context.coordinator.onMoveNode = onMoveNode
         context.coordinator.design = design
         context.coordinator.library = library
         context.coordinator.device = device
         context.coordinator.selectedNodeID = selectedNodeID
+        context.coordinator.interactionMode = interactionMode
         context.coordinator.pushDesignIfReady()
         context.coordinator.pushSelectedNodeIfReady()
+        context.coordinator.pushInteractionModeIfReady()
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -95,19 +103,25 @@ extension DesignWebView {
         var library: [DesignComponent] = []
         var device: DesignPreviewDevice = .phone
         var selectedNodeID: UUID?
+        var interactionMode: DesignPreviewInteractionMode = .edit
         var onRendererError: ((String) -> Void)?
         var onOpenPage: ((UUID) -> Void)?
         var onSelectNode: ((UUID) -> Void)?
+        var onMoveNode: ((UUID, Double, Double) -> Void)?
         private var isReady = false
 
         init(
             onRendererError: ((String) -> Void)?,
             onOpenPage: ((UUID) -> Void)?,
-            onSelectNode: ((UUID) -> Void)?
+            onSelectNode: ((UUID) -> Void)?,
+            onMoveNode: ((UUID, Double, Double) -> Void)?,
+            interactionMode: DesignPreviewInteractionMode
         ) {
             self.onRendererError = onRendererError
             self.onOpenPage = onOpenPage
             self.onSelectNode = onSelectNode
+            self.onMoveNode = onMoveNode
+            self.interactionMode = interactionMode
         }
 
         func userContentController(
@@ -143,6 +157,18 @@ extension DesignWebView {
                    let nodeID = UUID(uuidString: nodeIDString) {
                     onSelectNode?(nodeID)
                 }
+            case "moveNode":
+                if let nodeIDString = body["nodeID"] as? String,
+                   let nodeID = UUID(uuidString: nodeIDString)
+                {
+                    let x = (body["x"] as? NSNumber)?.doubleValue
+                        ?? (body["x"] as? Double)
+                        ?? 0
+                    let y = (body["y"] as? NSNumber)?.doubleValue
+                        ?? (body["y"] as? Double)
+                        ?? 0
+                    onMoveNode?(nodeID, x, y)
+                }
             default:
                 break
             }
@@ -176,6 +202,7 @@ extension DesignWebView {
                     } else {
                         Task { @MainActor in
                             self.pushSelectedNodeIfReady()
+                            self.pushInteractionModeIfReady()
                         }
                     }
                 }
@@ -193,6 +220,19 @@ extension DesignWebView {
                 nodeLiteral = "null"
             }
             let script = "window.__notiondiy.setSelectedNode(\(nodeLiteral));"
+            webView.evaluateJavaScript(script) { _, error in
+                if let error {
+                    Task { @MainActor in
+                        self.onRendererError?(error.localizedDescription)
+                    }
+                }
+            }
+        }
+
+        func pushInteractionModeIfReady() {
+            guard isReady, let webView else { return }
+            let mode = interactionMode.rawValue
+            let script = "window.__notiondiy.setInteractionMode(\"\(mode)\");"
             webView.evaluateJavaScript(script) { _, error in
                 if let error {
                     Task { @MainActor in
