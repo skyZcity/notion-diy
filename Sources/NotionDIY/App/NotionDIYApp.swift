@@ -27,7 +27,13 @@ struct NotionDIYApp: App {
                     appDelegate.prepareToClose = {
                         await appModel.flushPendingSaves()
                     }
+                    appDelegate.attachOpenHandler { urls in
+                        appModel.openProjects(fromExternalURLs: urls)
+                    }
                     NSApp.windows.forEach { $0.title = appModel.windowTitle }
+                }
+                .onOpenURL { url in
+                    appModel.openProjects(fromExternalURLs: [url])
                 }
                 .onChange(of: appModel.windowTitle) { _, title in
                     NSApp.windows.forEach { $0.title = title }

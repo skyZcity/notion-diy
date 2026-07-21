@@ -24,4 +24,23 @@ func checkAppBundleInfoPlistTemplate() throws {
     try check(plist["CFBundlePackageType"] as? String == "APPL", "package type APPL")
     try check(plist["LSMinimumSystemVersion"] as? String == "15.0", "minimum system 15.0")
     try check(plist["CFBundleShortVersionString"] as? String == "0.1.0", "short version")
+
+    let exported = plist["UTExportedTypeDeclarations"] as? [[String: Any]]
+    try check(exported?.count == 1, "should export one UTI")
+    try check(
+        exported?.first?["UTTypeIdentifier"] as? String == "city.skyz.notiondiy.project",
+        "project UTI id"
+    )
+    let tags = exported?.first?["UTTypeTagSpecification"] as? [String: Any]
+    let extensions = tags?["public.filename-extension"] as? [String]
+    try check(extensions == ["notdiy"], "filename extension notdiy")
+
+    let documentTypes = plist["CFBundleDocumentTypes"] as? [[String: Any]]
+    try check(documentTypes?.count == 1, "should declare one document type")
+    try check(documentTypes?.first?["LSTypeIsPackage"] as? Bool == true, "document is package")
+    let contentTypes = documentTypes?.first?["LSItemContentTypes"] as? [String]
+    try check(
+        contentTypes == ["city.skyz.notiondiy.project"],
+        "document content type matches UTI"
+    )
 }

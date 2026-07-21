@@ -38,12 +38,13 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-15**：描边与透明度（Design schema v12；`opacity` / `stroke` / `strokeWidth`；预览/导出/生成器/检查器）
 - **M2-16**：项目组件库（`components/*.json`；跨设计页共享；同 ID 时文档本地覆盖）
 - **M0-R**：本地 `.app` 打包（`Scripts/package-app.sh` → `NotionDIY.app`；Info.plist + 资源 bundle；默认 ad-hoc 签名）
+- **M0-U**：`.notdiy` UTI（导出 `city.skyz.notiondiy.project`；Finder / `open` 打开项目包）
 
 **未做（后续大阶段，见产品设计）：**
 
-- Developer ID / 公证、自定义图标、`.notdiy` UTI、云同步/账号/在线市场
+- Developer ID / 公证、自定义图标、云同步/账号/在线市场
 
-当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体/项目库、交互态、响应式、描边透明度、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包 → 可双击启动的 `.app` 组装」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体/项目库、交互态、响应式、描边透明度、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包 → 可双击启动的 `.app`（含 `.notdiy` 关联）」的本地闭环。
 
 ## 文档
 
@@ -130,6 +131,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-16 实施计划](docs/superpowers/plans/2026-07-18-m2-16-component-library.md)
 - [M0-R 本地 .app 打包设计](docs/superpowers/specs/2026-07-21-m0r-app-bundle-design.md)
 - [M0-R 实施计划](docs/superpowers/plans/2026-07-21-m0r-app-bundle.md)
+- [M0-U `.notdiy` UTI 设计](docs/superpowers/specs/2026-07-21-m0u-notdiy-uti-design.md)
+- [M0-U 实施计划](docs/superpowers/plans/2026-07-21-m0u-notdiy-uti.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
@@ -373,7 +376,7 @@ open dist/NotionDIY.app
 
 SwiftPM 的裸 executable 不会自动获得标准 `.app` bundle 的完整激活行为。当前项目通过一次性的 AppKit activation 适配，使终端运行的可执行文件能够切换为常规 GUI 应用、激活到前台并显示窗口。
 
-本地可用 `Scripts/package-app.sh` 组装带 `Info.plist` 与资源 bundle 的 `NotionDIY.app`（默认 ad-hoc 签名）。正式对外分发仍需 Developer ID 签名与公证，并可再补图标与 `.notdiy` UTI。
+本地可用 `Scripts/package-app.sh` 组装带 `Info.plist`、资源 bundle 与 `.notdiy` UTI 的 `NotionDIY.app`（默认 ad-hoc 签名）。正式对外分发仍需 Developer ID 签名与公证，并可再补图标。
 
 ## 工具链排错
 

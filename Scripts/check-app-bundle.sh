@@ -40,4 +40,19 @@ executable_name="$(
 )"
 [[ "$executable_name" == "NotionDIY" ]] || fail "unexpected CFBundleExecutable: ${executable_name:-<empty>}"
 
+uti_id="$(
+    /usr/libexec/PlistBuddy -c 'Print :UTExportedTypeDeclarations:0:UTTypeIdentifier' "${contents}/Info.plist" 2>/dev/null || true
+)"
+[[ "$uti_id" == "city.skyz.notiondiy.project" ]] || fail "unexpected UTI: ${uti_id:-<empty>}"
+
+ext="$(
+    /usr/libexec/PlistBuddy -c 'Print :UTExportedTypeDeclarations:0:UTTypeTagSpecification:public.filename-extension:0' "${contents}/Info.plist" 2>/dev/null || true
+)"
+[[ "$ext" == "notdiy" ]] || fail "unexpected filename extension: ${ext:-<empty>}"
+
+is_package="$(
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSTypeIsPackage' "${contents}/Info.plist" 2>/dev/null || true
+)"
+[[ "$is_package" == "true" ]] || fail "LSTypeIsPackage should be true"
+
 print "PASS: NotionDIY.app layout and Info.plist look valid."

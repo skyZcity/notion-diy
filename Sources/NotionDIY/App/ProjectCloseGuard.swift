@@ -1,13 +1,54 @@
 import AppKit
+import NotionDIYCore
 import SwiftUI
 
-/// AppKit terminate hook that flushes pending autosaves before quit.
+/// AppKit terminate hook that flushes pending autosaves before quit,
+/// and opens `.notdiy` packages launched from Finder / `open`.
 @MainActor
 final class NotionDIYAppDelegate: NSObject, NSApplicationDelegate {
     var prepareToClose: (() async -> Bool)?
+    var openProjectURLs: (([URL]) -> Void)?
 
     private var isFlushing = false
     private var allowNextTerminate = false
+    private var pendingOpenURLs: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        deliverOpenURLs(urls)
+    }
+
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        deliverOpenURLs([URL(fileURLWithPath: filename)])
+        return true
+    }
+
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        deliverOpenURLs(filenames.map { URL(fileURLWithPath: $0) })
+        sender.reply(toOpenOrPrint: .success)
+    }
+
+    /// Called once the SwiftUI workspace model is ready to receive open requests.
+    func attachOpenHandler(_ handler: @escaping ([URL]) -> Void) {
+        openProjectURLs = handler
+        let queued = pendingOpenURLs
+        pendingOpenURLs = []
+        if !queued.isEmpty {
+            handler(queued)
+        }
+    }
+
+    private func deliverOpenURLs(_ urls: [URL]) {
+        let packages = urls.filter { url in
+            url.pathExtension.lowercased() == ProjectPackageUTTypes.projectExtension
+                || ProjectPackageValidator.isValidPackage(at: url)
+        }
+        guard !packages.isEmpty else { return }
+        if let openProjectURLs {
+            openProjectURLs(packages)
+        } else {
+            pendingOpenURLs.append(contentsOf: packages)
+        }
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if allowNextTerminate {

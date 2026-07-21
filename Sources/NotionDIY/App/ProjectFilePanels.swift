@@ -3,7 +3,7 @@ import NotionDIYCore
 import UniformTypeIdentifiers
 
 enum ProjectFilePanels {
-    private static let packageExtension = "notdiy"
+    private static let packageExtension = ProjectPackageUTTypes.projectExtension
 
     enum SelectionError: Error, Equatable {
         case cancelled
@@ -178,7 +178,7 @@ enum ProjectFilePanels {
         return .success(chosen)
     }
 
-    private static func normalizedPackageURL(from url: URL) -> URL {
+    static func normalizedPackageURL(from url: URL) -> URL {
         if url.pathExtension.lowercased() == packageExtension {
             return url
         }

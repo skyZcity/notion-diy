@@ -90,6 +90,22 @@ final class AppWorkspaceModel: ObservableObject {
         }
     }
 
+    /// Opens the first valid `.notdiy` package from Finder / `open` / `onOpenURL`.
+    func openProjects(fromExternalURLs urls: [URL]) {
+        Task {
+            for url in urls {
+                let packageURL = ProjectFilePanels.normalizedPackageURL(from: url)
+                guard ProjectPackageValidator.isValidPackage(at: packageURL) else {
+                    lastErrorMessage = L10n.tr("panel.error.invalidPackage")
+                    presentErrorAlert(lastErrorMessage!)
+                    continue
+                }
+                await openProject(at: packageURL, flushFirst: true)
+                return
+            }
+        }
+    }
+
     func closeProject() async {
         guard await prepareForProjectSwitch() else { return }
         session = nil
