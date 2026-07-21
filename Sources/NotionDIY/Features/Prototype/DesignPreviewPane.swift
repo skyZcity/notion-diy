@@ -227,7 +227,7 @@ struct DesignPreviewPane: View {
                 pendingCurrentIssueState(issue)
             } else if let design = store.designForSelectedPage() {
                 deviceChrome {
-                    designWebView(design: design)
+                    currentDesignWebView(design: design)
                 }
             } else {
                 pendingCurrentEmptyState
@@ -236,15 +236,27 @@ struct DesignPreviewPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func designWebView(design: DesignDocument) -> some View {
+    private func designWebView(
+        design: DesignDocument,
+        interactionMode: DesignPreviewInteractionMode,
+        onMoveNode: ((UUID, Double, Double) -> Void)?
+    ) -> some View {
         DesignWebView(
             design: design,
             library: store.projectComponentLibrary,
             device: previewDevice,
             selectedNodeID: previewDeviceState.selectedDesignNodeID,
-            interactionMode: previewDeviceState.interactionMode,
+            interactionMode: interactionMode,
             onOpenPage: { store.selectPage($0) },
             onSelectNode: { selectDesignNode($0) },
+            onMoveNode: onMoveNode
+        )
+    }
+
+    private func currentDesignWebView(design: DesignDocument) -> some View {
+        designWebView(
+            design: design,
+            interactionMode: previewDeviceState.interactionMode,
             onMoveNode: { nodeID, x, y in
                 handleMoveNode(id: nodeID, x: x, y: y)
             }
@@ -258,7 +270,13 @@ struct DesignPreviewPane: View {
                 .foregroundStyle(.secondary)
 
             deviceChrome {
-                designWebView(design: document)
+                // Proposal preview must not write back into the saved design.
+                // Play mode keeps links usable without drag/edit.
+                designWebView(
+                    design: document,
+                    interactionMode: .play,
+                    onMoveNode: nil
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -333,7 +351,7 @@ struct DesignPreviewPane: View {
             nodeInspectorSection(design)
 
             deviceChrome {
-                designWebView(design: design)
+                currentDesignWebView(design: design)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
