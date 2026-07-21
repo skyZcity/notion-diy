@@ -3,6 +3,10 @@
   const viewport = document.getElementById("viewport");
   let currentDesign = null;
   let viewportSize = { width: 390, height: 844 };
+  let interactionMode = "edit"; // "edit" | "play"
+  let currentFitScale = 1;
+  let dragState = null; // { nodeID, el, startX, startY, origLeft, origTop, moved }
+  let suppressClick = false;
 
   function post(type, payload) {
     if (!window.webkit || !window.webkit.messageHandlers || !window.webkit.messageHandlers.designBridge) {
@@ -163,12 +167,19 @@
     var link = effectiveLinkURL(node);
     var hasLink = !!(pageID || link);
 
-    if (hasLink) {
+    if (hasLink && interactionMode === "play") {
       el.style.cursor = "pointer";
+    } else if (interactionMode === "edit" && node.id !== currentDesign.root.id) {
+      el.style.cursor = "grab";
     }
 
     el.addEventListener("click", function (event) {
-      if (hasLink && !event.altKey) {
+      if (suppressClick) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (interactionMode === "play" && hasLink && !event.altKey) {
         event.preventDefault();
         event.stopPropagation();
         if (pageID) {
@@ -190,7 +201,54 @@
       post("selectNode", { nodeID: node.id });
     });
 
+    if (interactionMode === "edit" && node.id !== currentDesign.root.id) {
+      el.addEventListener("pointerdown", function (event) {
+        if (String(node.id) !== selectedNodeID) return;
+        dragState = {
+          nodeID: String(node.id),
+          el: el,
+          startX: event.clientX,
+          startY: event.clientY,
+          origLeft: Number(node.x) || 0,
+          origTop: Number(node.y) || 0,
+          moved: false
+        };
+        el.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        event.stopPropagation();
+      });
+    }
+
     parent.appendChild(el);
+  }
+
+  function onPointerMove(event) {
+    if (!dragState) return;
+    var scale = currentFitScale || 1;
+    var dx = (event.clientX - dragState.startX) / scale;
+    var dy = (event.clientY - dragState.startY) / scale;
+    if (Math.abs(dx) >= 2 || Math.abs(dy) >= 2) {
+      dragState.moved = true;
+    }
+    var x = dragState.origLeft + dx;
+    var y = dragState.origTop + dy;
+    dragState.el.style.left = x + "px";
+    dragState.el.style.top = y + "px";
+    dragState.el.style.cursor = "grabbing";
+  }
+
+  function onPointerUp(event) {
+    if (!dragState) return;
+    var state = dragState;
+    dragState = null;
+    state.el.style.cursor = "grab";
+    if (!state.moved) return;
+    suppressClick = true;
+    setTimeout(function () { suppressClick = false; }, 0);
+    var scale = currentFitScale || 1;
+    var x = state.origLeft + (event.clientX - state.startX) / scale;
+    var y = state.origTop + (event.clientY - state.startY) / scale;
+    post("moveNode", { nodeID: state.nodeID, x: x, y: y });
   }
 
   function applyFit() {
@@ -216,6 +274,7 @@
     viewport.style.position = "absolute";
     viewport.style.left = "50%";
     viewport.style.top = "50%";
+    currentFitScale = scale;
     viewport.style.transform = "translate(-50%, -50%) scale(" + scale + ")";
     viewport.style.transformOrigin = "center center";
   }
@@ -257,14 +316,28 @@
     }
   }
 
+  function setInteractionMode(mode) {
+    interactionMode = mode === "play" ? "play" : "edit";
+    dragState = null;
+    if (currentDesign && currentDesign.root) {
+      renderDesign(currentDesign);
+    }
+  }
+
   window.__notiondiy = {
     setDesign: setDesign,
     setViewport: setViewport,
-    setSelectedNode: setSelectedNode
+    setSelectedNode: setSelectedNode,
+    setInteractionMode: setInteractionMode
   };
   window.setDesign = setDesign;
   window.setViewport = setViewport;
   window.setSelectedNode = setSelectedNode;
+  window.setInteractionMode = setInteractionMode;
+
+  document.addEventListener("pointermove", onPointerMove);
+  document.addEventListener("pointerup", onPointerUp);
+  document.addEventListener("pointercancel", onPointerUp);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
