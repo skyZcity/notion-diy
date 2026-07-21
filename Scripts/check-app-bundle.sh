@@ -25,6 +25,7 @@ fail() {
 [[ -d "$app_path" ]] || fail "app bundle missing"
 [[ -f "${contents}/Info.plist" ]] || fail "Info.plist missing"
 [[ -x "${contents}/MacOS/NotionDIY" ]] || fail "executable missing or not executable"
+[[ -f "${contents}/Resources/AppIcon.icns" ]] || fail "AppIcon.icns missing"
 [[ -d "${contents}/Resources/NotionDIY_NotionDIY.bundle" ]] || fail "Resources resource bundle missing"
 [[ -d "${contents}/MacOS/NotionDIY_NotionDIY.bundle" ]] || fail "MacOS sibling resource bundle missing"
 [[ -f "${contents}/Resources/NotionDIY_NotionDIY.bundle/Contents/Resources/DesignRenderer/index.html" ]] \
@@ -54,5 +55,10 @@ is_package="$(
     /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSTypeIsPackage' "${contents}/Info.plist" 2>/dev/null || true
 )"
 [[ "$is_package" == "true" ]] || fail "LSTypeIsPackage should be true"
+
+icon_file="$(
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "${contents}/Info.plist" 2>/dev/null || true
+)"
+[[ "$icon_file" == "AppIcon" ]] || fail "unexpected CFBundleIconFile: ${icon_file:-<empty>}"
 
 print "PASS: NotionDIY.app layout and Info.plist look valid."

@@ -43,4 +43,9 @@ func checkAppBundleInfoPlistTemplate() throws {
         contentTypes == ["city.skyz.notiondiy.project"],
         "document content type matches UTI"
     )
+    try check(plist["CFBundleIconFile"] as? String == "AppIcon", "app icon file key")
+
+    let iconURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        .appendingPathComponent("Support/AppBundle/AppIcon.icns")
+    try check(FileManager.default.fileExists(atPath: iconURL.path), "AppIcon.icns should exist")
 }

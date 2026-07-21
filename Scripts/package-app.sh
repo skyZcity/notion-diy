@@ -59,6 +59,7 @@ bin_path="$(swift build -c "$configuration" --show-bin-path)"
 executable="${bin_path}/NotionDIY"
 resource_bundle="${bin_path}/NotionDIY_NotionDIY.bundle"
 plist_template="${project_root}/Support/AppBundle/Info.plist"
+icon_icns="${project_root}/Support/AppBundle/AppIcon.icns"
 
 if [[ ! -x "$executable" ]]; then
     print -u2 "FAIL: missing executable at $executable"
@@ -70,6 +71,10 @@ if [[ ! -d "$resource_bundle" ]]; then
 fi
 if [[ ! -f "$plist_template" ]]; then
     print -u2 "FAIL: missing Info.plist template at $plist_template"
+    exit 1
+fi
+if [[ ! -f "$icon_icns" ]]; then
+    print -u2 "FAIL: missing app icon at $icon_icns"
     exit 1
 fi
 
@@ -85,6 +90,7 @@ cp "$executable" "${macos_dir}/NotionDIY"
 chmod +x "${macos_dir}/NotionDIY"
 cp -R "$resource_bundle" "${resources_dir}/NotionDIY_NotionDIY.bundle"
 cp "$plist_template" "${contents}/Info.plist"
+cp "$icon_icns" "${resources_dir}/AppIcon.icns"
 
 # SPM Bundle.module also probes next to the executable for bare launches.
 # Keep a sibling copy so both .app and unpackaged layouts resolve resources.
