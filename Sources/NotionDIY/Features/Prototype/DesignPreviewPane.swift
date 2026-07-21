@@ -21,6 +21,14 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var inspectorOpacity = ""
     @Published var inspectorStroke = ""
     @Published var inspectorStrokeWidth = ""
+    @Published var interactionMode: DesignPreviewInteractionMode = .edit
+    @Published var inspectorFontSize = ""
+    @Published var inspectorCornerRadius = ""
+    @Published var inspectorHoverFill = ""
+    @Published var inspectorPressFill = ""
+    @Published var inspectorTransitionMs = ""
+    @Published var inspectorLinkURL = ""
+    @Published var inspectorLinkPageID = ""
     @Published var isInspectorSyncing = false
 }
 
@@ -139,6 +147,15 @@ struct DesignPreviewPane: View {
                 .frame(maxWidth: 280)
             }
 
+            if showsDevicePicker {
+                Picker("", selection: $previewDeviceState.interactionMode) {
+                    Text(L10n.tr("design.mode.edit")).tag(DesignPreviewInteractionMode.edit)
+                    Text(L10n.tr("design.mode.play")).tag(DesignPreviewInteractionMode.play)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 160)
+            }
+
             if canExportDesign {
                 Button(L10n.tr("design.export.button")) {
                     exportDesignHTML()
@@ -225,8 +242,12 @@ struct DesignPreviewPane: View {
             library: store.projectComponentLibrary,
             device: previewDevice,
             selectedNodeID: previewDeviceState.selectedDesignNodeID,
+            interactionMode: previewDeviceState.interactionMode,
             onOpenPage: { store.selectPage($0) },
-            onSelectNode: { selectDesignNode($0) }
+            onSelectNode: { selectDesignNode($0) },
+            onMoveNode: { nodeID, x, y in
+                handleMoveNode(id: nodeID, x: x, y: y)
+            }
         )
     }
 
@@ -342,6 +363,7 @@ struct DesignPreviewPane: View {
                         )
                     )
                     .textFieldStyle(.roundedBorder)
+                    .disabled(previewDeviceState.interactionMode == .play)
                     .onSubmit { commitInspectorFill() }
                     .onChange(of: previewDeviceState.inspectorFill) { _, _ in
                         guard !previewDeviceState.isInspectorSyncing else { return }
@@ -357,6 +379,7 @@ struct DesignPreviewPane: View {
                             )
                         )
                         .textFieldStyle(.roundedBorder)
+                        .disabled(previewDeviceState.interactionMode == .play)
                         .onSubmit { commitInspectorText() }
                         .onChange(of: previewDeviceState.inspectorText) { _, _ in
                             guard !previewDeviceState.isInspectorSyncing else { return }
@@ -396,10 +419,92 @@ struct DesignPreviewPane: View {
                         )
                     )
                     .textFieldStyle(.roundedBorder)
+                    .disabled(previewDeviceState.interactionMode == .play)
                     .onSubmit { commitInspectorStyle() }
                     .onChange(of: previewDeviceState.inspectorStroke) { _, _ in
                         guard !previewDeviceState.isInspectorSyncing else { return }
                         commitInspectorStyle()
+                    }
+
+                    if node.type == .text {
+                        inspectorNumberField("fontSize", value: $previewDeviceState.inspectorFontSize) {
+                            commitInspectorTypography()
+                        }
+                    }
+
+                    if node.type == .rect {
+                        inspectorNumberField("cornerRadius", value: $previewDeviceState.inspectorCornerRadius) {
+                            commitInspectorCornerRadius()
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField(
+                            "hoverFill",
+                            text: Binding(
+                                get: { previewDeviceState.inspectorHoverFill },
+                                set: { previewDeviceState.inspectorHoverFill = $0 }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(previewDeviceState.interactionMode == .play)
+                        .onSubmit { commitInspectorInteraction() }
+                        .onChange(of: previewDeviceState.inspectorHoverFill) { _, _ in
+                            guard !previewDeviceState.isInspectorSyncing else { return }
+                            commitInspectorInteraction()
+                        }
+
+                        TextField(
+                            "pressFill",
+                            text: Binding(
+                                get: { previewDeviceState.inspectorPressFill },
+                                set: { previewDeviceState.inspectorPressFill = $0 }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(previewDeviceState.interactionMode == .play)
+                        .onSubmit { commitInspectorInteraction() }
+                        .onChange(of: previewDeviceState.inspectorPressFill) { _, _ in
+                            guard !previewDeviceState.isInspectorSyncing else { return }
+                            commitInspectorInteraction()
+                        }
+                    }
+
+                    inspectorNumberField(
+                        "transitionMs",
+                        value: $previewDeviceState.inspectorTransitionMs
+                    ) {
+                        commitInspectorInteraction()
+                    }
+
+                    TextField(
+                        "linkURL",
+                        text: Binding(
+                            get: { previewDeviceState.inspectorLinkURL },
+                            set: { previewDeviceState.inspectorLinkURL = $0 }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(previewDeviceState.interactionMode == .play)
+                    .onSubmit { commitInspectorInteraction() }
+                    .onChange(of: previewDeviceState.inspectorLinkURL) { _, _ in
+                        guard !previewDeviceState.isInspectorSyncing else { return }
+                        commitInspectorInteraction()
+                    }
+
+                    TextField(
+                        "linkPageID",
+                        text: Binding(
+                            get: { previewDeviceState.inspectorLinkPageID },
+                            set: { previewDeviceState.inspectorLinkPageID = $0 }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(previewDeviceState.interactionMode == .play)
+                    .onSubmit { commitInspectorInteraction() }
+                    .onChange(of: previewDeviceState.inspectorLinkPageID) { _, _ in
+                        guard !previewDeviceState.isInspectorSyncing else { return }
+                        commitInspectorInteraction()
                     }
 
                     Button("清除选中") {
@@ -426,6 +531,7 @@ struct DesignPreviewPane: View {
                 .foregroundStyle(.secondary)
             TextField(label, text: value)
                 .textFieldStyle(.roundedBorder)
+                .disabled(previewDeviceState.interactionMode == .play)
                 .onSubmit(onCommit)
                 .onChange(of: value.wrappedValue) { _, _ in
                     guard !previewDeviceState.isInspectorSyncing else { return }
@@ -451,6 +557,13 @@ struct DesignPreviewPane: View {
         previewDeviceState.inspectorOpacity = ""
         previewDeviceState.inspectorStroke = ""
         previewDeviceState.inspectorStrokeWidth = ""
+        previewDeviceState.inspectorFontSize = ""
+        previewDeviceState.inspectorCornerRadius = ""
+        previewDeviceState.inspectorHoverFill = ""
+        previewDeviceState.inspectorPressFill = ""
+        previewDeviceState.inspectorTransitionMs = ""
+        previewDeviceState.inspectorLinkURL = ""
+        previewDeviceState.inspectorLinkPageID = ""
         previewDeviceState.isInspectorSyncing = false
     }
 
@@ -466,6 +579,13 @@ struct DesignPreviewPane: View {
             previewDeviceState.inspectorOpacity = node.opacity.map(formattedInspectorNumber) ?? ""
             previewDeviceState.inspectorStroke = node.stroke ?? ""
             previewDeviceState.inspectorStrokeWidth = node.strokeWidth.map(formattedInspectorNumber) ?? ""
+            previewDeviceState.inspectorFontSize = node.fontSize.map(formattedInspectorNumber) ?? ""
+            previewDeviceState.inspectorCornerRadius = node.cornerRadius.map(formattedInspectorNumber) ?? ""
+            previewDeviceState.inspectorHoverFill = node.hoverFill ?? ""
+            previewDeviceState.inspectorPressFill = node.pressFill ?? ""
+            previewDeviceState.inspectorTransitionMs = node.transitionMs.map(formattedInspectorNumber) ?? ""
+            previewDeviceState.inspectorLinkURL = node.linkURL ?? ""
+            previewDeviceState.inspectorLinkPageID = node.linkPageID?.uuidString ?? ""
         } else {
             previewDeviceState.inspectorFill = ""
             previewDeviceState.inspectorText = ""
@@ -476,6 +596,13 @@ struct DesignPreviewPane: View {
             previewDeviceState.inspectorOpacity = ""
             previewDeviceState.inspectorStroke = ""
             previewDeviceState.inspectorStrokeWidth = ""
+            previewDeviceState.inspectorFontSize = ""
+            previewDeviceState.inspectorCornerRadius = ""
+            previewDeviceState.inspectorHoverFill = ""
+            previewDeviceState.inspectorPressFill = ""
+            previewDeviceState.inspectorTransitionMs = ""
+            previewDeviceState.inspectorLinkURL = ""
+            previewDeviceState.inspectorLinkPageID = ""
         }
         previewDeviceState.isInspectorSyncing = false
     }
@@ -488,7 +615,8 @@ struct DesignPreviewPane: View {
     }
 
     private func commitInspectorFill() {
-        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         let fill = previewDeviceState.inspectorFill.trimmingCharacters(in: .whitespacesAndNewlines)
         store.updateDesignNode(id: nodeID) { node in
             node.fill = fill.isEmpty ? nil : fill
@@ -496,14 +624,16 @@ struct DesignPreviewPane: View {
     }
 
     private func commitInspectorText() {
-        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         store.updateDesignNode(id: nodeID) { node in
             node.text = previewDeviceState.inspectorText
         }
     }
 
     private func commitInspectorGeometry() {
-        guard let nodeID = previewDeviceState.selectedDesignNodeID,
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID,
               let x = Double(previewDeviceState.inspectorX),
               let y = Double(previewDeviceState.inspectorY),
               let width = Double(previewDeviceState.inspectorWidth),
@@ -520,7 +650,8 @@ struct DesignPreviewPane: View {
     }
 
     private func commitInspectorStyle() {
-        guard let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         let stroke = previewDeviceState.inspectorStroke.trimmingCharacters(in: .whitespacesAndNewlines)
         let opacityRaw = previewDeviceState.inspectorOpacity.trimmingCharacters(in: .whitespacesAndNewlines)
         let strokeWidthRaw = previewDeviceState.inspectorStrokeWidth.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -536,6 +667,70 @@ struct DesignPreviewPane: View {
             } else if let strokeWidth = Double(strokeWidthRaw) {
                 node.strokeWidth = max(strokeWidth, 0)
             }
+        }
+    }
+
+    private func commitInspectorTypography() {
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        let raw = previewDeviceState.inspectorFontSize.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.updateDesignNode(id: nodeID) { node in
+            if raw.isEmpty {
+                node.fontSize = nil
+            } else if let value = Double(raw), value > 0 {
+                node.fontSize = value
+            }
+        }
+    }
+
+    private func commitInspectorCornerRadius() {
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        let raw = previewDeviceState.inspectorCornerRadius.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.updateDesignNode(id: nodeID) { node in
+            if raw.isEmpty {
+                node.cornerRadius = nil
+            } else if let value = Double(raw), value >= 0 {
+                node.cornerRadius = value
+            }
+        }
+    }
+
+    private func commitInspectorInteraction() {
+        guard previewDeviceState.interactionMode == .edit,
+              let nodeID = previewDeviceState.selectedDesignNodeID else { return }
+        let hover = previewDeviceState.inspectorHoverFill.trimmingCharacters(in: .whitespacesAndNewlines)
+        let press = previewDeviceState.inspectorPressFill.trimmingCharacters(in: .whitespacesAndNewlines)
+        let transitionRaw = previewDeviceState.inspectorTransitionMs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let linkURL = previewDeviceState.inspectorLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let linkPageRaw = previewDeviceState.inspectorLinkPageID.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.updateDesignNode(id: nodeID) { node in
+            node.hoverFill = hover.isEmpty ? nil : hover
+            node.pressFill = press.isEmpty ? nil : press
+            if transitionRaw.isEmpty {
+                node.transitionMs = nil
+            } else if let ms = Double(transitionRaw), ms >= 0 {
+                node.transitionMs = ms
+            }
+            node.linkURL = linkURL.isEmpty ? nil : linkURL
+            if linkPageRaw.isEmpty {
+                node.linkPageID = nil
+            } else if let id = UUID(uuidString: linkPageRaw) {
+                node.linkPageID = id
+            }
+        }
+    }
+
+    private func handleMoveNode(id: UUID, x: Double, y: Double) {
+        store.updateDesignNode(id: id) { node in
+            node.x = x
+            node.y = y
+        }
+        if previewDeviceState.selectedDesignNodeID == id {
+            previewDeviceState.isInspectorSyncing = true
+            previewDeviceState.inspectorX = formattedInspectorNumber(x)
+            previewDeviceState.inspectorY = formattedInspectorNumber(y)
+            previewDeviceState.isInspectorSyncing = false
         }
     }
 
