@@ -735,6 +735,16 @@ func checkDesignInspectorRendererBridge() throws {
     try check(rendererJS.contains("setInteractionMode"), "renderer should expose setInteractionMode")
     try check(rendererJS.contains("moveNode"), "renderer should post moveNode")
     try check(rendererJS.contains("interactionMode"), "renderer should track interactionMode")
+    try check(
+        rendererJS.contains("let interactionMode = \"play\"")
+            || rendererJS.contains("var interactionMode = \"play\""),
+        "renderer should default to play interaction mode for exports"
+    )
+    try check(
+        rendererJS.contains("var movedAtRelease = Math.abs(finalDX) >= 2 || Math.abs(finalDY) >= 2")
+            && rendererJS.contains("if (!movedAtRelease) return"),
+        "renderer should decide move posting from final pointer displacement"
+    )
 }
 
 func checkDesignInspectorExtendedFieldsReplace() throws {

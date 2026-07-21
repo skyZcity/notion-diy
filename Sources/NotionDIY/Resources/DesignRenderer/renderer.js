@@ -3,7 +3,7 @@
   const viewport = document.getElementById("viewport");
   let currentDesign = null;
   let viewportSize = { width: 390, height: 844 };
-  let interactionMode = "edit"; // "edit" | "play"
+  let interactionMode = "play"; // Preserve play semantics unless the in-app preview requests edit mode.
   let currentFitScale = 1;
   let dragState = null; // { nodeID, el, startX, startY, origLeft, origTop, moved }
   let suppressClick = false;
@@ -242,12 +242,17 @@
     var state = dragState;
     dragState = null;
     state.el.style.cursor = "grab";
-    if (!state.moved) return;
-    suppressClick = true;
-    setTimeout(function () { suppressClick = false; }, 0);
     var scale = currentFitScale || 1;
-    var x = state.origLeft + (event.clientX - state.startX) / scale;
-    var y = state.origTop + (event.clientY - state.startY) / scale;
+    var finalDX = (event.clientX - state.startX) / scale;
+    var finalDY = (event.clientY - state.startY) / scale;
+    var movedAtRelease = Math.abs(finalDX) >= 2 || Math.abs(finalDY) >= 2;
+    if (state.moved || movedAtRelease) {
+      suppressClick = true;
+      setTimeout(function () { suppressClick = false; }, 0);
+    }
+    if (!movedAtRelease) return;
+    var x = state.origLeft + finalDX;
+    var y = state.origTop + finalDY;
     post("moveNode", { nodeID: state.nodeID, x: x, y: y });
   }
 
