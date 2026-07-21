@@ -741,6 +741,15 @@ func checkDesignInspectorRendererBridge() throws {
         "renderer should default to play interaction mode for exports"
     )
     try check(
+        rendererJS.contains("if (next === interactionMode) return"),
+        "setInteractionMode should no-op when mode is unchanged"
+    )
+    try check(
+        rendererJS.contains("function onPointerCancel")
+            && rendererJS.contains("pointercancel\", onPointerCancel"),
+        "pointercancel should abort drag without posting moveNode"
+    )
+    try check(
         rendererJS.contains("var movedAtRelease = Math.abs(finalDX) >= 2 || Math.abs(finalDY) >= 2")
             && rendererJS.contains("if (!movedAtRelease) return"),
         "renderer should decide move posting from final pointer displacement"

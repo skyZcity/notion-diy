@@ -256,6 +256,15 @@
     post("moveNode", { nodeID: state.nodeID, x: x, y: y });
   }
 
+  function onPointerCancel() {
+    if (!dragState) return;
+    var state = dragState;
+    dragState = null;
+    state.el.style.left = state.origLeft + "px";
+    state.el.style.top = state.origTop + "px";
+    state.el.style.cursor = "grab";
+  }
+
   function applyFit() {
     if (!currentDesign || !currentDesign.root) return;
     const root = currentDesign.root;
@@ -322,7 +331,9 @@
   }
 
   function setInteractionMode(mode) {
-    interactionMode = mode === "play" ? "play" : "edit";
+    var next = mode === "play" ? "play" : "edit";
+    if (next === interactionMode) return;
+    interactionMode = next;
     dragState = null;
     if (currentDesign && currentDesign.root) {
       renderDesign(currentDesign);
@@ -342,7 +353,7 @@
 
   document.addEventListener("pointermove", onPointerMove);
   document.addEventListener("pointerup", onPointerUp);
-  document.addEventListener("pointercancel", onPointerUp);
+  document.addEventListener("pointercancel", onPointerCancel);
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () {
