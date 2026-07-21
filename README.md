@@ -37,12 +37,13 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-14**：设计检查器（预览点选节点；侧栏编辑 fill/text/几何并写回；无 schema 变更）
 - **M2-15**：描边与透明度（Design schema v12；`opacity` / `stroke` / `strokeWidth`；预览/导出/生成器/检查器）
 - **M2-16**：项目组件库（`components/*.json`；跨设计页共享；同 ID 时文档本地覆盖）
+- **M0-R**：本地 `.app` 打包（`Scripts/package-app.sh` → `NotionDIY.app`；Info.plist + 资源 bundle；默认 ad-hoc 签名）
 
 **未做（后续大阶段，见产品设计）：**
 
-- （路线图本地切片已清完；云同步/账号/在线市场仍不在范围）
+- Developer ID / 公证、自定义图标、`.notdiy` UTI、云同步/账号/在线市场
 
-当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体/项目库、交互态、响应式、描边透明度、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包」的本地闭环。
+当前主分支已覆盖「需求笔记 → AI 画板（含令牌、组件/变体/项目库、交互态、响应式、描边透明度、检查器）→ 预览导出/代码生成 → 数据库 → 本地模板与模板包 → 插件能力声明 → 本地评审包 → 可双击启动的 `.app` 组装」的本地闭环。
 
 ## 文档
 
@@ -127,6 +128,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-15 实施计划](docs/superpowers/plans/2026-07-18-m2-15-stroke-opacity.md)
 - [M2-16 项目组件库设计](docs/superpowers/specs/2026-07-18-m2-16-component-library-design.md)
 - [M2-16 实施计划](docs/superpowers/plans/2026-07-18-m2-16-component-library.md)
+- [M0-R 本地 .app 打包设计](docs/superpowers/specs/2026-07-21-m0r-app-bundle-design.md)
+- [M0-R 实施计划](docs/superpowers/plans/2026-07-21-m0r-app-bundle.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
@@ -352,15 +355,25 @@ M1B-5 在已打开项目中提供全局搜索：
 swift build
 swift run NotionDIYModelChecks
 Scripts/check-app-launch.sh
+Scripts/check-app-bundle.sh
+```
+
+组装可双击启动的应用包：
+
+```sh
+Scripts/package-app.sh --release
+open dist/NotionDIY.app
 ```
 
 启动检查脚本会短暂启动应用，并通过 System Events 查询目标进程及窗口，验证至少存在一个未最小化的主窗口或焦点窗口，且应用可见并位于前台；检查结束后会关闭该进程。macOS 可能要求为当前终端授予 Automation（自动化）或辅助功能权限。若拒绝授权，脚本可能报告窗口隐藏或应用未在前台，但这不等同于应用本身启动失败。
+
+`check-app-bundle.sh` 会调用 `package-app.sh` 并校验 `Info.plist`、可执行文件与 `NotionDIY_NotionDIY.bundle`（含 DesignRenderer）是否就位。
 
 ## SwiftPM GUI 应用说明
 
 SwiftPM 的裸 executable 不会自动获得标准 `.app` bundle 的完整激活行为。当前项目通过一次性的 AppKit activation 适配，使终端运行的可执行文件能够切换为常规 GUI 应用、激活到前台并显示窗口。
 
-正式分发时应构建标准 `.app`，并提供 `Info.plist`、应用图标、bundle identifier 和代码签名，而不是直接分发 SwiftPM 裸可执行文件。
+本地可用 `Scripts/package-app.sh` 组装带 `Info.plist` 与资源 bundle 的 `NotionDIY.app`（默认 ad-hoc 签名）。正式对外分发仍需 Developer ID 签名与公证，并可再补图标与 `.notdiy` UTI。
 
 ## 工具链排错
 

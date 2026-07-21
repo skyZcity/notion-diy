@@ -8,6 +8,7 @@
 | M2-14 ✅ | 设计检查器 | 预览点选节点，侧栏改 fill/text/尺寸并写回 |
 | M2-15 ✅ | 描边与透明度 | Design schema v12；`opacity` / `stroke` / `strokeWidth` |
 | M2-16 ✅ | 项目组件库 | `components/*.json`；跨设计页共享；document 覆盖同 ID |
+| M0-R ✅ | 本地 .app 打包 | `package-app.sh` → `NotionDIY.app`；Info.plist + 资源；ad-hoc 签名 |
 | M4-3 ✅ | 插件边界 | `plugins/*.json` 清单 + 只读能力声明；无任意代码执行 |
 | M4-4 ✅ | 可选生成器 | Design → SwiftUI / React 源码文本导出 |
 | M4-5 ✅ | 本地评审包 | 导出 `.notdiyreview`（多页 HTML + meta） |

@@ -35,6 +35,7 @@ try runDatabaseChecks()
 try runTemplateChecks()
 try runPluginChecks()
 try runComponentLibraryChecks()
+try runAppBundleChecks()
 runRichTextCodecChecks()
 
 print("Model checks passed")
