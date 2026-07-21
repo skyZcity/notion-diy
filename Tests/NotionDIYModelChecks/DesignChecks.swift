@@ -33,6 +33,7 @@ func runDesignChecks() throws {
     try checkDesignResponsiveOverrides()
     try checkDesignNodeFindAndReplace()
     try checkDesignInspectorRendererBridge()
+    try checkDesignInspectorExtendedFieldsReplace()
     checkDesignPreviewDeviceSizes()
     checkDesignPreviewFitScaleContain()
 }
@@ -730,4 +731,45 @@ func checkDesignInspectorRendererBridge() throws {
     let button = presented.root.children.first { $0.name == "Button" }
     let sourceButton = sample.root.children.first { $0.name == "Button" }
     try check(button?.id == sourceButton?.id, "expanded instance root should keep instance id")
+
+    try check(rendererJS.contains("setInteractionMode"), "renderer should expose setInteractionMode")
+    try check(rendererJS.contains("moveNode"), "renderer should post moveNode")
+    try check(rendererJS.contains("interactionMode"), "renderer should track interactionMode")
+}
+
+func checkDesignInspectorExtendedFieldsReplace() throws {
+    var document = validDesignDocument()
+    let buttonID = buttonNodeID
+    let titleID = titleNodeID
+
+    let okButton = DesignDocument.replaceNode(id: buttonID, in: &document.root) { node in
+        node.cornerRadius = 12
+        node.hoverFill = "$accent"
+        node.pressFill = "#1D4ED8"
+        node.transitionMs = 200
+        node.linkURL = "https://example.com"
+        node.linkPageID = designPageID
+        node.x = 40
+        node.y = 220
+    }
+    try check(okButton, "replaceNode should update button style/link/position")
+    let button = document.node(id: buttonID)
+    try check(button?.cornerRadius == 12, "cornerRadius should write back")
+    try check(button?.hoverFill == "$accent", "hoverFill should write back")
+    try check(button?.pressFill == "#1D4ED8", "pressFill should write back")
+    try check(button?.transitionMs == 200, "transitionMs should write back")
+    try check(button?.linkURL == "https://example.com", "linkURL should write back")
+    try check(button?.linkPageID == designPageID, "linkPageID should write back")
+    try check(button?.x == 40 && button?.y == 220, "move should write x/y")
+
+    let okTitle = DesignDocument.replaceNode(id: titleID, in: &document.root) { node in
+        node.fontSize = 32
+    }
+    try check(okTitle, "replaceNode should update fontSize")
+    try check(document.node(id: titleID)?.fontSize == 32, "fontSize should write back")
+
+    try check(
+        DesignPreviewInteractionMode.allCases.map(\.rawValue) == ["edit", "play"],
+        "interaction modes should be edit and play"
+    )
 }
