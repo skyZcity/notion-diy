@@ -1499,9 +1499,29 @@ final class ProjectWorkspaceStore: ObservableObject {
         return result.succeeded
     }
 
-    /// Redo is deferred until a page-level redo stack exists; keep a no-op API for menu wiring.
+    func redoDesignChange() {
+        guard let entry = session.state.designRedoStack.last else { return }
+        var dirty: Set<UUID> = [entry.boundDesignID]
+        if let docID = entry.document?.id { dirty.insert(docID) }
+        if let currentID = selectedPageDesignID { dirty.insert(currentID) }
+        let result = apply(
+            { DesignChangeSetApplier.redoLast(in: &$0) },
+            dirtyDesignIDs: dirty
+        )
+        if result.succeeded {
+            designUndoCoalesce.clear()
+        }
+    }
+
+    func redoLastMutation() {
+        if !session.state.designRedoStack.isEmpty {
+            redoDesignChange()
+        }
+        // else block redo still no-op
+    }
+
     func redoBlockChange() {
-        // Intentionally no-op for M1B-1. Redo stack lands in a later milestone.
+        redoLastMutation()
     }
 
     @discardableResult
