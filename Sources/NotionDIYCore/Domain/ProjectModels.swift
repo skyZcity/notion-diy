@@ -176,6 +176,19 @@ public struct DesignUndoEntry: Equatable, Sendable {
     }
 }
 
+public struct DesignRedoEntry: Equatable, Sendable {
+    public var pageID: UUID
+    /// 被撤销掉的那一版；`nil` = 撤销后页曾无设计，redo 应再次清除绑定
+    public var document: DesignDocument?
+    public var boundDesignID: UUID
+
+    public init(pageID: UUID, document: DesignDocument?, boundDesignID: UUID) {
+        self.pageID = pageID
+        self.document = document
+        self.boundDesignID = boundDesignID
+    }
+}
+
 /// Mutable working copy for domain commands. `pageDocuments` holds both active and
 /// trashed page bodies; `manifest.pages` / `manifest.trash` are the source of truth
 /// for membership. Convert to `ProjectSnapshot` when a read-only split view is needed.
@@ -211,6 +224,8 @@ public struct ProjectState: Equatable, Sendable {
     public var schemaMigratedComponentLibraryIDs: Set<UUID>
     /// Design undo stack; not persisted.
     public var designUndoStack: [DesignUndoEntry]
+    /// Design redo stack; not persisted.
+    public var designRedoStack: [DesignRedoEntry]
     /// Last mutation kind for undo routing; not persisted.
     public var lastMutationKind: LastMutationKind
 
@@ -236,6 +251,7 @@ public struct ProjectState: Equatable, Sendable {
         schemaMigratedPluginIDs: Set<String> = [],
         schemaMigratedComponentLibraryIDs: Set<UUID> = [],
         designUndoStack: [DesignUndoEntry] = [],
+        designRedoStack: [DesignRedoEntry] = [],
         lastMutationKind: LastMutationKind = .block
     ) {
         self.manifest = manifest
@@ -259,6 +275,7 @@ public struct ProjectState: Equatable, Sendable {
         self.schemaMigratedPluginIDs = schemaMigratedPluginIDs
         self.schemaMigratedComponentLibraryIDs = schemaMigratedComponentLibraryIDs
         self.designUndoStack = designUndoStack
+        self.designRedoStack = designRedoStack
         self.lastMutationKind = lastMutationKind
     }
 
@@ -284,6 +301,7 @@ public struct ProjectState: Equatable, Sendable {
         self.schemaMigratedPluginIDs = []
         self.schemaMigratedComponentLibraryIDs = []
         self.designUndoStack = []
+        self.designRedoStack = []
         self.lastMutationKind = .block
     }
 

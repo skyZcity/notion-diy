@@ -75,6 +75,7 @@ public enum DesignLocalEditor {
             stackIsEmpty: state.designUndoStack.isEmpty
         )
         if !coalesceHit {
+            state.designRedoStack = []
             state.designUndoStack.append(
                 DesignUndoEntry(pageID: pageID, previous: document, boundDesignID: designID)
             )
