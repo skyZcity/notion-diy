@@ -1513,11 +1513,31 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    func redoBlockChangeForSelectedPage() {
+        guard let pageID = selectedPageID else { return }
+        apply({ BlockCommands.redoLastBlockChange(pageID: pageID, in: &$0) })
+    }
+
     func redoLastMutation() {
-        if !session.state.designRedoStack.isEmpty {
-            redoDesignChange()
+        switch session.state.lastMutationKind {
+        case .design:
+            if !session.state.designRedoStack.isEmpty {
+                redoDesignChange()
+            } else if selectedPageHasBlockRedo {
+                redoBlockChangeForSelectedPage()
+            }
+        case .block:
+            if selectedPageHasBlockRedo {
+                redoBlockChangeForSelectedPage()
+            } else if !session.state.designRedoStack.isEmpty {
+                redoDesignChange()
+            }
         }
-        // else block redo still no-op
+    }
+
+    private var selectedPageHasBlockRedo: Bool {
+        guard let pageID = selectedPageID else { return false }
+        return !(session.state.pageDocuments[pageID]?.redoStack.isEmpty ?? true)
     }
 
     func redoBlockChange() {
