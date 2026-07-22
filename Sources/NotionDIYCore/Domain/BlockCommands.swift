@@ -142,6 +142,30 @@ public enum BlockCommands {
             return .failure(.targetNotFound)
         }
 
+        document.redoStack.append(PageUndoEntry(blocks: document.blocks))
+        if document.redoStack.count > PageDocument.maxUndoEntries {
+            document.redoStack.removeFirst(document.redoStack.count - PageDocument.maxUndoEntries)
+        }
+        document.blocks = entry.blocks
+        document.contentVersion += 1
+        state.pageDocuments[pageID] = document
+        return .success(dirtyManifest: false, dirtyPageIDs: [pageID])
+    }
+
+    public static func redoLastBlockChange(
+        pageID: UUID,
+        in state: inout ProjectState
+    ) -> CommandResult {
+        guard var document = state.pageDocuments[pageID] else {
+            return .failure(.targetNotFound)
+        }
+        guard let entry = document.redoStack.popLast() else {
+            return .failure(.targetNotFound)
+        }
+        document.undoStack.append(PageUndoEntry(blocks: document.blocks))
+        if document.undoStack.count > PageDocument.maxUndoEntries {
+            document.undoStack.removeFirst(document.undoStack.count - PageDocument.maxUndoEntries)
+        }
         document.blocks = entry.blocks
         document.contentVersion += 1
         state.pageDocuments[pageID] = document

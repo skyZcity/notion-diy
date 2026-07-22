@@ -269,7 +269,7 @@ public struct PageUndoEntry: Codable, Equatable, Sendable {
     }
 }
 
-public struct PageDocument: Codable, Equatable, Sendable {
+public struct PageDocument: Equatable, Sendable {
     public static let currentSchemaVersion = 3
     public static let maxUndoEntries = 20
 
@@ -278,19 +278,23 @@ public struct PageDocument: Codable, Equatable, Sendable {
     public var contentVersion: Int
     public var blocks: [Block]
     public var undoStack: [PageUndoEntry]
+    /// In-memory only; never encoded. Decode always yields `[]`.
+    public var redoStack: [PageUndoEntry]
 
     public init(
         schemaVersion: Int = PageDocument.currentSchemaVersion,
         pageID: UUID,
         contentVersion: Int,
         blocks: [Block],
-        undoStack: [PageUndoEntry] = []
+        undoStack: [PageUndoEntry] = [],
+        redoStack: [PageUndoEntry] = []
     ) {
         self.schemaVersion = schemaVersion
         self.pageID = pageID
         self.contentVersion = contentVersion
         self.blocks = blocks
         self.undoStack = undoStack
+        self.redoStack = redoStack
     }
 
     public var flattenedBlocks: [Block] {
@@ -298,10 +302,37 @@ public struct PageDocument: Codable, Equatable, Sendable {
     }
 
     mutating func pushUndoSnapshot() {
+        redoStack = []
         undoStack.append(PageUndoEntry(blocks: blocks))
         if undoStack.count > Self.maxUndoEntries {
             undoStack.removeFirst(undoStack.count - Self.maxUndoEntries)
         }
+    }
+}
+
+extension PageDocument: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, pageID, contentVersion, blocks, undoStack
+        // intentionally omit redoStack
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        pageID = try c.decode(UUID.self, forKey: .pageID)
+        contentVersion = try c.decode(Int.self, forKey: .contentVersion)
+        blocks = try c.decode([Block].self, forKey: .blocks)
+        undoStack = try c.decodeIfPresent([PageUndoEntry].self, forKey: .undoStack) ?? []
+        redoStack = []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(pageID, forKey: .pageID)
+        try c.encode(contentVersion, forKey: .contentVersion)
+        try c.encode(blocks, forKey: .blocks)
+        try c.encode(undoStack, forKey: .undoStack)
     }
 }
 
