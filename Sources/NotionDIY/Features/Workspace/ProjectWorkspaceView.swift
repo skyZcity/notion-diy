@@ -75,8 +75,9 @@ private struct OpenedProjectWorkspaceView: View {
                     if layout.previewVisible {
                         DesignPreviewPane(store: store, chatStore: chatStore)
                             .frame(minWidth: 240, idealWidth: layout.previewWidth, maxWidth: .infinity)
-                            .padding(12)
+                            // Measure before padding so persisted idealWidth matches the frame, not frame+24.
                             .modifier(PaneWidthReporter { noteWidth(.preview, $0) })
+                            .padding(12)
                     }
                     if layout.aiVisible {
                         AIChatPanel(
@@ -236,6 +237,15 @@ private final class PaneWidthTracker: ObservableObject {
 
     func note(_ pane: Pane, _ width: CGFloat, layout: WorkspaceLayoutStore) {
         let value = Double(width)
+        let current: Double
+        switch pane {
+        case .pageTree: current = layout.pageTreeWidth
+        case .preview: current = layout.previewWidth
+        case .ai: current = layout.aiWidth
+        }
+        // Ignore noise / first-layout jitter within ~2pt of the stored ideal.
+        guard abs(value - current) > 2 else { return }
+
         switch pane {
         case .pageTree: pendingPageTreeWidth = value
         case .preview: pendingPreviewWidth = value
@@ -277,7 +287,7 @@ private struct PaneWidthReporter: ViewModifier {
         content.background(
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { onWidth(geo.size.width) }
+                    // Skip onAppear so first-layout / constraint widths do not overwrite prefs.
                     .onChange(of: geo.size.width) { _, newWidth in
                         onWidth(newWidth)
                     }
