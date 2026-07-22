@@ -18,6 +18,7 @@ final class ProjectWorkspaceStore: ObservableObject {
 
     private let autosave: ProjectAutosaveController
     private var saveStatusMonitor: Task<Void, Never>?
+    private var designUndoCoalesce = DesignUndoCoalesceState()
 
     var projectTitle: String {
         session.state.manifest.title
@@ -1026,28 +1027,34 @@ final class ProjectWorkspaceStore: ObservableObject {
         designForSelectedPage()?.node(id: id)
     }
 
-    func updateDesignNode(id: UUID, mutate: (inout DesignNode) -> Void) {
-        guard let designID = selectedPageDesignID else { return }
-        apply(
+    func updateDesignNode(
+        id: UUID,
+        coalesceKey: DesignUndoCoalesceKey? = nil,
+        mutate: (inout DesignNode) -> Void
+    ) {
+        guard let designID = selectedPageDesignID,
+              let pageID = selectedPageID
+        else { return }
+        var coalesce = designUndoCoalesce
+        let library = session.state.componentLibraryDocuments.values.map(\.asComponent)
+        let result = apply(
             { state in
-                guard var document = state.designDocuments[designID] else {
-                    return .failure(.targetNotFound)
-                }
-                guard DesignDocument.replaceNode(id: id, in: &document.root, mutate: mutate) else {
-                    return .failure(.targetNotFound)
-                }
-                document.schemaVersion = DesignDocument.currentSchemaVersion
-                switch document.validate(library: state.componentLibraryDocuments.values.map(\.asComponent)) {
-                case .success:
-                    break
-                case .failure:
-                    return .failure(.emptyTitle)
-                }
-                state.designDocuments[designID] = document
-                return .success(dirtyManifest: false)
+                DesignLocalEditor.updateNode(
+                    designID: designID,
+                    pageID: pageID,
+                    nodeID: id,
+                    coalesceKey: coalesceKey,
+                    coalesce: &coalesce,
+                    library: library,
+                    in: &state,
+                    mutate: mutate
+                )
             },
             dirtyDesignIDs: [designID]
         )
+        if result.succeeded {
+            designUndoCoalesce = coalesce
+        }
     }
 
     func upsertDesignToken(name: String, color: String, tokenID: UUID? = nil) {
@@ -1458,10 +1465,13 @@ final class ProjectWorkspaceStore: ObservableObject {
         if let previousID = entry.previous?.id {
             dirtyDesignIDs.insert(previousID)
         }
-        apply(
+        let result = apply(
             { DesignChangeSetApplier.undoLast(in: &$0) },
             dirtyDesignIDs: dirtyDesignIDs
         )
+        if result.succeeded {
+            designUndoCoalesce.clear()
+        }
     }
 
     func undoLastMutation() {

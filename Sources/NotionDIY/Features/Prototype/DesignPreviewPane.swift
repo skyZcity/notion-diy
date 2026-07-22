@@ -636,7 +636,7 @@ struct DesignPreviewPane: View {
         guard previewDeviceState.interactionMode == .edit,
               let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         let fill = previewDeviceState.inspectorFill.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .fill(nodeID: nodeID)) { node in
             node.fill = fill.isEmpty ? nil : fill
         }
     }
@@ -644,7 +644,7 @@ struct DesignPreviewPane: View {
     private func commitInspectorText() {
         guard previewDeviceState.interactionMode == .edit,
               let nodeID = previewDeviceState.selectedDesignNodeID else { return }
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .text(nodeID: nodeID)) { node in
             node.text = previewDeviceState.inspectorText
         }
     }
@@ -659,7 +659,7 @@ struct DesignPreviewPane: View {
         else {
             return
         }
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .geometry(nodeID: nodeID)) { node in
             node.x = x
             node.y = y
             node.width = width
@@ -673,7 +673,7 @@ struct DesignPreviewPane: View {
         let stroke = previewDeviceState.inspectorStroke.trimmingCharacters(in: .whitespacesAndNewlines)
         let opacityRaw = previewDeviceState.inspectorOpacity.trimmingCharacters(in: .whitespacesAndNewlines)
         let strokeWidthRaw = previewDeviceState.inspectorStrokeWidth.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .style(nodeID: nodeID)) { node in
             node.stroke = stroke.isEmpty ? nil : stroke
             if opacityRaw.isEmpty {
                 node.opacity = nil
@@ -692,7 +692,7 @@ struct DesignPreviewPane: View {
         guard previewDeviceState.interactionMode == .edit,
               let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         let raw = previewDeviceState.inspectorFontSize.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .typography(nodeID: nodeID)) { node in
             if raw.isEmpty {
                 node.fontSize = nil
             } else if let value = Double(raw), value > 0 {
@@ -705,7 +705,7 @@ struct DesignPreviewPane: View {
         guard previewDeviceState.interactionMode == .edit,
               let nodeID = previewDeviceState.selectedDesignNodeID else { return }
         let raw = previewDeviceState.inspectorCornerRadius.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .cornerRadius(nodeID: nodeID)) { node in
             if raw.isEmpty {
                 node.cornerRadius = nil
             } else if let value = Double(raw), value >= 0 {
@@ -722,7 +722,7 @@ struct DesignPreviewPane: View {
         let transitionRaw = previewDeviceState.inspectorTransitionMs.trimmingCharacters(in: .whitespacesAndNewlines)
         let linkURL = previewDeviceState.inspectorLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
         let linkPageRaw = previewDeviceState.inspectorLinkPageID.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.updateDesignNode(id: nodeID) { node in
+        store.updateDesignNode(id: nodeID, coalesceKey: .interaction(nodeID: nodeID)) { node in
             node.hoverFill = hover.isEmpty ? nil : hover
             node.pressFill = press.isEmpty ? nil : press
             if transitionRaw.isEmpty {
@@ -740,7 +740,7 @@ struct DesignPreviewPane: View {
     }
 
     private func handleMoveNode(id: UUID, x: Double, y: Double) {
-        store.updateDesignNode(id: id) { node in
+        store.updateDesignNode(id: id, coalesceKey: nil) { node in
             node.x = x
             node.y = y
         }
