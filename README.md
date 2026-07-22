@@ -39,6 +39,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-16**：项目组件库（`components/*.json`；跨设计页共享；同 ID 时文档本地覆盖）
 - **M2-17**：编辑/播放模式；检查器补齐 fontSize/cornerRadius/交互态/链接；编辑态拖拽改位
 - **M2-18**：设计局部编辑入撤销栈（检查器合并 / 拖拽单条；复用 designUndoStack）
+- **M2-19**：设计撤销重做栈（⌘⇧Z；新编辑清空 redo；块 redo 仍空）
 - **M0-R**：本地 `.app` 打包（`Scripts/package-app.sh` → `NotionDIY.app`；Info.plist + 资源 bundle；默认 ad-hoc 签名）
 - **M0-U**：`.notdiy` UTI（导出 `city.skyz.notiondiy.project`；Finder / `open` 打开项目包）
 - **M0-I**：应用图标（`AppIcon.icns`；Dock / Finder 可见）
@@ -136,6 +137,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M2-17 实施计划](docs/superpowers/plans/2026-07-21-m2-17-inspector-drag-edit-mode.md)
 - [M2-18 设计局部编辑撤销设计](docs/superpowers/specs/2026-07-22-m2-18-design-local-undo-design.md)
 - [M2-18 实施计划](docs/superpowers/plans/2026-07-22-m2-18-design-local-undo.md)
+- [M2-19 设计撤销重做设计](docs/superpowers/specs/2026-07-22-m2-19-design-redo-design.md)
+- [M2-19 实施计划](docs/superpowers/plans/2026-07-22-m2-19-design-redo.md)
 - [M0-R 本地 .app 打包设计](docs/superpowers/specs/2026-07-21-m0r-app-bundle-design.md)
 - [M0-R 实施计划](docs/superpowers/plans/2026-07-21-m0r-app-bundle.md)
 - [M0-U `.notdiy` UTI 设计](docs/superpowers/specs/2026-07-21-m0u-notdiy-uti-design.md)

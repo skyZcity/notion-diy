@@ -10,6 +10,7 @@
 | M2-16 ✅ | 项目组件库 | `components/*.json`；跨设计页共享；document 覆盖同 ID |
 | M2-17 ✅ | 编辑/播放 + 检查器字段 + 拖拽改位 | 默认编辑；播放恢复链接；mouseup 写回 x/y；无 schema bump |
 | M2-18 ✅ | 设计局部编辑撤销 | updateDesignNode 入 designUndoStack；检查器 400ms 合并；拖拽不合并 |
+| M2-19 ✅ | 设计 redo | designRedoStack；undo 推 redo；新写回清 redo；菜单栈非空则 redo |
 | M0-R ✅ | 本地 .app 打包 | `package-app.sh` → `NotionDIY.app`；Info.plist + 资源；ad-hoc 签名 |
 | M0-U ✅ | `.notdiy` UTI | 导出 package UTI；Finder/`open` 打开项目 |
 | M0-I ✅ | 应用图标 | `AppIcon.icns` + `CFBundleIconFile`；打包脚本复制 |
