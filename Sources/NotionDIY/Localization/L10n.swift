@@ -222,7 +222,14 @@ enum L10n {
         "panel.reviewExport.title": "Export Review Pack",
         "panel.reviewExport.message": "Choose where to save the .notdiyreview review pack.",
         "panel.reviewExport.prompt": "Export",
-        "panel.reviewExport.nameLabel": "Name:"
+        "panel.reviewExport.nameLabel": "Name:",
+        "workspace.panes": "Panes",
+        "workspace.pane.pageTree": "Page Tree",
+        "workspace.pane.editor": "Editor",
+        "workspace.pane.preview": "Design Preview",
+        "workspace.pane.ai": "AI Chat",
+        "workspace.exclusive": "Fill Window",
+        "workspace.exclusiveExit": "Exit Fill Window"
     ]
 
     private static let zhHans: [String: String] = [
@@ -416,6 +423,13 @@ enum L10n {
         "panel.reviewExport.title": "导出评审包",
         "panel.reviewExport.message": "选择 .notdiyreview 评审包的保存位置。",
         "panel.reviewExport.prompt": "导出",
-        "panel.reviewExport.nameLabel": "名称："
+        "panel.reviewExport.nameLabel": "名称：",
+        "workspace.panes": "栏目",
+        "workspace.pane.pageTree": "页树",
+        "workspace.pane.editor": "编辑器",
+        "workspace.pane.preview": "设计预览",
+        "workspace.pane.ai": "AI 对话",
+        "workspace.exclusive": "窗口内独占",
+        "workspace.exclusiveExit": "退出独占"
     ]
 }
