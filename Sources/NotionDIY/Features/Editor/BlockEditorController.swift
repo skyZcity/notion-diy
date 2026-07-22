@@ -588,6 +588,11 @@ final class BlockEditorController: ObservableObject {
         store?.undoLastMutation()
     }
 
+    func redo() {
+        flushDraft(for: focusedBlockID)
+        store?.redoBlockChange()
+    }
+
     func focusBlockFromSearch(_ blockID: UUID) {
         guard findBlock(id: blockID) != nil else { return }
         focusedBlockID = blockID

@@ -70,7 +70,7 @@ struct BlockEditorView: View {
             \.blockEditorCommands,
             BlockEditorCommandActions(
                 undo: { controller.undo() },
-                redo: { store.redoBlockChange() }
+                redo: { controller.redo() }
             )
         )
         .onAppear {
