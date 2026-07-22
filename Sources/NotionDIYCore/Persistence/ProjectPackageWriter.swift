@@ -271,6 +271,11 @@ public enum ProjectPackageWriter {
         to packageURL: URL
     ) throws {
         do {
+            let directory = packageURL.appendingPathComponent(
+                ProjectPackagePaths.designsDirectoryName,
+                isDirectory: true
+            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try JSONEncoder.projectEncoder.encode(document)
             let destination = ProjectPackagePaths.designURL(designID: document.id, in: packageURL)
             try AtomicFileWriter.write(data, to: destination)

@@ -20,6 +20,7 @@ func runPersistenceChecks() async throws {
     try checkManifestSchemaV1MigratesToV2OnLoad()
     try await checkManifestSchemaMigrationMarksSessionDirty()
     try checkDesignDocumentRoundTrip()
+    try checkDesignSaveCreatesMissingDesignsDirectory()
 }
 
 func checkAtomicWriterReplacesTargetContentOnSuccess() throws {
@@ -727,6 +728,64 @@ func checkManifestSchemaMigrationMarksSessionDirty() async throws {
     try check(
         session.state.manifest.schemaVersion == ProjectManifest.currentSchemaVersion,
         "Session state should hold bumped manifest schema version"
+    )
+}
+
+
+func checkDesignSaveCreatesMissingDesignsDirectory() throws {
+    let packageURL = try makeTemporaryPackageURL()
+    defer { try? FileManager.default.removeItem(at: packageURL) }
+
+    let now = Date(timeIntervalSince1970: 1_700_000_900)
+    let homeID = fixedUUID("00000000-0000-0000-0000-000000000901")
+    let designID = fixedUUID("00000000-0000-0000-0000-000000000902")
+    var state = try ProjectPackageWriter.createDefaultProject(
+        at: packageURL,
+        title: "Legacy No Designs Dir",
+        now: now,
+        id: fixedUUID("00000000-0000-0000-0000-000000000900"),
+        homePageID: homeID
+    )
+
+    let designsDir = packageURL.appendingPathComponent(
+        ProjectPackagePaths.designsDirectoryName,
+        isDirectory: true
+    )
+    if FileManager.default.fileExists(atPath: designsDir.path) {
+        try FileManager.default.removeItem(at: designsDir)
+    }
+    try check(
+        !FileManager.default.fileExists(atPath: designsDir.path),
+        "Precondition: designs/ must be absent"
+    )
+
+    let design = DesignDocument(
+        id: designID,
+        pageID: homeID,
+        name: "Home Screen",
+        root: DesignNode(
+            id: fixedUUID("00000000-0000-0000-0000-000000000903"),
+            type: .frame,
+            name: "Screen",
+            x: 0, y: 0, width: 390, height: 844,
+            children: []
+        )
+    )
+    state.designDocuments[designID] = design
+    state.manifest.pages[0].designID = designID
+
+    try ProjectPackageWriter.save(
+        dirtyManifest: true,
+        dirtyPageIDs: [],
+        dirtyDesignIDs: [designID],
+        from: state,
+        packageURL: packageURL
+    )
+
+    let designURL = ProjectPackagePaths.designURL(designID: designID, in: packageURL)
+    try check(
+        FileManager.default.fileExists(atPath: designURL.path),
+        "Design JSON must be written even when designs/ was missing"
     )
 }
 

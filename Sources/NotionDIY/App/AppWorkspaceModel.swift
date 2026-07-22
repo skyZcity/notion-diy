@@ -136,8 +136,18 @@ final class AppWorkspaceModel: ObservableObject {
                 return true
             }
 
+            let failureReason: String
+            if case .failed(let reason) = session?.saveStatus {
+                failureReason = reason
+            } else {
+                failureReason = ""
+            }
+            let informativeText = failureReason.isEmpty
+                ? L10n.tr("flush.switchFailed")
+                : L10n.tr("flush.switchFailed") + "\n\n" + failureReason
+
             switch NotionDIYAppDelegate.presentFlushFailureAlert(
-                informativeText: L10n.tr("flush.switchFailed")
+                informativeText: informativeText
             ) {
             case .retry:
                 continue
