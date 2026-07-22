@@ -45,6 +45,8 @@ private struct OpenedProjectWorkspaceView: View {
     @EnvironmentObject private var languageStore: AppLanguageStore
     @StateObject private var store: ProjectWorkspaceStore
     @StateObject private var chatStore = AIChatStore()
+    @StateObject private var layout = WorkspaceLayoutStore()
+    @StateObject private var widthTracker = PaneWidthTracker()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -54,42 +56,76 @@ private struct OpenedProjectWorkspaceView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            workspaceHeader
-
-            Divider()
-
-            HStack(spacing: 0) {
-                PageTreePane(store: store)
-                    .frame(width: 260)
-                    .background(.bar)
-
-                Divider()
-
-                BlockEditorView(store: store)
-                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(18)
-                    .background(workspaceBackground)
-
-                Divider()
-
-                DesignPreviewPane(store: store, chatStore: chatStore)
-                    .frame(minWidth: 280, idealWidth: 360, maxHeight: .infinity)
-                    .padding(18)
-                    .background(workspaceBackground)
-
-                Divider()
-
-                AIChatPanel(
-                    store: chatStore,
-                    pageTitle: store.selectedPageTitle,
-                    selectedPageID: store.selectedPageID
-                )
-                    .frame(width: 320)
-                    .background(.bar)
+        Group {
+            if let pane = layout.exclusivePane {
+                exclusiveContent(pane)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HSplitView {
+                    if layout.pageTreeVisible {
+                        PageTreePane(store: store)
+                            .frame(minWidth: 180, idealWidth: layout.pageTreeWidth, maxWidth: 480)
+                            .modifier(PaneWidthReporter { noteWidth(.pageTree, $0) })
+                    }
+                    if layout.editorVisible {
+                        BlockEditorView(store: store)
+                            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(12)
+                    }
+                    if layout.previewVisible {
+                        DesignPreviewPane(store: store, chatStore: chatStore)
+                            .frame(minWidth: 240, idealWidth: layout.previewWidth, maxWidth: .infinity)
+                            .padding(12)
+                            .modifier(PaneWidthReporter { noteWidth(.preview, $0) })
+                    }
+                    if layout.aiVisible {
+                        AIChatPanel(
+                            store: chatStore,
+                            pageTitle: store.selectedPageTitle,
+                            selectedPageID: store.selectedPageID
+                        )
+                        .frame(minWidth: 180, idealWidth: layout.aiWidth, maxWidth: 480)
+                        .modifier(PaneWidthReporter { noteWidth(.ai, $0) })
+                    }
+                }
             }
         }
+        .background(Color(nsColor: .windowBackgroundColor))
         .id(languageStore.language)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Text(store.projectTitle)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(saveStatusText)
+                    .foregroundStyle(saveStatusColor)
+                    .lineLimit(1)
+                if let pageTitle = store.selectedPageTitle {
+                    Text(pageTitle)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu(L10n.tr("workspace.panes")) {
+                    Toggle(L10n.tr("workspace.pane.pageTree"), isOn: bindingVisible(.pageTree))
+                    Toggle(L10n.tr("workspace.pane.editor"), isOn: bindingVisible(.editor))
+                    Toggle(L10n.tr("workspace.pane.preview"), isOn: bindingVisible(.preview))
+                    Toggle(L10n.tr("workspace.pane.ai"), isOn: bindingVisible(.ai))
+                    Divider()
+                    ForEach(WorkspacePaneID.allCases) { pane in
+                        Button(
+                            layout.exclusivePane == pane
+                                ? L10n.tr("workspace.exclusiveExit")
+                                : L10n.tr("workspace.exclusive") + " — " + paneTitle(pane)
+                        ) {
+                            widthTracker.flush(into: layout)
+                            layout.toggleExclusive(pane)
+                        }
+                    }
+                }
+            }
+        }
         .onAppear {
             let workspaceStore = store
             appModel.flushHandler = { [weak workspaceStore] in
@@ -98,6 +134,7 @@ private struct OpenedProjectWorkspaceView: View {
             }
         }
         .onDisappear {
+            widthTracker.flush(into: layout)
             appModel.flushHandler = nil
         }
         .overlay {
@@ -115,29 +152,51 @@ private struct OpenedProjectWorkspaceView: View {
         )
     }
 
-    private var workspaceHeader: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(store.projectTitle)
-                .font(.headline)
-                .lineLimit(1)
-
-            Text(saveStatusText)
-                .font(.subheadline)
-                .foregroundStyle(saveStatusColor)
-                .lineLimit(1)
-
-            Spacer(minLength: 8)
-
-            if let pageTitle = store.selectedPageTitle {
-                Text(pageTitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+    @ViewBuilder
+    private func exclusiveContent(_ pane: WorkspacePaneID) -> some View {
+        switch pane {
+        case .pageTree:
+            PageTreePane(store: store)
+        case .editor:
+            BlockEditorView(store: store)
+                .padding(12)
+        case .preview:
+            DesignPreviewPane(store: store, chatStore: chatStore)
+                .padding(12)
+        case .ai:
+            AIChatPanel(
+                store: chatStore,
+                pageTitle: store.selectedPageTitle,
+                selectedPageID: store.selectedPageID
+            )
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(.bar)
+    }
+
+    private func bindingVisible(_ pane: WorkspacePaneID) -> Binding<Bool> {
+        Binding(
+            get: {
+                switch pane {
+                case .pageTree: layout.pageTreeVisible
+                case .editor: layout.editorVisible
+                case .preview: layout.previewVisible
+                case .ai: layout.aiVisible
+                }
+            },
+            set: { layout.setVisible(pane, $0) }
+        )
+    }
+
+    private func paneTitle(_ pane: WorkspacePaneID) -> String {
+        switch pane {
+        case .pageTree: L10n.tr("workspace.pane.pageTree")
+        case .editor: L10n.tr("workspace.pane.editor")
+        case .preview: L10n.tr("workspace.pane.preview")
+        case .ai: L10n.tr("workspace.pane.ai")
+        }
+    }
+
+    private func noteWidth(_ pane: PaneWidthTracker.Pane, _ width: CGFloat) {
+        widthTracker.note(pane, width, layout: layout)
     }
 
     private var saveStatusText: String {
@@ -161,15 +220,69 @@ private struct OpenedProjectWorkspaceView: View {
             return .red
         }
     }
+}
 
-    @ViewBuilder
-    private var workspaceBackground: some View {
-        if #available(macOS 15.0, *) {
-            Color(nsColor: .underPageBackgroundColor)
-                .overlay(.thinMaterial.opacity(0.45))
-        } else {
-            Color(nsColor: .controlBackgroundColor)
+/// Debounced width write-back for HSplitView side panes (avoids @State; CLT lacks SwiftUIMacros).
+@MainActor
+private final class PaneWidthTracker: ObservableObject {
+    enum Pane {
+        case pageTree, preview, ai
+    }
+
+    private var pendingPageTreeWidth: Double?
+    private var pendingPreviewWidth: Double?
+    private var pendingAIWidth: Double?
+    private var persistTask: Task<Void, Never>?
+
+    func note(_ pane: Pane, _ width: CGFloat, layout: WorkspaceLayoutStore) {
+        let value = Double(width)
+        switch pane {
+        case .pageTree: pendingPageTreeWidth = value
+        case .preview: pendingPreviewWidth = value
+        case .ai: pendingAIWidth = value
         }
+        persistTask?.cancel()
+        persistTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            applyPending(into: layout)
+            layout.persistWidths()
+        }
+    }
+
+    func flush(into layout: WorkspaceLayoutStore) {
+        persistTask?.cancel()
+        persistTask = nil
+        applyPending(into: layout)
+        layout.persistWidths()
+    }
+
+    private func applyPending(into layout: WorkspaceLayoutStore) {
+        if let pendingPageTreeWidth {
+            layout.pageTreeWidth = pendingPageTreeWidth
+        }
+        if let pendingPreviewWidth {
+            layout.previewWidth = pendingPreviewWidth
+        }
+        if let pendingAIWidth {
+            layout.aiWidth = pendingAIWidth
+        }
+    }
+}
+
+private struct PaneWidthReporter: ViewModifier {
+    let onWidth: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        content.background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { onWidth(geo.size.width) }
+                    .onChange(of: geo.size.width) { _, newWidth in
+                        onWidth(newWidth)
+                    }
+            }
+        )
     }
 }
 
