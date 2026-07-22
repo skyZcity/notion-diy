@@ -40,6 +40,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-17**：编辑/播放模式；检查器补齐 fontSize/cornerRadius/交互态/链接；编辑态拖拽改位
 - **M2-18**：设计局部编辑入撤销栈（检查器合并 / 拖拽单条；复用 designUndoStack）
 - **M2-19**：设计撤销重做栈（⌘⇧Z；新编辑清空 redo；块 redo 仍空）
+- **M1B-6**：块编辑重做栈（⌘⇧Z；redo 不落盘；与设计 redo 按 lastMutationKind 路由）
 - **M0-R**：本地 `.app` 打包（`Scripts/package-app.sh` → `NotionDIY.app`；Info.plist + 资源 bundle；默认 ad-hoc 签名）
 - **M0-U**：`.notdiy` UTI（导出 `city.skyz.notiondiy.project`；Finder / `open` 打开项目包）
 - **M0-I**：应用图标（`AppIcon.icns`；Dock / Finder 可见）
@@ -65,6 +66,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M1B-4 实施计划](docs/superpowers/plans/2026-07-10-m1b4-mentions.md)
 - [M1B-5 全局搜索设计](docs/superpowers/specs/2026-07-11-m1b5-search-design.md)
 - [M1B-5 实施计划](docs/superpowers/plans/2026-07-11-m1b5-search.md)
+- [M1B-6 块编辑重做设计](docs/superpowers/specs/2026-07-22-m1b6-block-redo-design.md)
+- [M1B-6 实施计划](docs/superpowers/plans/2026-07-22-m1b6-block-redo.md)
 - [M1C-1 AI Provider 设计](docs/superpowers/specs/2026-07-13-m1c1-ai-provider-design.md)
 - [M1C-1 实施计划](docs/superpowers/plans/2026-07-13-m1c1-ai-provider.md)
 - [M1C-2 块级 ChangeSet 设计](docs/superpowers/specs/2026-07-13-m1c2-block-changeset-design.md)
