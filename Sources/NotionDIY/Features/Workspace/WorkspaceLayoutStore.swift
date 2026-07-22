@@ -22,6 +22,8 @@ final class WorkspaceLayoutStore: ObservableObject {
     @Published var aiWidth: Double
     @Published var exclusivePane: WorkspacePaneID?
 
+    var isExclusive: Bool { exclusivePane != nil }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -43,7 +45,14 @@ final class WorkspaceLayoutStore: ObservableObject {
         aiWidth = doubleKey("aiWidth", default: Self.defaultAIWidth)
         let exclusiveRaw = defaults.string(forKey: p + "exclusivePane") ?? ""
         exclusivePane = WorkspacePaneID(rawValue: exclusiveRaw)
+        let needsPersist = visibleCount() == 0
+            || pageTreeWidth < 180
+            || previewWidth < 240
+            || aiWidth < 180
         sanitize()
+        if needsPersist {
+            persist()
+        }
     }
 
     func setVisible(_ pane: WorkspacePaneID, _ visible: Bool) {
@@ -69,7 +78,10 @@ final class WorkspaceLayoutStore: ObservableObject {
         persist()
     }
 
-    func persistWidths() { persist() }
+    func persistWidths() {
+        sanitize()
+        persist()
+    }
 
     private func visibleCount() -> Int {
         [pageTreeVisible, editorVisible, previewVisible, aiVisible].filter { $0 }.count
@@ -83,6 +95,7 @@ final class WorkspaceLayoutStore: ObservableObject {
     }
 
     private func persist() {
+        sanitize()
         let p = Self.keyPrefix
         defaults.set(pageTreeVisible, forKey: p + "pageTreeVisible")
         defaults.set(editorVisible, forKey: p + "editorVisible")
