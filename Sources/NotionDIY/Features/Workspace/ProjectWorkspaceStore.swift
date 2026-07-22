@@ -1450,6 +1450,9 @@ final class ProjectWorkspaceStore: ObservableObject {
             dirtyDesignIDs: [boundID]
         )
         guard result.succeeded else { return false }
+        // ChangeSet appends outside DesignLocalEditor; clear so inspector edits
+        // do not coalesce across this undo-stack boundary.
+        designUndoCoalesce.clear()
         if let actualID = session.state.manifest.pages
             .first(where: { $0.id == changeSet.pageID })?.designID,
             actualID != boundID

@@ -7,6 +7,8 @@ func runDesignLocalUndoChecks() throws {
     try checkDesignLocalUndoSeparateWhenWindowElapsed()
     try checkDesignLocalUndoNilKeyNeverCoalesces()
     try checkDesignLocalUndoRestoresPreviousDocument()
+    try checkDesignLocalUndoDoesNotCoalesceAcrossNilKeyBoundary()
+    try checkDesignLocalUndoDoesNotCoalesceAcrossChangeSetApply()
 }
 
 func checkDesignLocalUndoShouldCoalesceWindow() throws {
@@ -179,6 +181,110 @@ func checkDesignLocalUndoRestoresPreviousDocument() throws {
     try check(
         state.designDocuments[designID]?.node(id: titleNodeID)?.fill == originalFill,
         "undoLast should restore previous fill"
+    )
+}
+
+func checkDesignLocalUndoDoesNotCoalesceAcrossNilKeyBoundary() throws {
+    var (state, pageID, designID, titleNodeID) = localUndoFixture()
+    var coalesce = DesignUndoCoalesceState()
+    let key = DesignUndoCoalesceKey.fill(nodeID: titleNodeID)
+    let t0 = Date(timeIntervalSince1970: 6000)
+
+    let keyed = DesignLocalEditor.updateNode(
+        designID: designID,
+        pageID: pageID,
+        nodeID: titleNodeID,
+        coalesceKey: key,
+        coalesce: &coalesce,
+        now: t0,
+        in: &state
+    ) { node in
+        node.fill = "#A1A1A1"
+    }
+    try check(keyed.succeeded, "keyed fill before nil-key boundary should succeed")
+    try check(state.designUndoStack.count == 1, "keyed fill should push one entry")
+
+    let nilKey = DesignLocalEditor.updateNode(
+        designID: designID,
+        pageID: pageID,
+        nodeID: titleNodeID,
+        coalesceKey: nil,
+        coalesce: &coalesce,
+        now: t0.addingTimeInterval(0.1),
+        in: &state
+    ) { node in
+        node.fill = "#B2B2B2"
+    }
+    try check(nilKey.succeeded, "nil-key update should succeed")
+    try check(state.designUndoStack.count == 2, "nil-key update should push another entry")
+
+    let afterBoundary = DesignLocalEditor.updateNode(
+        designID: designID,
+        pageID: pageID,
+        nodeID: titleNodeID,
+        coalesceKey: key,
+        coalesce: &coalesce,
+        now: t0.addingTimeInterval(0.2),
+        in: &state
+    ) { node in
+        node.fill = "#C3C3C3"
+    }
+    try check(afterBoundary.succeeded, "same-key fill after nil-key boundary should succeed")
+    try check(
+        state.designUndoStack.count == 3,
+        "same-key inspector update within 0.4s must not coalesce across nil-key boundary"
+    )
+}
+
+func checkDesignLocalUndoDoesNotCoalesceAcrossChangeSetApply() throws {
+    var (state, pageID, designID, titleNodeID) = localUndoFixture()
+    var coalesce = DesignUndoCoalesceState()
+    let key = DesignUndoCoalesceKey.fill(nodeID: titleNodeID)
+    let t0 = Date(timeIntervalSince1970: 7000)
+
+    let keyed = DesignLocalEditor.updateNode(
+        designID: designID,
+        pageID: pageID,
+        nodeID: titleNodeID,
+        coalesceKey: key,
+        coalesce: &coalesce,
+        now: t0,
+        in: &state
+    ) { node in
+        node.fill = "#D4D4D4"
+    }
+    try check(keyed.succeeded, "keyed fill before ChangeSet should succeed")
+    try check(state.designUndoStack.count == 1, "keyed fill should push one entry")
+
+    guard var replacement = state.designDocuments[designID] else {
+        preconditionFailure("fixture design must exist before ChangeSet apply")
+    }
+    replacement.name = "ChangeSet Replacement"
+    let apply = DesignChangeSetApplier.apply(
+        DesignChangeSet(pageID: pageID, document: replacement),
+        in: &state,
+        now: t0.addingTimeInterval(0.1)
+    )
+    try check(apply.succeeded, "DesignChangeSet apply should succeed")
+    try check(state.designUndoStack.count == 2, "ChangeSet apply should push another entry")
+    // Mirror ProjectWorkspaceStore.applyDesignChangeSet: clear coalesce after stack append.
+    coalesce.clear()
+
+    let afterApply = DesignLocalEditor.updateNode(
+        designID: designID,
+        pageID: pageID,
+        nodeID: titleNodeID,
+        coalesceKey: key,
+        coalesce: &coalesce,
+        now: t0.addingTimeInterval(0.2),
+        in: &state
+    ) { node in
+        node.fill = "#E5E5E5"
+    }
+    try check(afterApply.succeeded, "same fill key after ChangeSet apply should succeed")
+    try check(
+        state.designUndoStack.count == 3,
+        "same fill coalesce key within 0.4s must not coalesce across ChangeSet apply boundary"
     )
 }
 
