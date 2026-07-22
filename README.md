@@ -39,7 +39,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M2-16**：项目组件库（`components/*.json`；跨设计页共享；同 ID 时文档本地覆盖）
 - **M2-17**：编辑/播放模式；检查器补齐 fontSize/cornerRadius/交互态/链接；编辑态拖拽改位
 - **M2-18**：设计局部编辑入撤销栈（检查器合并 / 拖拽单条；复用 designUndoStack）
-- **M2-19**：设计撤销重做栈（⌘⇧Z；新编辑清空 redo；块 redo 仍空）
+- **M2-19**：设计撤销重做栈（⌘⇧Z；新编辑清空 redo；块 redo 见 M1B-6）
 - **M1B-6**：块编辑重做栈（⌘⇧Z；redo 不落盘；与设计 redo 按 lastMutationKind 路由）
 - **M0-R**：本地 `.app` 打包（`Scripts/package-app.sh` → `NotionDIY.app`；Info.plist + 资源 bundle；默认 ad-hoc 签名）
 - **M0-U**：`.notdiy` UTI（导出 `city.skyz.notiondiy.project`；Finder / `open` 打开项目包）
