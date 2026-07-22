@@ -39,7 +39,7 @@ struct NotionDIYApp: App {
                     NSApp.windows.forEach { $0.title = title }
                 }
         }
-        .windowStyle(.hiddenTitleBar)
+        // Standard title bar so OpenedProjectWorkspaceView `.toolbar` (Panes menu, status) is visible.
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(L10n.tr("menu.newProject")) {
