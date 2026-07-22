@@ -90,7 +90,7 @@ struct NotionDIYApp: App {
                     blockEditorCommands?.redo()
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(true)
+                .disabled(blockEditorCommands == nil)
             }
 
             CommandMenu(L10n.tr("menu.language")) {
