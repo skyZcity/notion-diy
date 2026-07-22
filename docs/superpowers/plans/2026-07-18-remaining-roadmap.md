@@ -12,6 +12,7 @@
 | M2-18 ✅ | 设计局部编辑撤销 | updateDesignNode 入 designUndoStack；检查器 400ms 合并；拖拽不合并 |
 | M2-19 ✅ | 设计 redo | designRedoStack；undo 推 redo；新写回清 redo；菜单栈非空则 redo |
 | M1B-6 ✅ | 块编辑 redo | PageDocument.redoStack 不落盘；undo 推 redo；菜单 kind 优先 |
+| M1B-7 ✅ | 块 redo 前 flush draft | Controller.redo 先 flushDraft 再 redoBlockChange；菜单同源 |
 | M0-R ✅ | 本地 .app 打包 | `package-app.sh` → `NotionDIY.app`；Info.plist + 资源；ad-hoc 签名 |
 | M0-U ✅ | `.notdiy` UTI | 导出 package UTI；Finder/`open` 打开项目 |
 | M0-I ✅ | 应用图标 | `AppIcon.icns` + `CFBundleIconFile`；打包脚本复制 |
