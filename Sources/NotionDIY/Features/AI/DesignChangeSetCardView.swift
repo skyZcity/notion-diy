@@ -69,8 +69,8 @@ struct DesignChangeSetCardView: View {
                     }
                 }
             }
-            .frame(maxWidth: 260, alignment: .leading)
         }
+        .frame(maxWidth: 260, alignment: .leading)
     }
 
     @ViewBuilder
