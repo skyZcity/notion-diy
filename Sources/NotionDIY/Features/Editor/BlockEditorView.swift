@@ -385,6 +385,7 @@ private struct BlockEditorBlockList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 80)
             }
+            .background(WorkspaceChrome.contentBackground)
             .onAppear {
                 scrollToSearchBlock(controller.searchScrollBlockID, proxy: proxy)
             }

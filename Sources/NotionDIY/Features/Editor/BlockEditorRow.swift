@@ -37,7 +37,7 @@ struct BlockEditorRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: WorkspaceChrome.spacingXS) {
             BlockDragHandle(blockID: block.id, controller: controller)
 
             Text(typeLabel)
@@ -45,7 +45,7 @@ struct BlockEditorRow: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Color.primary.opacity(0.07), in: Capsule())
+                .background(WorkspaceChrome.secondaryFill, in: Capsule())
                 .padding(.top, 4)
 
             if case .task(_, let isCompleted) = block.content {
@@ -196,12 +196,12 @@ struct BlockEditorRow: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.08) : Color.clear)
+                .fill(isSelected ? WorkspaceChrome.rowSelected : Color.clear)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
-                    isSelected ? Color.accentColor.opacity(0.45) : Color.clear,
+                    isSelected ? WorkspaceChrome.rowSelectedStroke : Color.clear,
                     lineWidth: 1
                 )
         }
