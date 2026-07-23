@@ -17,6 +17,7 @@
 | M0-U ✅ | `.notdiy` UTI | 导出 package UTI；Finder/`open` 打开项目 |
 | M0-I ✅ | 应用图标 | `AppIcon.icns` + `CFBundleIconFile`；打包脚本复制 |
 | M0-S ✅ | 工作区简洁壳层 | HSplitView；显隐/独占/宽度持久化；designs/ 建目录 |
+| M0-T ✅ | 主题与壳层视觉 | WorkspaceChrome；克制 Glass；编辑器/预览/AI/空状态 |
 | M4-3 ✅ | 插件边界 | `plugins/*.json` 清单 + 只读能力声明；无任意代码执行 |
 | M4-4 ✅ | 可选生成器 | Design → SwiftUI / React 源码文本导出 |
 | M4-5 ✅ | 本地评审包 | 导出 `.notdiyreview`（多页 HTML + meta） |

@@ -46,6 +46,7 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - **M0-U**：`.notdiy` UTI（导出 `city.skyz.notiondiy.project`；Finder / `open` 打开项目包）
 - **M0-I**：应用图标（`AppIcon.icns`；Dock / Finder 可见）
 - **M0-S**：工作区简洁壳层（HSplitView 四栏拖宽/显隐/窗口内独占；UserDefaults 持久化；旧包 designs/ 写入修复）
+- **M0-T**：主题与壳层视觉（语义色跟随系统；克制 Glass 画板/卡片；块行与空状态打磨）
 
 **未做（后续大阶段，见产品设计）：**
 
@@ -154,6 +155,8 @@ NotionDIY 是一个原生、本地优先的 macOS 知识与 AI 原型工作台�
 - [M0-I 实施计划](docs/superpowers/plans/2026-07-21-m0i-app-icon.md)
 - [M0-S 工作区简洁壳层设计](docs/superpowers/specs/2026-07-23-m0s-workspace-shell-design.md)
 - [M0-S 实施计划](docs/superpowers/plans/2026-07-23-m0s-workspace-shell.md)
+- [M0-T 主题与壳层视觉设计](docs/superpowers/specs/2026-07-23-m0t-theme-chrome-design.md)
+- [M0-T 实施计划](docs/superpowers/plans/2026-07-23-m0t-theme-chrome.md)
 - [剩余路线图清单](docs/superpowers/plans/2026-07-18-remaining-roadmap.md)
 - [M0 Foundation Stability 实施计划](docs/superpowers/plans/2026-07-10-m0-foundation-stability.md)
 
