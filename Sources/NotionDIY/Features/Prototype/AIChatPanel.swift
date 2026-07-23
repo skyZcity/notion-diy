@@ -579,7 +579,7 @@ struct AIChatPanel: View {
                             .id(message.id)
                         }
                     }
-                    .padding(16)
+                    .padding(WorkspaceChrome.spacingM)
                 }
                 .onChange(of: store.messages.count) { _, _ in
                     scrollToBottom(proxy: proxy)
@@ -668,7 +668,7 @@ struct AIChatPanel: View {
                 .frame(minHeight: 64, maxHeight: 120)
                 .padding(8)
                 .background(
-                    Color(nsColor: .textBackgroundColor),
+                    WorkspaceChrome.contentBackground,
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .overlay(alignment: .topLeading) {
@@ -722,6 +722,6 @@ private struct MessageBubble: View {
     }
 
     private var background: Color {
-        message.role == .user ? Color.accentColor : Color.primary.opacity(0.08)
+        message.role == .user ? Color.accentColor : WorkspaceChrome.secondaryFill
     }
 }

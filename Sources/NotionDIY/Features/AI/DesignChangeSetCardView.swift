@@ -26,58 +26,51 @@ struct DesignChangeSetCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.tr("ai.designChangeset.title"))
-                .font(.subheadline.weight(.semibold))
+        ChromeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.tr("ai.designChangeset.title"))
+                    .font(.subheadline.weight(.semibold))
 
-            Text(
-                pending.wasEmpty
-                    ? L10n.tr("ai.designChangeset.mode.create")
-                    : L10n.tr("ai.designChangeset.mode.replace")
-            )
-            .font(.caption.weight(.medium))
+                Text(
+                    pending.wasEmpty
+                        ? L10n.tr("ai.designChangeset.mode.create")
+                        : L10n.tr("ai.designChangeset.mode.replace")
+                )
+                .font(.caption.weight(.medium))
 
-            Text(L10n.tr("ai.designChangeset.documentName", pending.changeSet.document.name))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.tr("ai.designChangeset.documentName", pending.changeSet.document.name))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
-            Text(L10n.tr("ai.designChangeset.nodeCount", nodeCount(pending.changeSet.document.root)))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Text(L10n.tr("ai.designChangeset.nodeCount", nodeCount(pending.changeSet.document.root)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-            statusLabel
+                statusLabel
 
-            if pending.status == .pending || pending.status == .blockedPageMismatch {
-                HStack(spacing: 8) {
-                    Button(L10n.tr("ai.designChangeset.apply"), action: onApply)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canApply)
+                if pending.status == .pending || pending.status == .blockedPageMismatch {
+                    HStack(spacing: 8) {
+                        Button(L10n.tr("ai.designChangeset.apply"), action: onApply)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!canApply)
 
-                    Button(L10n.tr("ai.designChangeset.dismiss"), action: onDismiss)
-                        .buttonStyle(.bordered)
-                }
+                        Button(L10n.tr("ai.designChangeset.dismiss"), action: onDismiss)
+                            .buttonStyle(.bordered)
+                    }
 
-                if pending.status == .blockedPageMismatch
-                    || (pending.status == .pending && selectedPageID != pending.changeSet.pageID)
-                {
-                    Text(L10n.tr("ai.designChangeset.blocked"))
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if pending.status == .blockedPageMismatch
+                        || (pending.status == .pending && selectedPageID != pending.changeSet.pageID)
+                    {
+                        Text(L10n.tr("ai.designChangeset.blocked"))
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
+            .frame(maxWidth: 260, alignment: .leading)
         }
-        .padding(12)
-        .frame(maxWidth: 260, alignment: .leading)
-        .background(
-            Color.primary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1))
-        )
     }
 
     @ViewBuilder

@@ -362,178 +362,180 @@ struct DesignPreviewPane: View {
         if let nodeID = previewDeviceState.selectedDesignNodeID,
            let node = design.node(id: nodeID)
         {
-            DisclosureGroup(isExpanded: .constant(true)) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("类型：\(node.type.rawValue)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let name = node.name, !name.isEmpty {
-                        Text("名称：\(name)")
+            ChromeCard {
+                DisclosureGroup(isExpanded: .constant(true)) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("类型：\(node.type.rawValue)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                    }
+                        if let name = node.name, !name.isEmpty {
+                            Text("名称：\(name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
 
-                    TextField(
-                        "fill",
-                        text: Binding(
-                            get: { previewDeviceState.inspectorFill },
-                            set: { previewDeviceState.inspectorFill = $0 }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(previewDeviceState.interactionMode == .play)
-                    .onSubmit { commitInspectorFill() }
-                    .onChange(of: previewDeviceState.inspectorFill) { _, _ in
-                        guard !previewDeviceState.isInspectorSyncing else { return }
-                        commitInspectorFill()
-                    }
-
-                    if node.type == .text {
                         TextField(
-                            "text",
+                            "fill",
                             text: Binding(
-                                get: { previewDeviceState.inspectorText },
-                                set: { previewDeviceState.inspectorText = $0 }
+                                get: { previewDeviceState.inspectorFill },
+                                set: { previewDeviceState.inspectorFill = $0 }
                             )
                         )
                         .textFieldStyle(.roundedBorder)
                         .disabled(previewDeviceState.interactionMode == .play)
-                        .onSubmit { commitInspectorText() }
-                        .onChange(of: previewDeviceState.inspectorText) { _, _ in
+                        .onSubmit { commitInspectorFill() }
+                        .onChange(of: previewDeviceState.inspectorFill) { _, _ in
                             guard !previewDeviceState.isInspectorSyncing else { return }
-                            commitInspectorText()
+                            commitInspectorFill()
                         }
-                    }
 
-                    HStack(spacing: 8) {
-                        inspectorNumberField("x", value: $previewDeviceState.inspectorX) {
-                            commitInspectorGeometry()
+                        if node.type == .text {
+                            TextField(
+                                "text",
+                                text: Binding(
+                                    get: { previewDeviceState.inspectorText },
+                                    set: { previewDeviceState.inspectorText = $0 }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(previewDeviceState.interactionMode == .play)
+                            .onSubmit { commitInspectorText() }
+                            .onChange(of: previewDeviceState.inspectorText) { _, _ in
+                                guard !previewDeviceState.isInspectorSyncing else { return }
+                                commitInspectorText()
+                            }
                         }
-                        inspectorNumberField("y", value: $previewDeviceState.inspectorY) {
-                            commitInspectorGeometry()
-                        }
-                    }
-                    HStack(spacing: 8) {
-                        inspectorNumberField("width", value: $previewDeviceState.inspectorWidth) {
-                            commitInspectorGeometry()
-                        }
-                        inspectorNumberField("height", value: $previewDeviceState.inspectorHeight) {
-                            commitInspectorGeometry()
-                        }
-                    }
-                    HStack(spacing: 8) {
-                        inspectorNumberField("opacity", value: $previewDeviceState.inspectorOpacity) {
-                            commitInspectorStyle()
-                        }
-                        inspectorNumberField("strokeWidth", value: $previewDeviceState.inspectorStrokeWidth) {
-                            commitInspectorStyle()
-                        }
-                    }
-                    TextField(
-                        "stroke",
-                        text: Binding(
-                            get: { previewDeviceState.inspectorStroke },
-                            set: { previewDeviceState.inspectorStroke = $0 }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(previewDeviceState.interactionMode == .play)
-                    .onSubmit { commitInspectorStyle() }
-                    .onChange(of: previewDeviceState.inspectorStroke) { _, _ in
-                        guard !previewDeviceState.isInspectorSyncing else { return }
-                        commitInspectorStyle()
-                    }
 
-                    if node.type == .text {
-                        inspectorNumberField("fontSize", value: $previewDeviceState.inspectorFontSize) {
-                            commitInspectorTypography()
+                        HStack(spacing: 8) {
+                            inspectorNumberField("x", value: $previewDeviceState.inspectorX) {
+                                commitInspectorGeometry()
+                            }
+                            inspectorNumberField("y", value: $previewDeviceState.inspectorY) {
+                                commitInspectorGeometry()
+                            }
                         }
-                    }
-
-                    if node.type == .rect {
-                        inspectorNumberField("cornerRadius", value: $previewDeviceState.inspectorCornerRadius) {
-                            commitInspectorCornerRadius()
+                        HStack(spacing: 8) {
+                            inspectorNumberField("width", value: $previewDeviceState.inspectorWidth) {
+                                commitInspectorGeometry()
+                            }
+                            inspectorNumberField("height", value: $previewDeviceState.inspectorHeight) {
+                                commitInspectorGeometry()
+                            }
                         }
-                    }
-
-                    HStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            inspectorNumberField("opacity", value: $previewDeviceState.inspectorOpacity) {
+                                commitInspectorStyle()
+                            }
+                            inspectorNumberField("strokeWidth", value: $previewDeviceState.inspectorStrokeWidth) {
+                                commitInspectorStyle()
+                            }
+                        }
                         TextField(
-                            "hoverFill",
+                            "stroke",
                             text: Binding(
-                                get: { previewDeviceState.inspectorHoverFill },
-                                set: { previewDeviceState.inspectorHoverFill = $0 }
+                                get: { previewDeviceState.inspectorStroke },
+                                set: { previewDeviceState.inspectorStroke = $0 }
+                            )
+                        )
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(previewDeviceState.interactionMode == .play)
+                        .onSubmit { commitInspectorStyle() }
+                        .onChange(of: previewDeviceState.inspectorStroke) { _, _ in
+                            guard !previewDeviceState.isInspectorSyncing else { return }
+                            commitInspectorStyle()
+                        }
+
+                        if node.type == .text {
+                            inspectorNumberField("fontSize", value: $previewDeviceState.inspectorFontSize) {
+                                commitInspectorTypography()
+                            }
+                        }
+
+                        if node.type == .rect {
+                            inspectorNumberField("cornerRadius", value: $previewDeviceState.inspectorCornerRadius) {
+                                commitInspectorCornerRadius()
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            TextField(
+                                "hoverFill",
+                                text: Binding(
+                                    get: { previewDeviceState.inspectorHoverFill },
+                                    set: { previewDeviceState.inspectorHoverFill = $0 }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(previewDeviceState.interactionMode == .play)
+                            .onSubmit { commitInspectorInteraction() }
+                            .onChange(of: previewDeviceState.inspectorHoverFill) { _, _ in
+                                guard !previewDeviceState.isInspectorSyncing else { return }
+                                commitInspectorInteraction()
+                            }
+
+                            TextField(
+                                "pressFill",
+                                text: Binding(
+                                    get: { previewDeviceState.inspectorPressFill },
+                                    set: { previewDeviceState.inspectorPressFill = $0 }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(previewDeviceState.interactionMode == .play)
+                            .onSubmit { commitInspectorInteraction() }
+                            .onChange(of: previewDeviceState.inspectorPressFill) { _, _ in
+                                guard !previewDeviceState.isInspectorSyncing else { return }
+                                commitInspectorInteraction()
+                            }
+                        }
+
+                        inspectorNumberField(
+                            "transitionMs",
+                            value: $previewDeviceState.inspectorTransitionMs
+                        ) {
+                            commitInspectorInteraction()
+                        }
+
+                        TextField(
+                            "linkURL",
+                            text: Binding(
+                                get: { previewDeviceState.inspectorLinkURL },
+                                set: { previewDeviceState.inspectorLinkURL = $0 }
                             )
                         )
                         .textFieldStyle(.roundedBorder)
                         .disabled(previewDeviceState.interactionMode == .play)
                         .onSubmit { commitInspectorInteraction() }
-                        .onChange(of: previewDeviceState.inspectorHoverFill) { _, _ in
+                        .onChange(of: previewDeviceState.inspectorLinkURL) { _, _ in
                             guard !previewDeviceState.isInspectorSyncing else { return }
                             commitInspectorInteraction()
                         }
 
                         TextField(
-                            "pressFill",
+                            "linkPageID",
                             text: Binding(
-                                get: { previewDeviceState.inspectorPressFill },
-                                set: { previewDeviceState.inspectorPressFill = $0 }
+                                get: { previewDeviceState.inspectorLinkPageID },
+                                set: { previewDeviceState.inspectorLinkPageID = $0 }
                             )
                         )
                         .textFieldStyle(.roundedBorder)
                         .disabled(previewDeviceState.interactionMode == .play)
                         .onSubmit { commitInspectorInteraction() }
-                        .onChange(of: previewDeviceState.inspectorPressFill) { _, _ in
+                        .onChange(of: previewDeviceState.inspectorLinkPageID) { _, _ in
                             guard !previewDeviceState.isInspectorSyncing else { return }
                             commitInspectorInteraction()
                         }
-                    }
 
-                    inspectorNumberField(
-                        "transitionMs",
-                        value: $previewDeviceState.inspectorTransitionMs
-                    ) {
-                        commitInspectorInteraction()
+                        Button("清除选中") {
+                            clearDesignNodeSelection()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                     }
-
-                    TextField(
-                        "linkURL",
-                        text: Binding(
-                            get: { previewDeviceState.inspectorLinkURL },
-                            set: { previewDeviceState.inspectorLinkURL = $0 }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(previewDeviceState.interactionMode == .play)
-                    .onSubmit { commitInspectorInteraction() }
-                    .onChange(of: previewDeviceState.inspectorLinkURL) { _, _ in
-                        guard !previewDeviceState.isInspectorSyncing else { return }
-                        commitInspectorInteraction()
-                    }
-
-                    TextField(
-                        "linkPageID",
-                        text: Binding(
-                            get: { previewDeviceState.inspectorLinkPageID },
-                            set: { previewDeviceState.inspectorLinkPageID = $0 }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(previewDeviceState.interactionMode == .play)
-                    .onSubmit { commitInspectorInteraction() }
-                    .onChange(of: previewDeviceState.inspectorLinkPageID) { _, _ in
-                        guard !previewDeviceState.isInspectorSyncing else { return }
-                        commitInspectorInteraction()
-                    }
-
-                    Button("清除选中") {
-                        clearDesignNodeSelection()
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                } label: {
+                    Text("检查器 · \(node.name ?? node.type.rawValue)")
+                        .font(.subheadline.weight(.medium))
                 }
-            } label: {
-                Text("检查器 · \(node.name ?? node.type.rawValue)")
-                    .font(.subheadline.weight(.medium))
             }
         }
     }

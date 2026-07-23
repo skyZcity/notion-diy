@@ -25,49 +25,42 @@ struct ChangeSetCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L10n.tr("ai.changeset.title"))
-                .font(.subheadline.weight(.semibold))
+        ChromeCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L10n.tr("ai.changeset.title"))
+                    .font(.subheadline.weight(.semibold))
 
-            ForEach(Array(pending.changeSet.operations.enumerated()), id: \.offset) { _, operation in
-                Text(operationSummary(operation))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            statusLabel
-
-            if pending.status == .pending || pending.status == .blockedPageMismatch {
-                HStack(spacing: 8) {
-                    Button(L10n.tr("ai.changeset.apply"), action: onApply)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canApply)
-
-                    Button(L10n.tr("ai.changeset.dismiss"), action: onDismiss)
-                        .buttonStyle(.bordered)
-                }
-
-                if pending.status == .blockedPageMismatch
-                    || (pending.status == .pending && selectedPageID != pending.changeSet.pageID)
-                {
-                    Text(L10n.tr("ai.changeset.blocked"))
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
+                ForEach(Array(pending.changeSet.operations.enumerated()), id: \.offset) { _, operation in
+                    Text(operationSummary(operation))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                statusLabel
+
+                if pending.status == .pending || pending.status == .blockedPageMismatch {
+                    HStack(spacing: 8) {
+                        Button(L10n.tr("ai.changeset.apply"), action: onApply)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!canApply)
+
+                        Button(L10n.tr("ai.changeset.dismiss"), action: onDismiss)
+                            .buttonStyle(.bordered)
+                    }
+
+                    if pending.status == .blockedPageMismatch
+                        || (pending.status == .pending && selectedPageID != pending.changeSet.pageID)
+                    {
+                        Text(L10n.tr("ai.changeset.blocked"))
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
+            .frame(maxWidth: 260, alignment: .leading)
         }
-        .padding(12)
-        .frame(maxWidth: 260, alignment: .leading)
-        .background(
-            Color.primary.opacity(0.06),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1))
-        )
     }
 
     @ViewBuilder
