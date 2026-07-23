@@ -102,6 +102,7 @@ struct PageTreePane: View {
             Divider()
             pageList
         }
+        .background(WorkspaceChrome.sidebarBackground)
         .focusedSceneValue(
             \.pageTreeCommands,
             PageTreeCommandActions(

@@ -66,18 +66,21 @@ private struct OpenedProjectWorkspaceView: View {
                         PageTreePane(store: store)
                             .frame(minWidth: 180, idealWidth: layout.pageTreeWidth, maxWidth: 480)
                             .modifier(PaneWidthReporter { noteWidth(.pageTree, $0) })
+                            .background(WorkspaceChrome.sidebarBackground)
                     }
                     if layout.editorVisible {
                         BlockEditorView(store: store)
                             .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(12)
+                            .padding(WorkspaceChrome.spacingS)
+                            .background(WorkspaceChrome.contentBackground)
                     }
                     if layout.previewVisible {
                         DesignPreviewPane(store: store, chatStore: chatStore)
                             .frame(minWidth: 240, idealWidth: layout.previewWidth, maxWidth: .infinity)
                             // Measure before padding so persisted idealWidth matches the frame, not frame+24.
                             .modifier(PaneWidthReporter { noteWidth(.preview, $0) })
-                            .padding(12)
+                            .padding(WorkspaceChrome.spacingS)
+                            .background(WorkspaceChrome.canvasBackground)
                     }
                     if layout.aiVisible {
                         AIChatPanel(
@@ -87,11 +90,12 @@ private struct OpenedProjectWorkspaceView: View {
                         )
                         .frame(minWidth: 180, idealWidth: layout.aiWidth, maxWidth: 480)
                         .modifier(PaneWidthReporter { noteWidth(.ai, $0) })
+                        .background(WorkspaceChrome.sidebarBackground)
                     }
                 }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(WorkspaceChrome.windowBackground)
         .id(languageStore.language)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -158,18 +162,22 @@ private struct OpenedProjectWorkspaceView: View {
         switch pane {
         case .pageTree:
             PageTreePane(store: store)
+                .background(WorkspaceChrome.sidebarBackground)
         case .editor:
             BlockEditorView(store: store)
-                .padding(12)
+                .padding(WorkspaceChrome.spacingS)
+                .background(WorkspaceChrome.contentBackground)
         case .preview:
             DesignPreviewPane(store: store, chatStore: chatStore)
-                .padding(12)
+                .padding(WorkspaceChrome.spacingS)
+                .background(WorkspaceChrome.canvasBackground)
         case .ai:
             AIChatPanel(
                 store: chatStore,
                 pageTitle: store.selectedPageTitle,
                 selectedPageID: store.selectedPageID
             )
+            .background(WorkspaceChrome.sidebarBackground)
         }
     }
 
@@ -325,37 +333,37 @@ private struct EmptyProjectWorkspaceView: View {
             }
 
             if !appModel.recentProjects.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L10n.tr("empty.recent"))
-                        .font(.headline)
+                ChromeCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L10n.tr("empty.recent"))
+                            .font(.headline)
 
-                    ForEach(appModel.recentProjects, id: \.path) { url in
-                        Button {
-                            Task {
-                                await appModel.openProject(at: url)
-                            }
-                        } label: {
-                            HStack {
-                                Image(systemName: "folder")
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(displayName(for: url))
-                                        .font(.body.weight(.medium))
-                                    Text(url.path)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
+                        ForEach(appModel.recentProjects, id: \.path) { url in
+                            Button {
+                                Task {
+                                    await appModel.openProject(at: url)
                                 }
-                                Spacer(minLength: 0)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "folder")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(displayName(for: url))
+                                            .font(.body.weight(.medium))
+                                        Text(url.path)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .contentShape(Rectangle())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .frame(maxWidth: 480, alignment: .leading)
                 }
-                .frame(maxWidth: 480, alignment: .leading)
-                .padding(16)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             if let error = appModel.lastErrorMessage {
@@ -368,7 +376,7 @@ private struct EmptyProjectWorkspaceView: View {
         .id(languageStore.language)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(WorkspaceChrome.windowBackground)
     }
 
     private func displayName(for url: URL) -> String {
