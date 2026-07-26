@@ -290,18 +290,16 @@ private struct OpenedProjectWorkspaceView: View {
                 layout.setFileTreeVisible(false)
             }
         ) {
-            WorkspacePane(surface: .sidebar) {
-                PageTreePane(store: store)
-            }
+            PageTreePane(store: store)
         }
     }
 
     private var editorPane: some View {
         WorkspacePane(surface: .content) {
             BlockEditorView(store: store, controller: editorController)
+                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
                 .padding(WorkspaceChrome.Spacing.sm)
         }
-        .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var previewPane: some View {
@@ -311,9 +309,9 @@ private struct OpenedProjectWorkspaceView: View {
                 chatStore: chatStore,
                 previewDeviceState: previewDeviceState
             )
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
             .padding(WorkspaceChrome.Spacing.sm)
         }
-        .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var aiPane: some View {
@@ -337,14 +335,12 @@ private struct OpenedProjectWorkspaceView: View {
                 layout.setContentAIVisible(false)
             }
         ) {
-            WorkspacePane(surface: .sidebar) {
-                AIChatPanel(
-                    store: chatStore,
-                    pageTitle: store.selectedPageTitle,
-                    selectedPageID: store.selectedPageID,
-                    scrollState: aiScrollState
-                )
-            }
+            AIChatPanel(
+                store: chatStore,
+                pageTitle: store.selectedPageTitle,
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
+            )
         }
     }
 

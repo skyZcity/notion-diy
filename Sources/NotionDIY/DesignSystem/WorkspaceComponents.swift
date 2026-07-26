@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct WorkspaceDrawerProvidesSurfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var workspaceDrawerProvidesSurface: Bool {
+        get { self[WorkspaceDrawerProvidesSurfaceKey.self] }
+        set { self[WorkspaceDrawerProvidesSurfaceKey.self] = newValue }
+    }
+}
+
 enum WorkspacePaneSurface {
     case sidebar
     case content
@@ -116,6 +127,7 @@ struct WorkspaceOverlayDrawer<Content: View>: View {
 
     var body: some View {
         content
+            .environment(\.workspaceDrawerProvidesSurface, true)
             .frame(width: width)
             .frame(maxHeight: .infinity)
             .background(drawerBackground)
