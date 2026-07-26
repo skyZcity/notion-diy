@@ -824,12 +824,13 @@ final class AIChatStore: ObservableObject {
         }
     }
 
-    private static let structuredDesignIRGuidance =
-        " Call propose_design_document with Design IR v1." +
+    private static func structuredDesignIRGuidance(pageID: String) -> String {
+        " Call propose_design_document with editable Design IR v1 for pageID \(pageID)." +
         " node.kind must be frame, text, rect, or instance; approximate arcs/circles/pies as rect with cornerRadius." +
         " Every node needs kind; any node with visible copy must use kind text with a text string and typography.* (fontSize, fontWeight, textAlign, fontFamily)." +
         " Use kind instance only with instance.component matching a components[].key; optional instance.variant matches a variant key from that component's variants[].key; otherwise use frame or rect." +
         " Use readable unique keys, flat nodes. Do not generate UUIDs or schemaVersion."
+    }
 
     private func buildToolsPayload(
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
@@ -843,24 +844,25 @@ final class AIChatStore: ObservableObject {
             blocks: pageContext.blocks,
             design: workspace?.designForSelectedPage()
         )
+        let pageIDString = pageContext.pageID.uuidString
         var system = AIChatMessageBuilder.defaultSystemPrompt
         system += " Current page title: \(pageContext.title)."
         if dualDesignCompare {
             system += " The user wants a side-by-side JSON vs HTML design comparison."
             system += " You MUST call BOTH tools in this turn:"
-            system += " 1)\(Self.structuredDesignIRGuidance) for pageID \(pageContext.pageID.uuidString);"
-            system += " 2) propose_design_html with standalone HTML/CSS for the same pageID and the same visual intent."
+            system += " 1)\(Self.structuredDesignIRGuidance(pageID: pageIDString));"
+            system += " 2) propose_design_html with standalone HTML/CSS for pageID \(pageIDString) and the same visual intent."
             system += " Keep layout, copy, and colors aligned so the previews can be compared."
             system += " Do not call propose_block_changeset."
             system += " Do not reply with text only — emit both tool calls."
         } else {
-            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageContext.pageID.uuidString)."
+            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
             let designKind = workspace?.selectedPageDesignKind() ?? .none
             if designKind == .html {
-                system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageContext.pageID.uuidString)."
-                system += " Only if the user explicitly asks to convert back to structured JSON:\(Self.structuredDesignIRGuidance)"
+                system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
+                system += " Only if the user explicitly asks to convert back to structured JSON:\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
             } else {
-                system += " When the user asks to edit the design canvas,\(Self.structuredDesignIRGuidance) for pageID \(pageContext.pageID.uuidString)."
+                system += " When the user asks to edit the design canvas,\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
                 system += " Prefer propose_design_document so the design stays editable in the inspector."
             }
             system += " If structured JSON is impractical, call propose_design_html with standalone HTML/CSS that can be applied and saved."

@@ -520,14 +520,11 @@ func checkProposeDesignDocumentToolDefinition() throws {
     try check(desc.contains("instance.component"), "Description must reference instance.component")
     try check(desc.contains("instance.variant"), "Description must reference instance.variant")
     try check(desc.contains("components[].key"), "Description must reference components[].key")
+    try check(desc.contains("variants[].key"), "Description must reference variants[].key")
     try check(desc.contains("readable"), "Description must mention readable keys")
     try check(
-        desc.contains("schemaVersion") && desc.contains("not"),
-        "Description must tell model not to generate schemaVersion"
-    )
-    try check(
-        desc.contains("UUID") && desc.contains("not"),
-        "Description must tell model not to generate UUIDs"
+        desc.contains("do not generate UUIDs or schemaVersion"),
+        "Description must contain exact phrase: do not generate UUIDs or schemaVersion"
     )
     let schema = tool.parametersJSONSchema
     try check(schema.contains("\"pageID\""), "Schema should require pageID")
