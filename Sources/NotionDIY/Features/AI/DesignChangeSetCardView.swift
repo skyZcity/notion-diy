@@ -26,6 +26,7 @@ struct DesignChangeSetCardView: View {
     var onDismiss: () -> Void
     var onRetry: (() -> Void)?
     var onUseHTML: (() -> Void)?
+    @StateObject private var disclosureState = DisclosureState()
 
     private var actions: DesignProposalActions {
         pending.outcome.proposalActions
@@ -37,11 +38,6 @@ struct DesignChangeSetCardView: View {
               let changeSet = pending.changeSet
         else { return false }
         return selectedPageID == changeSet.pageID
-    }
-
-    private var pageMismatch: Bool {
-        guard let changeSet = pending.changeSet else { return false }
-        return selectedPageID != changeSet.pageID
     }
 
     var body: some View {
@@ -162,7 +158,6 @@ struct DesignChangeSetCardView: View {
     }
 
     private var dispositionConfig: DispositionBadgeConfig {
-        let diags = pending.outcome.diagnostics
         switch pending.outcome.disposition {
         case .strict:
             return DispositionBadgeConfig(
@@ -173,15 +168,14 @@ struct DesignChangeSetCardView: View {
         case .normalized:
             return DispositionBadgeConfig(
                 icon: "wand.and.stars",
-                color: WorkspaceChrome.Status.success,
+                color: WorkspaceChrome.Stroke.focused,
                 label: L10n.tr("ai.designChangeset.state.normalized")
             )
         case .recovered:
-            let count = diags.filter { $0.severity == .warning }.count
             return DispositionBadgeConfig(
                 icon: "exclamationmark.triangle.fill",
                 color: WorkspaceChrome.Status.warning,
-                label: L10n.tr("ai.designChangeset.state.recovered", count)
+                label: L10n.tr("ai.designChangeset.state.recovered", pending.outcome.metrics.recoveryCount)
             )
         case .rejected:
             return DispositionBadgeConfig(
@@ -196,14 +190,16 @@ struct DesignChangeSetCardView: View {
 
     @ViewBuilder
     private var diagnosticsDisclosure: some View {
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: $disclosureState.isExpanded) {
             VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xs) {
                 ForEach(Array(pending.outcome.diagnostics.enumerated()), id: \.offset) { _, diag in
                     diagnosticRow(diag)
                 }
             }
         } label: {
-            Text(L10n.tr("ai.designChangeset.diagnostics.count", pending.outcome.diagnostics.count))
+            Text(disclosureState.isExpanded
+                ? L10n.tr("ai.designChangeset.diagnostics.hide")
+                : L10n.tr("ai.designChangeset.diagnostics.count", pending.outcome.diagnostics.count))
                 .font(WorkspaceChrome.Typography.caption)
                 .foregroundStyle(.secondary)
         }
@@ -212,15 +208,14 @@ struct DesignChangeSetCardView: View {
     @ViewBuilder
     private func diagnosticRow(_ diag: DesignDecodeDiagnostic) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 4) {
-                Text(diag.path)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text(diag.message)
-                    .font(.caption2)
-                    .foregroundStyle(.primary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            Text(diag.path)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(diag.message)
+                .font(.caption2)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let before = diag.before, let after = diag.after {
                 Text(L10n.tr("ai.designChangeset.diagnostic.change", before, after))
@@ -255,4 +250,9 @@ private struct DispositionBadgeConfig {
     let icon: String
     let color: Color
     let label: String
+}
+
+@MainActor
+private final class DisclosureState: ObservableObject {
+    @Published var isExpanded = false
 }
