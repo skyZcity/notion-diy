@@ -17,7 +17,7 @@ public enum DesignIRCompiler {
         }
 
         let graphErrors = validateGraph(ir)
-        if !graphErrors.isEmpty {
+        if !errors.isEmpty || !graphErrors.isEmpty {
             let allErrors = (errors + graphErrors).sorted { ($0.path, $0.code) < ($1.path, $1.code) }
             return DesignDecodeOutcome(
                 source: .designIR,
@@ -35,19 +35,18 @@ public enum DesignIRCompiler {
 
         let compiled = compileDocument(ir, existingWarnings: warnings, existingInfos: infos)
         switch compiled {
-        case .success(let (document, finalDiagnostics, nodeCount)):
-            let changeSet = DesignChangeSet(pageID: ir.pageID, document: document)
-            let sortedDiags = finalDiagnostics.sorted { ($0.path, $0.code) < ($1.path, $1.code) }
+        case .success(let result):
+            let sortedDiags = result.diagnostics.sorted { ($0.path, $0.code) < ($1.path, $1.code) }
             let hasRecovery = sortedDiags.contains { $0.severity == .warning }
             let hasNormalization = sortedDiags.contains { $0.severity == .info }
             let disposition: DesignDecodeDisposition = hasRecovery ? .recovered : (hasNormalization ? .normalized : .strict)
             return DesignDecodeOutcome(
                 source: .designIR,
                 disposition: disposition,
-                changeSet: changeSet,
+                changeSet: DesignChangeSet(pageID: ir.pageID, document: result.document),
                 diagnostics: sortedDiags,
                 metrics: DesignDecodeMetrics(
-                    nodeCount: nodeCount,
+                    nodeCount: result.nodeCount,
                     normalizationCount: sortedDiags.filter { $0.severity == .info }.count,
                     recoveryCount: sortedDiags.filter { $0.severity == .warning }.count,
                     errorCount: 0
@@ -149,13 +148,17 @@ public enum DesignIRCompiler {
 
         // Traverse document root
         var ownerMap: [String: String] = [:]
+        var rootOwnerMap: [String: String] = [:]
         var globalVisited = Set<String>()
         var visiting = Set<String>()
+        let docRootID = "__doc__"
         traverseNodeTree(
             key: rootKey,
+            rootOwner: docRootID,
             ir: ir,
             nodeIndex: nodeIndex,
             ownerMap: &ownerMap,
+            rootOwnerMap: &rootOwnerMap,
             globalVisited: &globalVisited,
             visiting: &visiting,
             pathPrefix: "$",
@@ -164,6 +167,7 @@ public enum DesignIRCompiler {
 
         // Traverse component and variant roots
         for (ci, comp) in ir.components.enumerated() {
+            let compKey = comp.key.trimmingCharacters(in: .whitespacesAndNewlines)
             let compRootKey = comp.root.trimmingCharacters(in: .whitespacesAndNewlines)
             guard nodeIndex[compRootKey] != nil else {
                 errors.append(diagnostic("graph.unknownNode", "$.components[\(ci)].root", "Component root '\(compRootKey)' does not match any node."))
@@ -172,15 +176,18 @@ public enum DesignIRCompiler {
             visiting.removeAll()
             traverseNodeTree(
                 key: compRootKey,
+                rootOwner: "comp:\(compKey)",
                 ir: ir,
                 nodeIndex: nodeIndex,
                 ownerMap: &ownerMap,
+                rootOwnerMap: &rootOwnerMap,
                 globalVisited: &globalVisited,
                 visiting: &visiting,
                 pathPrefix: "$.components[\(ci)]",
                 errors: &errors
             )
             for (vi, variant) in comp.variants.enumerated() {
+                let vKey = variant.key.trimmingCharacters(in: .whitespacesAndNewlines)
                 let vRootKey = variant.root.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard nodeIndex[vRootKey] != nil else {
                     errors.append(diagnostic("graph.unknownNode", "$.components[\(ci)].variants[\(vi)].root", "Variant root '\(vRootKey)' does not match any node."))
@@ -189,9 +196,11 @@ public enum DesignIRCompiler {
                 visiting.removeAll()
                 traverseNodeTree(
                     key: vRootKey,
+                    rootOwner: "variant:\(compKey):\(vKey)",
                     ir: ir,
                     nodeIndex: nodeIndex,
                     ownerMap: &ownerMap,
+                    rootOwnerMap: &rootOwnerMap,
                     globalVisited: &globalVisited,
                     visiting: &visiting,
                     pathPrefix: "$.components[\(ci)].variants[\(vi)]",
@@ -257,9 +266,11 @@ public enum DesignIRCompiler {
     /// Traverse a node tree detecting cycles, unknown children, and multiple parents.
     private static func traverseNodeTree(
         key: String,
+        rootOwner: String,
         ir: DesignIR,
         nodeIndex: [String: Int],
         ownerMap: inout [String: String],
+        rootOwnerMap: inout [String: String],
         globalVisited: inout Set<String>,
         visiting: inout Set<String>,
         pathPrefix: String,
@@ -271,11 +282,15 @@ public enum DesignIRCompiler {
             return
         }
         if globalVisited.contains(key) {
-            // Already fully processed from another root
+            // Check cross-root ownership: if this node was reached from a different root
+            if let existingRoot = rootOwnerMap[key], existingRoot != rootOwner {
+                errors.append(diagnostic("graph.multipleParents", pathPrefix, "Node '\(key)' is claimed by both '\(existingRoot)' and '\(rootOwner)'."))
+            }
             return
         }
         visiting.insert(key)
         globalVisited.insert(key)
+        rootOwnerMap[key] = rootOwner
         let node = ir.nodes[idx]
         for childKey in node.children {
             let trimmedChild = childKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -289,12 +304,14 @@ public enum DesignIRCompiler {
                 ownerMap[trimmedChild] = key
             }
             // Always recurse into children: visiting check at top catches back-edges as cycles,
-            // globalVisited check at top skips already-processed nodes.
+            // globalVisited check at top skips already-processed nodes and checks cross-root ownership.
             traverseNodeTree(
                 key: trimmedChild,
+                rootOwner: rootOwner,
                 ir: ir,
                 nodeIndex: nodeIndex,
                 ownerMap: &ownerMap,
+                rootOwnerMap: &rootOwnerMap,
                 globalVisited: &globalVisited,
                 visiting: &visiting,
                 pathPrefix: pathPrefix,
@@ -396,8 +413,14 @@ public enum DesignIRCompiler {
 
     // MARK: - Document compilation
 
+    private struct CompiledDocument {
+        let document: DesignDocument
+        let diagnostics: [DesignDecodeDiagnostic]
+        let nodeCount: Int
+    }
+
     private enum CompileResult {
-        case success(DesignDocument, [DesignDecodeDiagnostic], Int)
+        case success(CompiledDocument)
         case failure([DesignDecodeDiagnostic])
     }
 
@@ -519,14 +542,15 @@ public enum DesignIRCompiler {
             root: rootNode
         )
 
-        switch document.validate() {
+        let changeSet = DesignChangeSet(pageID: ir.pageID, document: document)
+        switch DesignChangeSetValidator.validate(changeSet, selectedPageID: ir.pageID) {
         case .success:
             break
         case .failure(let validationError):
-            return .failure([diagnostic("domain.validation", "$", "Document validation failed: \(validationError)")])
+            return .failure([diagnostic("domain.validation", "$", "Validation failed: \(validationError)")])
         }
 
-        return .success(document, diagnostics, nodeCount)
+        return .success(CompiledDocument(document: document, diagnostics: diagnostics, nodeCount: nodeCount))
     }
 
     // MARK: - Node compilation

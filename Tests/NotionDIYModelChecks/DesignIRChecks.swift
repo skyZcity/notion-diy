@@ -37,6 +37,23 @@ func runDesignIRChecks() throws {
     try checkCompilerRejectsUnknownComponent()
     try checkCompilerRejectsUnknownVariant()
     try checkCompilerRejectsComponentCycle()
+    // Task 3: value validation checks
+    try checkCompilerRejectsNegativeWidth()
+    try checkCompilerRejectsNegativeHeight()
+    try checkCompilerRejectsNonFiniteLayout()
+    try checkCompilerRejectsInvalidOpacity()
+    try checkCompilerRejectsNegativeStrokeWidth()
+    try checkCompilerRejectsNegativeCornerRadius()
+    try checkCompilerRejectsMissingText()
+    try checkCompilerRejectsInvalidInstancePayload()
+    // Task 3: diagnostics/disposition/metrics checks
+    try checkCompilerPreservesPassedDiagnostics()
+    try checkCompilerSortedDiagnostics()
+    try checkCompilerNormalizedDisposition()
+    try checkCompilerRecoveredDisposition()
+    try checkCompilerRejectsPassedError()
+    // Task 3: cross-root ownership check
+    try checkCompilerRejectsCrossRootOwnership()
 }
 
 private func checkRejectedOutcomeHasNoChangeSet() throws {
@@ -729,4 +746,199 @@ private func checkCompilerRejectsComponentCycle() throws {
         ]
     )
     try assertRejected(outcome, code: "graph.componentCycle", label: "Component cycle")
+}
+
+// MARK: - Value validation checks
+
+private func checkCompilerRejectsNegativeWidth() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": -100, "height": 100]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.negativeSize", label: "Negative width")
+}
+
+private func checkCompilerRejectsNegativeHeight() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": -50]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.negativeSize", label: "Negative height")
+}
+
+private func checkCompilerRejectsNonFiniteLayout() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Test",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "n1",
+        nodes: [
+            DesignIRNode(
+                key: "n1",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: Double.infinity, height: 100)
+            )
+        ]
+    )
+    let outcome = DesignIRCompiler.compile(ir)
+    try assertRejected(outcome, code: "value.nonFinite", label: "Non-finite layout")
+}
+
+private func checkCompilerRejectsInvalidOpacity() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100],
+             "style": ["opacity": 1.5]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.invalidOpacity", label: "Invalid opacity")
+}
+
+private func checkCompilerRejectsNegativeStrokeWidth() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100],
+             "style": ["strokeWidth": -1]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.invalidStroke", label: "Negative stroke width")
+}
+
+private func checkCompilerRejectsNegativeCornerRadius() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100],
+             "style": ["cornerRadius": -5]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.invalidCornerRadius", label: "Negative corner radius")
+}
+
+private func checkCompilerRejectsMissingText() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["t1"]],
+            ["key": "t1", "kind": "text", "layout": ["x": 0, "y": 0, "width": 50, "height": 20]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.missingText", label: "Missing text")
+}
+
+private func checkCompilerRejectsInvalidInstancePayload() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100],
+             "instance": ["component": "btn"]],
+        ]
+    )
+    try assertRejected(outcome, code: "value.invalidInstancePayload", label: "Invalid instance payload")
+}
+
+// MARK: - Diagnostics/disposition/metrics checks
+
+private func checkCompilerPreservesPassedDiagnostics() throws {
+    let ir = try loadStrictIR()
+    let passedDiag = DesignDecodeDiagnostic(
+        code: "test.info",
+        severity: .info,
+        path: "$",
+        message: "Test info"
+    )
+    let outcome = DesignIRCompiler.compile(ir, diagnostics: [passedDiag])
+    try check(outcome.source == .designIR, "Should report designIR source")
+    try check(
+        outcome.diagnostics.contains { $0.code == "test.info" },
+        "Passed-in diagnostic should be preserved"
+    )
+    try check(outcome.metrics.normalizationCount >= 1, "Info diagnostic should count as normalization")
+}
+
+private func checkCompilerSortedDiagnostics() throws {
+    let ir = try loadStrictIR()
+    let diags = [
+        DesignDecodeDiagnostic(code: "z.last", severity: .info, path: "$.z", message: "Z"),
+        DesignDecodeDiagnostic(code: "a.first", severity: .info, path: "$.a", message: "A"),
+    ]
+    let outcome = DesignIRCompiler.compile(ir, diagnostics: diags)
+    let codes = outcome.diagnostics.map { $0.code }
+    // Sorted by (path, code): $.a < $.z
+    guard let aIndex = codes.firstIndex(of: "a.first"),
+          let zIndex = codes.firstIndex(of: "z.last") else {
+        throw CheckFailure(description: "Both diagnostics should be present")
+    }
+    try check(aIndex < zIndex, "Diagnostics should be sorted by (path, code)")
+}
+
+private func checkCompilerNormalizedDisposition() throws {
+    let ir = try loadStrictIR()
+    let infoDiag = DesignDecodeDiagnostic(
+        code: "normalize.test",
+        severity: .info,
+        path: "$",
+        message: "Normalized"
+    )
+    let outcome = DesignIRCompiler.compile(ir, diagnostics: [infoDiag])
+    try check(outcome.disposition == .normalized, "Info-only diagnostics should produce normalized disposition")
+    try check(outcome.changeSet != nil, "Normalized outcome should have change set")
+    try check(outcome.metrics.normalizationCount >= 1, "Should count normalizations")
+}
+
+private func checkCompilerRecoveredDisposition() throws {
+    let ir = try loadStrictIR()
+    let warningDiag = DesignDecodeDiagnostic(
+        code: "recover.test",
+        severity: .warning,
+        path: "$",
+        message: "Recovered"
+    )
+    let outcome = DesignIRCompiler.compile(ir, diagnostics: [warningDiag])
+    try check(outcome.disposition == .recovered, "Warning diagnostics should produce recovered disposition")
+    try check(outcome.changeSet != nil, "Recovered outcome should have change set")
+    try check(outcome.metrics.recoveryCount >= 1, "Should count recoveries")
+}
+
+private func checkCompilerRejectsPassedError() throws {
+    let ir = try loadStrictIR()
+    let errorDiag = DesignDecodeDiagnostic(
+        code: "test.error",
+        severity: .error,
+        path: "$",
+        message: "Test error"
+    )
+    let outcome = DesignIRCompiler.compile(ir, diagnostics: [errorDiag])
+    try check(outcome.disposition == .rejected, "Passed-in error should yield rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "test.error" },
+        "Passed-in error diagnostic should be preserved"
+    )
+    try check(outcome.metrics.errorCount >= 1, "Should count passed-in errors")
+}
+
+// MARK: - Cross-root ownership check
+
+private func checkCompilerRejectsCrossRootOwnership() throws {
+    // A node reachable from both the document root and a component root
+    // must be rejected: the owner map must reject nodes reached from multiple roots.
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["shared"]],
+            ["key": "shared", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 50, "height": 50]],
+        ],
+        components: [
+            ["key": "btn", "name": "Button", "root": "shared"],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.multipleParents", label: "Cross-root ownership")
 }
