@@ -97,18 +97,15 @@ final class BlockEditorController: ObservableObject {
         cancelEditorTransients()
     }
 
-    func editorScrollOffset() -> CGPoint {
-        guard let activePageID else { return .zero }
-        return restorationState.scrollOffset(pageID: activePageID)
+    func editorScrollOffset(pageID: UUID) -> CGPoint {
+        restorationState.scrollOffset(pageID: pageID)
     }
 
-    func updateEditorScrollOffset(_ offset: CGPoint) {
-        guard let activePageID,
-              restorationState.scrollOffset(pageID: activePageID) != offset
-        else {
+    func updateEditorScrollOffset(_ offset: CGPoint, pageID: UUID) {
+        guard restorationState.scrollOffset(pageID: pageID) != offset else {
             return
         }
-        restorationState.setScrollOffset(offset, pageID: activePageID)
+        restorationState.setScrollOffset(offset, pageID: pageID)
     }
 
     func richText(for block: Block) -> RichText {

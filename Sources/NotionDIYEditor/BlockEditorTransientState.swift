@@ -148,3 +148,35 @@ public struct BlockEditorRestorationState: Equatable, Sendable {
         pages[pageID] = page
     }
 }
+
+public struct BlockEditorScrollObservationToken: Equatable, Sendable {
+    public let pageID: UUID
+    fileprivate let generation: UInt64
+}
+
+/// Rejects bounds notifications queued by a previously bound editor page.
+public struct BlockEditorScrollObservationGate: Equatable, Sendable {
+    private var generation: UInt64 = 0
+    private var currentToken: BlockEditorScrollObservationToken?
+
+    public init() {}
+
+    public mutating func bind(pageID: UUID) -> BlockEditorScrollObservationToken {
+        generation &+= 1
+        let token = BlockEditorScrollObservationToken(
+            pageID: pageID,
+            generation: generation
+        )
+        currentToken = token
+        return token
+    }
+
+    public mutating func invalidate() {
+        generation &+= 1
+        currentToken = nil
+    }
+
+    public func accepts(_ token: BlockEditorScrollObservationToken) -> Bool {
+        currentToken == token
+    }
+}

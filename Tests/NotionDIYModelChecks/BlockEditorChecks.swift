@@ -21,6 +21,7 @@ func runBlockEditorChecks() throws {
     checkDraftFlushTargetsOriginatingPageAfterUnmount()
     checkFailedDraftWriteKeepsDraftBuffered()
     checkEditorRestorationStateSurvivesReconstruction()
+    checkDelayedScrollObservationDoesNotContaminateNewPage()
 }
 
 func checkDraftFlushTargetsOriginatingPageAfterUnmount() {
@@ -117,6 +118,28 @@ func checkEditorRestorationStateSurvivesReconstruction() {
     precondition(state.focusedBlockID(pageID: otherPageID) == nil)
     precondition(state.selection(blockID: blockID, pageID: otherPageID) == NSRange())
     precondition(state.scrollOffset(pageID: otherPageID) == .zero)
+}
+
+func checkDelayedScrollObservationDoesNotContaminateNewPage() {
+    let pageA = UUID(uuidString: "00000000-0000-0000-0000-000000000591")!
+    let pageB = UUID(uuidString: "00000000-0000-0000-0000-000000000592")!
+    let capturedA = CGPoint(x: 0, y: 164)
+    let delayedA = CGPoint(x: 0, y: 312)
+    var restoration = BlockEditorRestorationState()
+    var gate = BlockEditorScrollObservationGate()
+
+    let tokenA = gate.bind(pageID: pageA)
+    restoration.setScrollOffset(capturedA, pageID: pageA)
+
+    let tokenB = gate.bind(pageID: pageB)
+    if gate.accepts(tokenA) {
+        restoration.setScrollOffset(delayedA, pageID: tokenA.pageID)
+    }
+
+    precondition(restoration.scrollOffset(pageID: pageA) == capturedA)
+    precondition(restoration.scrollOffset(pageID: pageB) == .zero)
+    precondition(!gate.accepts(tokenA))
+    precondition(gate.accepts(tokenB))
 }
 
 func checkSlashCatalogContainsAllBlockKinds() {

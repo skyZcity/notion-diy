@@ -1,5 +1,6 @@
 import AppKit
 import NotionDIYCore
+import NotionDIYEditor
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -51,8 +52,10 @@ struct BlockEditorView: View {
                         document: nil,
                         issue: issue
                     )
-                } else if let document = store.selectedPageDocument {
-                    editorContent(for: document)
+                } else if let pageID = store.selectedPageID,
+                          let document = store.selectedPageDocument
+                {
+                    editorContent(for: document, pageID: pageID)
                 } else {
                     editorEmptyState
                 }
@@ -94,7 +97,7 @@ struct BlockEditorView: View {
     }
 
     @ViewBuilder
-    private func editorContent(for document: PageDocument) -> some View {
+    private func editorContent(for document: PageDocument, pageID: UUID) -> some View {
         let rows = Self.flattenedRows(from: document.blocks)
         let draggingSubtree: Set<UUID> = {
             guard let id = controller.draggingBlockID else { return [] }
@@ -106,6 +109,7 @@ struct BlockEditorView: View {
                 header
 
                 BlockEditorBlockList(
+                    pageID: pageID,
                     rows: rows,
                     documentBlocks: document.blocks,
                     controller: controller,
@@ -340,6 +344,7 @@ struct BlockEditorView: View {
 }
 
 private struct BlockEditorBlockList: View {
+    let pageID: UUID
     let rows: [FlattenedEditorBlock]
     let documentBlocks: [Block]
     @ObservedObject var controller: BlockEditorController
@@ -402,7 +407,10 @@ private struct BlockEditorBlockList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 80)
 
-                BlockEditorScrollOffsetTracker(controller: controller)
+                BlockEditorScrollOffsetTracker(
+                    controller: controller,
+                    pageID: pageID
+                )
                     .frame(width: 0, height: 0)
             }
             .background(WorkspaceChrome.contentBackground)
@@ -428,9 +436,10 @@ private struct BlockEditorBlockList: View {
 
 private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
     let controller: BlockEditorController
+    let pageID: UUID
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(controller: controller)
+        Coordinator(controller: controller, pageID: pageID)
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -440,7 +449,7 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
     }
 
     func updateNSView(_ marker: NSView, context: Context) {
-        context.coordinator.update(controller: controller)
+        context.coordinator.update(controller: controller, pageID: pageID)
         context.coordinator.scheduleAttachment(from: marker)
     }
 
@@ -456,13 +465,28 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
         private var attachmentGeneration = 0
         private var isActive = false
         private var isRestoringOffset = false
+        private var pageID: UUID
+        private var observationGate = BlockEditorScrollObservationGate()
+        private var observationToken: BlockEditorScrollObservationToken?
 
-        init(controller: BlockEditorController) {
+        init(controller: BlockEditorController, pageID: UUID) {
             self.controller = controller
+            self.pageID = pageID
+            observationToken = observationGate.bind(pageID: pageID)
         }
 
-        func update(controller: BlockEditorController) {
+        func update(controller: BlockEditorController, pageID: UUID) {
             self.controller = controller
+            guard self.pageID != pageID else { return }
+
+            captureOffset(pageID: self.pageID)
+            attachmentGeneration &+= 1
+            observationGate.invalidate()
+            observationToken = nil
+            removeBoundsObserver()
+
+            self.pageID = pageID
+            observationToken = observationGate.bind(pageID: pageID)
         }
 
         func scheduleAttachment(from marker: NSView) {
@@ -482,9 +506,11 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
         }
 
         func captureAndDetach() {
-            captureOffset()
+            captureOffset(pageID: pageID)
             attachmentGeneration &+= 1
             isActive = false
+            observationGate.invalidate()
+            observationToken = nil
             removeBoundsObserver()
         }
 
@@ -509,39 +535,51 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
 
         private func attach(to nextScrollView: NSScrollView) {
             guard scrollView !== nextScrollView else {
-                restoreOffset()
+                restoreOffset(pageID: pageID)
                 return
             }
 
             removeBoundsObserver()
             scrollView = nextScrollView
             nextScrollView.contentView.postsBoundsChangedNotifications = true
-            restoreOffset()
+            restoreOffset(pageID: pageID)
+            if observationToken == nil {
+                observationToken = observationGate.bind(pageID: pageID)
+            }
+            guard let observationToken else { return }
             boundsObserver = NotificationCenter.default.addObserver(
                 forName: NSView.boundsDidChangeNotification,
                 object: nextScrollView.contentView,
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.captureOffset()
+                    guard let self,
+                          self.isActive,
+                          self.observationGate.accepts(observationToken)
+                    else {
+                        return
+                    }
+                    self.captureOffset(pageID: observationToken.pageID)
                 }
             }
         }
 
-        private func captureOffset() {
+        private func captureOffset(pageID: UUID) {
             guard !isRestoringOffset, let scrollView else { return }
             let offset = scrollView.contentView.bounds.origin
-            guard controller.editorScrollOffset() != offset else { return }
-            controller.updateEditorScrollOffset(offset)
+            guard controller.editorScrollOffset(pageID: pageID) != offset else {
+                return
+            }
+            controller.updateEditorScrollOffset(offset, pageID: pageID)
         }
 
-        private func restoreOffset() {
+        private func restoreOffset(pageID: UUID) {
             guard controller.searchScrollBlockID == nil,
                   let scrollView
             else {
                 return
             }
-            let offset = controller.editorScrollOffset()
+            let offset = controller.editorScrollOffset(pageID: pageID)
             guard scrollView.contentView.bounds.origin != offset else { return }
             isRestoringOffset = true
             scrollView.contentView.scroll(to: offset)
