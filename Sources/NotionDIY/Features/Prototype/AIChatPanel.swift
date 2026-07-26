@@ -20,7 +20,6 @@ final class AIChatStore: ObservableObject {
     private weak var workspace: ProjectWorkspaceStore?
     private var streamTask: Task<Void, Never>?
     private var lastUserDesignPrompt: String = ""
-    private var pendingHTMLFallbackPrompt: String?
 
     init(
         welcomeMessage: String = L10n.tr("ai.welcome"),
@@ -50,7 +49,8 @@ final class AIChatStore: ObservableObject {
     func syncPendingDesignChangeSetStatuses(selectedPageID: UUID?) {
         for (messageID, pending) in pendingDesignChangeSets {
             guard pending.status == .pending else { continue }
-            if pending.changeSet.pageID != selectedPageID {
+            let cardPageID = pending.changeSet?.pageID ?? pending.requestedPageID
+            if cardPageID != selectedPageID {
                 pendingDesignChangeSets[messageID]?.status = .blockedPageMismatch
             }
         }
@@ -70,9 +70,10 @@ final class AIChatStore: ObservableObject {
         for message in messages.reversed() {
             guard let pending = pendingDesignChangeSets[message.id],
                   pending.status == .pending,
-                  pending.changeSet.pageID == selectedPageID
+                  let changeSet = pending.changeSet,
+                  changeSet.pageID == selectedPageID
             else { continue }
-            return pending.changeSet
+            return changeSet
         }
         return nil
     }
@@ -195,16 +196,17 @@ final class AIChatStore: ObservableObject {
     func applyPendingDesignChangeSet(messageID: UUID) {
         guard var pending = pendingDesignChangeSets[messageID],
               pending.status == .pending,
+              let changeSet = pending.changeSet,
               let workspace
         else {
             return
         }
-        guard workspace.selectedPageID == pending.changeSet.pageID else {
+        guard workspace.selectedPageID == changeSet.pageID else {
             pending.status = .blockedPageMismatch
             pendingDesignChangeSets[messageID] = pending
             return
         }
-        guard workspace.applyDesignChangeSet(pending.changeSet) else { return }
+        guard workspace.applyDesignChangeSet(changeSet) else { return }
         pending.status = .applied
         pendingDesignChangeSets[messageID] = pending
     }
@@ -238,6 +240,54 @@ final class AIChatStore: ObservableObject {
         guard pending.status == .pending || pending.status == .blockedPageMismatch else { return }
         pending.status = .dismissed
         pendingDesignHTMLChangeSets[messageID] = pending
+    }
+
+    func retryRejectedDesign(messageID: UUID) {
+        guard let pending = pendingDesignChangeSets[messageID],
+              pending.status == .pending,
+              pending.outcome.disposition == .rejected,
+              !pending.originalPrompt.isEmpty,
+              let workspace
+        else { return }
+        guard !isSending else { return }
+        guard workspace.selectedPageID == pending.requestedPageID else { return }
+        guard let pageContext = workspace.selectedPageContext() else { return }
+        guard let apiKey = settings.loadAPIKey(), !apiKey.isEmpty else {
+            needsSettings = true
+            return
+        }
+        guard settings.configuration != nil else {
+            needsSettings = true
+            return
+        }
+        pendingDesignChangeSets[messageID]?.status = .dismissed
+        beginSend(
+            pageTitle: pageContext.title,
+            userText: pending.originalPrompt,
+            dualDesignCompare: false
+        )
+    }
+
+    func requestHTMLForRejectedDesign(messageID: UUID) {
+        guard let pending = pendingDesignChangeSets[messageID],
+              pending.status == .pending,
+              pending.outcome.disposition == .rejected,
+              !pending.originalPrompt.isEmpty,
+              let workspace
+        else { return }
+        guard !isSending else { return }
+        guard workspace.selectedPageID == pending.requestedPageID else { return }
+        guard let pageContext = workspace.selectedPageContext() else { return }
+        guard settings.configuration != nil,
+              let apiKey = settings.loadAPIKey(),
+              !apiKey.isEmpty
+        else {
+            needsSettings = true
+            return
+        }
+        _ = apiKey
+        pendingDesignChangeSets[messageID]?.status = .dismissed
+        requestHTMLDesignFallback(userText: pending.originalPrompt, pageContext: pageContext)
     }
 
     private func sendExchange(
@@ -494,7 +544,6 @@ final class AIChatStore: ObservableObject {
                     designSuccess = true
                 case .failure(let message):
                     lastErrorMessage = message
-                    pendingHTMLFallbackPrompt = lastUserDesignPrompt
                 }
             } else if call.name == AIToolDefinition.proposeDesignHTML.name {
                 switch processDesignHTMLToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
@@ -542,19 +591,7 @@ final class AIChatStore: ObservableObject {
             messages.append(ChatMessage(id: UUID(), role: .assistant, body: errorMessage))
         }
 
-        if !designSuccess && !htmlSuccess, let prompt = pendingHTMLFallbackPrompt {
-            pendingHTMLFallbackPrompt = nil
-            messages.append(
-                ChatMessage(
-                    id: UUID(),
-                    role: .assistant,
-                    body: L10n.tr("ai.designHTML.fallbackStarted")
-                )
-            )
-            requestHTMLDesignFallback(userText: prompt, pageContext: pageContext)
-        } else {
-            pendingHTMLFallbackPrompt = nil
-        }
+
     }
 
     private func requestHTMLDesignFallback(
@@ -699,43 +736,56 @@ final class AIChatStore: ObservableObject {
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
         allocateMessageID: () -> UUID
     ) -> ToolCallProcessResult {
-        do {
-            let changeSet = try DesignChangeSetDecoding.decode(fromArgumentsJSON: call.argumentsJSON)
-            switch DesignChangeSetValidator.validate(
-                changeSet,
-                selectedPageID: pageContext.pageID
-            ) {
-            case .success:
-                let messageID = allocateMessageID()
-                let wasEmpty = workspace?.designForSelectedPage() == nil
-                pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
-                    id: messageID,
-                    changeSet: changeSet,
-                    status: .pending,
-                    wasEmpty: wasEmpty
-                )
-                return .success
-            case .failure(let error):
-                let message = Self.designValidationErrorMessage(error)
-                AIExchangeConsoleLog.logToolDecodeFailure(
-                    toolName: AIToolDefinition.proposeDesignDocument.name,
-                    detail: message
-                )
-                return .failure(message)
-            }
-        } catch let error as DesignChangeSetDecodeError {
-            let detail = error.localizedDescription
-            AIExchangeConsoleLog.logToolDecodeFailure(
-                toolName: AIToolDefinition.proposeDesignDocument.name,
-                detail: "\(detail) (arguments \(call.argumentsJSON.utf8.count) bytes)"
+        let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: call.argumentsJSON)
+
+        if outcome.disposition == .rejected {
+            let messageID = allocateMessageID()
+            let wasEmpty = workspace?.designForSelectedPage() == nil
+            pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
+                id: messageID,
+                outcome: outcome,
+                status: .pending,
+                wasEmpty: wasEmpty,
+                originalPrompt: lastUserDesignPrompt,
+                requestedPageID: pageContext.pageID
             )
-            return .failure(L10n.tr("ai.designChangeset.error.decodeDetail", detail))
-        } catch {
+            return .success
+        }
+
+        guard let changeSet = outcome.changeSet else {
+            let summary = outcome.diagnostics
+                .map { "\($0.path): \($0.message)" }
+                .joined(separator: " ")
             AIExchangeConsoleLog.logToolDecodeFailure(
                 toolName: AIToolDefinition.proposeDesignDocument.name,
-                detail: error.localizedDescription
+                detail: summary
             )
             return .failure(L10n.tr("ai.designChangeset.error.decode"))
+        }
+
+        switch DesignChangeSetValidator.validate(
+            changeSet,
+            selectedPageID: pageContext.pageID
+        ) {
+        case .success:
+            let messageID = allocateMessageID()
+            let wasEmpty = workspace?.designForSelectedPage() == nil
+            pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
+                id: messageID,
+                outcome: outcome,
+                status: .pending,
+                wasEmpty: wasEmpty,
+                originalPrompt: lastUserDesignPrompt,
+                requestedPageID: pageContext.pageID
+            )
+            return .success
+        case .failure(let error):
+            let message = Self.designValidationErrorMessage(error)
+            AIExchangeConsoleLog.logToolDecodeFailure(
+                toolName: AIToolDefinition.proposeDesignDocument.name,
+                detail: message
+            )
+            return .failure(message)
         }
     }
 
@@ -789,7 +839,7 @@ final class AIChatStore: ObservableObject {
         if dualDesignCompare {
             system += " The user wants a side-by-side JSON vs HTML design comparison."
             system += " You MUST call BOTH tools in this turn:"
-            system += " 1) propose_design_document with a full DesignDocument for pageID \(pageContext.pageID.uuidString);"
+            system += " 1) propose_design_document with Design IR v1 for pageID \(pageContext.pageID.uuidString). Use readable unique keys and flat nodes. Do not generate UUIDs or schemaVersion;"
             system += " 2) propose_design_html with standalone HTML/CSS for the same pageID and the same visual intent."
             system += " Keep layout, copy, and colors aligned so the previews can be compared."
             system += " DesignNode.type must be frame, text, rect, or instance only."
@@ -802,7 +852,7 @@ final class AIChatStore: ObservableObject {
                 system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageContext.pageID.uuidString)."
                 system += " Only call propose_design_document if the user explicitly asks to convert back to structured JSON."
             } else {
-                system += " When the user asks to edit the design canvas, call propose_design_document with a full DesignDocument for the same pageID \(pageContext.pageID.uuidString)."
+                system += " When the user asks to edit the design canvas, call propose_design_document with Design IR v1 for pageID \(pageContext.pageID.uuidString). Use readable unique keys and flat nodes. Do not generate UUIDs or schemaVersion."
                 system += " Prefer propose_design_document so the design stays editable in the inspector."
             system += " DesignNode.type must be frame, text, rect, or instance only; approximate arcs/circles/pies as rect with cornerRadius."
             system += " Use type instance only with a componentID that exists in document.components; otherwise use frame or rect (node.id is not a componentID)."
