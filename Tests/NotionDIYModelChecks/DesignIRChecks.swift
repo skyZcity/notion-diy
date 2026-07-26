@@ -14,6 +14,14 @@ func runDesignIRChecks() throws {
     try checkDesignIRRejectsVersionTypeMismatch()
     try checkDesignIRRejectsKindTypeMismatch()
     try checkDesignIRDeterministicDiagnosticOrdering()
+    try checkDesignIRRejectsResponsiveWrongType()
+    try checkDesignIRRejectsMixedNodeArray()
+    try checkDesignIRRejectsMixedChildrenArray()
+    try checkDesignIRRejectsMixedColorTokenArray()
+    try checkDesignIRRejectsMixedNumberTokenArray()
+    try checkDesignIRRejectsMixedComponentArray()
+    try checkDesignIRRejectsMixedVariantArray()
+    try checkDesignIRRejectsNonIntegralVersion()
 }
 
 private func checkRejectedOutcomeHasNoChangeSet() throws {
@@ -311,4 +319,186 @@ private func checkDesignIRDeterministicDiagnosticOrdering() throws {
             "Diagnostics should be sorted by path: \(diagnostics[i - 1].path) <= \(diagnostics[i].path)"
         )
     }
+}
+
+private func checkDesignIRRejectsResponsiveWrongType() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        { "key": "n1", "kind": "frame", "layout": { "x": 0, "y": 0, "width": 100, "height": 100 }, "responsive": "bad" }
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.nodes[0].responsive" },
+        "Should report type mismatch for responsive as string"
+    )
+}
+
+private func checkDesignIRRejectsMixedNodeArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        { "key": "n1", "kind": "frame", "layout": { "x": 0, "y": 0, "width": 100, "height": 100 } },
+        "bad-item"
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.nodes[1]" },
+        "Should report type mismatch for non-object in nodes array at index 1"
+    )
+}
+
+private func checkDesignIRRejectsMixedChildrenArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        { "key": "n1", "kind": "frame", "layout": { "x": 0, "y": 0, "width": 100, "height": 100 }, "children": ["ok", 42] }
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.nodes[0].children[1]" },
+        "Should report type mismatch for non-string in children at index 1"
+    )
+}
+
+private func checkDesignIRRejectsMixedColorTokenArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [],
+      "colorTokens": [
+        { "key": "bg", "name": "background", "color": "#FFF" },
+        42
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.colorTokens[1]" },
+        "Should report type mismatch for non-object in colorTokens at index 1"
+    )
+}
+
+private func checkDesignIRRejectsMixedNumberTokenArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [],
+      "numberTokens": [
+        { "key": "sm", "name": "space.sm", "value": 8 },
+        "bad"
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.numberTokens[1]" },
+        "Should report type mismatch for non-object in numberTokens at index 1"
+    )
+}
+
+private func checkDesignIRRejectsMixedComponentArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [],
+      "components": [
+        { "key": "btn", "name": "Button", "root": "btn-root" },
+        true
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.components[1]" },
+        "Should report type mismatch for non-object in components at index 1"
+    )
+}
+
+private func checkDesignIRRejectsMixedVariantArray() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [],
+      "components": [
+        { "key": "btn", "name": "Button", "root": "btn-root", "variants": [
+          { "key": "v1", "name": "Primary", "root": "v1-root" },
+          99
+        ]}
+      ]
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.components[0].variants[1]" },
+        "Should report type mismatch for non-object in variants at index 1"
+    )
+}
+
+private func checkDesignIRRejectsNonIntegralVersion() throws {
+    // version 1.5 should get typeMismatch (not integer)
+    let json = """
+    {
+      "version": 1.5,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Test",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": []
+    }
+    """
+    let data = json.data(using: .utf8)!
+    let diagnostics = DesignIRSchema.validateJSONObject(data)
+    try check(
+        diagnostics.contains { $0.code == "schema.typeMismatch" && $0.path == "$.version" },
+        "Non-integral version 1.5 should get typeMismatch"
+    )
+    try check(
+        !diagnostics.contains { $0.code == "schema.unsupportedVersion" },
+        "Non-integral version 1.5 should NOT get unsupportedVersion"
+    )
 }

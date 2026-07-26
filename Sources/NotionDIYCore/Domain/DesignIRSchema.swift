@@ -226,10 +226,11 @@ public enum DesignIRSchema {
     private static let variantKeys: Set<String> = ["key", "name", "root"]
     private static let variantRequired: Set<String> = ["key", "name", "root"]
 
-    // MARK: - Expected JSON types per field ("string", "number", "bool", "object", "array")
+    // MARK: - Expected JSON types per field
+    // "string", "number", "integer", "bool", "object", "array"
 
     private static let topLevelTypes: [String: String] = [
-        "version": "number", "pageID": "string", "name": "string",
+        "version": "integer", "pageID": "string", "name": "string",
         "viewport": "object", "root": "string", "nodes": "array",
         "colorTokens": "array", "numberTokens": "array", "components": "array"
     ]
@@ -310,14 +311,20 @@ public enum DesignIRSchema {
             }
         }
 
-        // Version special check
-        if let version = object["version"] as? Int, version != 1 {
-            diagnostics.append(DesignDecodeDiagnostic(
-                code: "schema.unsupportedVersion",
-                severity: .error,
-                path: "$.version",
-                message: "Unsupported version \(version); expected 1."
-            ))
+        // Version: integer constraint + unsupportedVersion
+        if let version = object["version"] {
+            if let intVersion = version as? Int {
+                if intVersion != 1 {
+                    diagnostics.append(DesignDecodeDiagnostic(
+                        code: "schema.unsupportedVersion",
+                        severity: .error,
+                        path: "$.version",
+                        message: "Unsupported version \(intVersion); expected 1."
+                    ))
+                }
+            } else if version is NSNumber && !isJSONBool(version) {
+                // Non-integral number (e.g. 1.5) — already caught by typeMismatch above
+            }
         }
 
         // Required fields
@@ -351,39 +358,74 @@ public enum DesignIRSchema {
             ))
         }
 
-        // Nodes array
-        if let nodes = object["nodes"] as? [[String: Any]] {
-            for (index, node) in nodes.enumerated() {
-                diagnostics.append(contentsOf: validateNode(node, at: index))
+        // Nodes array — iterate raw array to catch non-object items
+        if let rawNodes = object["nodes"] as? [Any] {
+            for (index, item) in rawNodes.enumerated() {
+                let itemPath = "$.nodes[\(index)]"
+                if let node = item as? [String: Any] {
+                    diagnostics.append(contentsOf: validateNode(node, at: index))
+                } else {
+                    diagnostics.append(typeMismatch(path: itemPath, expected: "object", value: item))
+                }
             }
         }
 
-        // Color tokens
-        if let tokens = object["colorTokens"] as? [[String: Any]] {
-            for (index, token) in tokens.enumerated() {
-                diagnostics.append(contentsOf: validateTypedObject(
-                    token, path: "$.colorTokens[\(index)]",
-                    allowedKeys: colorTokenKeys, requiredKeys: colorTokenRequired,
-                    typeMap: colorTokenTypes
-                ))
+        // Children inside nodes — iterate raw array
+        if let rawNodes = object["nodes"] as? [Any] {
+            for (index, item) in rawNodes.enumerated() {
+                guard let node = item as? [String: Any],
+                      let rawChildren = node["children"] as? [Any] else { continue }
+                for (cIndex, child) in rawChildren.enumerated() {
+                    if !(child is String) {
+                        diagnostics.append(typeMismatch(
+                            path: "$.nodes[\(index)].children[\(cIndex)]",
+                            expected: "string", value: child))
+                    }
+                }
             }
         }
 
-        // Number tokens
-        if let tokens = object["numberTokens"] as? [[String: Any]] {
-            for (index, token) in tokens.enumerated() {
-                diagnostics.append(contentsOf: validateTypedObject(
-                    token, path: "$.numberTokens[\(index)]",
-                    allowedKeys: numberTokenKeys, requiredKeys: numberTokenRequired,
-                    typeMap: numberTokenTypes
-                ))
+        // Color tokens — iterate raw array
+        if let rawTokens = object["colorTokens"] as? [Any] {
+            for (index, item) in rawTokens.enumerated() {
+                let itemPath = "$.colorTokens[\(index)]"
+                if let token = item as? [String: Any] {
+                    diagnostics.append(contentsOf: validateTypedObject(
+                        token, path: itemPath,
+                        allowedKeys: colorTokenKeys, requiredKeys: colorTokenRequired,
+                        typeMap: colorTokenTypes
+                    ))
+                } else {
+                    diagnostics.append(typeMismatch(path: itemPath, expected: "object", value: item))
+                }
             }
         }
 
-        // Components
-        if let components = object["components"] as? [[String: Any]] {
-            for (index, component) in components.enumerated() {
-                diagnostics.append(contentsOf: validateComponent(component, at: index))
+        // Number tokens — iterate raw array
+        if let rawTokens = object["numberTokens"] as? [Any] {
+            for (index, item) in rawTokens.enumerated() {
+                let itemPath = "$.numberTokens[\(index)]"
+                if let token = item as? [String: Any] {
+                    diagnostics.append(contentsOf: validateTypedObject(
+                        token, path: itemPath,
+                        allowedKeys: numberTokenKeys, requiredKeys: numberTokenRequired,
+                        typeMap: numberTokenTypes
+                    ))
+                } else {
+                    diagnostics.append(typeMismatch(path: itemPath, expected: "object", value: item))
+                }
+            }
+        }
+
+        // Components — iterate raw array
+        if let rawComponents = object["components"] as? [Any] {
+            for (index, item) in rawComponents.enumerated() {
+                let itemPath = "$.components[\(index)]"
+                if let component = item as? [String: Any] {
+                    diagnostics.append(contentsOf: validateComponent(component, at: index))
+                } else {
+                    diagnostics.append(typeMismatch(path: itemPath, expected: "object", value: item))
+                }
             }
         }
 
@@ -492,7 +534,7 @@ public enum DesignIRSchema {
             ))
         }
 
-        // Responsive
+        // Responsive — type check already done via nodeTypes; validate nested if object
         if let responsive = node["responsive"] as? [String: Any] {
             for key in responsive.keys.sorted() where !responsiveKeys.contains(key) {
                 diagnostics.append(DesignDecodeDiagnostic(
@@ -555,34 +597,38 @@ public enum DesignIRSchema {
             ))
         }
 
-        if let variants = component["variants"] as? [[String: Any]] {
-            for (vIndex, variant) in variants.enumerated() {
+        // Variants — iterate raw array to catch non-object items
+        if let rawVariants = component["variants"] as? [Any] {
+            for (vIndex, item) in rawVariants.enumerated() {
                 let vPath = "\(path).variants[\(vIndex)]"
-
-                for (key, expectedType) in variantTypes.sorted(by: { $0.key < $1.key }) {
-                    guard let value = variant[key] else { continue }
-                    if !matchesType(value, expected: expectedType) {
-                        diagnostics.append(typeMismatch(path: "\(vPath).\(key)", expected: expectedType, value: value))
+                if let variant = item as? [String: Any] {
+                    for (key, expectedType) in variantTypes.sorted(by: { $0.key < $1.key }) {
+                        guard let value = variant[key] else { continue }
+                        if !matchesType(value, expected: expectedType) {
+                            diagnostics.append(typeMismatch(path: "\(vPath).\(key)", expected: expectedType, value: value))
+                        }
                     }
-                }
 
-                for field in variantRequired.sorted() {
-                    if variant[field] == nil {
+                    for field in variantRequired.sorted() {
+                        if variant[field] == nil {
+                            diagnostics.append(DesignDecodeDiagnostic(
+                                code: "schema.missingField",
+                                severity: .error,
+                                path: "\(vPath).\(field)",
+                                message: "Missing required field '\(field)'."
+                            ))
+                        }
+                    }
+                    for key in variant.keys.sorted() where !variantKeys.contains(key) {
                         diagnostics.append(DesignDecodeDiagnostic(
-                            code: "schema.missingField",
+                            code: "schema.unknownField",
                             severity: .error,
-                            path: "\(vPath).\(field)",
-                            message: "Missing required field '\(field)'."
+                            path: "\(vPath).\(key)",
+                            message: "Unknown field '\(key)'."
                         ))
                     }
-                }
-                for key in variant.keys.sorted() where !variantKeys.contains(key) {
-                    diagnostics.append(DesignDecodeDiagnostic(
-                        code: "schema.unknownField",
-                        severity: .error,
-                        path: "\(vPath).\(key)",
-                        message: "Unknown field '\(key)'."
-                    ))
+                } else {
+                    diagnostics.append(typeMismatch(path: vPath, expected: "object", value: item))
                 }
             }
         }
@@ -642,12 +688,28 @@ public enum DesignIRSchema {
         return NSStringFromClass(cls) == "__NSCFBoolean"
     }
 
+    /// Check if an NSNumber holds an integral value (no fractional part).
+    private static func isIntegralNumber(_ value: Any) -> Bool {
+        guard let num = value as? NSNumber else { return false }
+        if isJSONBool(value) { return false }
+        // NSNumber stores the actual type in its objCType.
+        // 'c','C','s','S','i','I','l','L','q','Q' are integer types.
+        // 'f','d' are floating-point — check for fractional part.
+        let type = String(cString: num.objCType)
+        if "cCsSiIlLqQ".contains(type) { return true }
+        // For doubles/floats, check if the value has no fractional part
+        let doubleVal = num.doubleValue
+        return doubleVal.rounded(.towardZero) == doubleVal
+    }
+
     private static func matchesType(_ value: Any, expected: String) -> Bool {
         switch expected {
         case "string":
             return value is String
         case "number":
             return value is NSNumber && !isJSONBool(value)
+        case "integer":
+            return isIntegralNumber(value)
         case "bool":
             return isJSONBool(value)
         case "object":
@@ -672,6 +734,7 @@ public enum DesignIRSchema {
     private static func jsonTypeName(_ value: Any) -> String {
         if value is String { return "string" }
         if isJSONBool(value) { return "bool" }
+        if isIntegralNumber(value) { return "integer" }
         if value is NSNumber { return "number" }
         if value is [String: Any] { return "object" }
         if value is [Any] { return "array" }
