@@ -22,6 +22,21 @@ func runDesignIRChecks() throws {
     try checkDesignIRRejectsMixedComponentArray()
     try checkDesignIRRejectsMixedVariantArray()
     try checkDesignIRRejectsNonIntegralVersion()
+    // Task 3: compiler checks
+    try checkCompilerStrictOutcome()
+    try checkCompilerDeterministicIDs()
+    // Task 3: graph validation checks
+    try checkCompilerRejectsDuplicateKey()
+    try checkCompilerRejectsUnknownRoot()
+    try checkCompilerRejectsRootNotFrame()
+    try checkCompilerRejectsUnknownNode()
+    try checkCompilerRejectsMultipleParents()
+    try checkCompilerRejectsCycle()
+    try checkCompilerRejectsOrphanNode()
+    try checkCompilerRejectsInstanceReferenceMissing()
+    try checkCompilerRejectsUnknownComponent()
+    try checkCompilerRejectsUnknownVariant()
+    try checkCompilerRejectsComponentCycle()
 }
 
 private func checkRejectedOutcomeHasNoChangeSet() throws {
@@ -501,4 +516,217 @@ private func checkDesignIRRejectsNonIntegralVersion() throws {
         !diagnostics.contains { $0.code == "schema.unsupportedVersion" },
         "Non-integral version 1.5 should NOT get unsupportedVersion"
     )
+}
+
+// MARK: - Task 3: Compiler checks
+
+private func loadStrictIR() throws -> DesignIR {
+    let fixtureURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/design-ir-strict.json")
+    let json = try String(contentsOf: fixtureURL, encoding: .utf8)
+    let data = json.data(using: .utf8)!
+    return try JSONDecoder().decode(DesignIR.self, from: data)
+}
+
+private func checkCompilerStrictOutcome() throws {
+    let ir = try loadStrictIR()
+    let outcome = DesignIRCompiler.compile(ir)
+    try check(outcome.source == .designIR, "Compiled IR should report designIR source")
+    try check(outcome.disposition == .strict, "Strict IR should remain strict")
+    guard let changeSet = outcome.changeSet else {
+        throw CheckFailure(description: "Strict IR should compile")
+    }
+    try check(changeSet.document.root.type == .frame, "IR root should compile as frame")
+    try check(changeSet.document.root.children.first?.text == "Hello", "Text should be preserved")
+    try check(changeSet.document.schemaVersion == 12, "Compiler should emit schema 12")
+}
+
+private func checkCompilerDeterministicIDs() throws {
+    let ir = try loadStrictIR()
+    let outcome1 = DesignIRCompiler.compile(ir)
+    let outcome2 = DesignIRCompiler.compile(ir)
+    guard let cs1 = outcome1.changeSet, let cs2 = outcome2.changeSet else {
+        throw CheckFailure(description: "Both compiles should succeed")
+    }
+    try check(cs1.document.id == cs2.document.id, "Document IDs must be deterministic")
+    try check(
+        cs1.document.root.id == cs2.document.root.id,
+        "Root node IDs must be deterministic"
+    )
+    try check(
+        cs1.document.root.children.first?.id == cs2.document.root.children.first?.id,
+        "Child node IDs must be deterministic"
+    )
+}
+
+// MARK: - Graph validation checks
+
+private func compileIRWithNodes(
+    root: String,
+    nodes: [[String: Any]],
+    components: [[String: Any]] = []
+) -> DesignDecodeOutcome {
+    var dict: [String: Any] = [
+        "version": 1,
+        "pageID": "00000000-0000-0000-0000-00000000D201",
+        "name": "Test",
+        "viewport": ["width": 390, "height": 844],
+        "root": root,
+        "nodes": nodes,
+    ]
+    if !components.isEmpty {
+        dict["components"] = components
+    }
+    let data = try! JSONSerialization.data(withJSONObject: dict)
+    let ir = try! JSONDecoder().decode(DesignIR.self, from: data)
+    return DesignIRCompiler.compile(ir)
+}
+
+private func assertRejected(
+    _ outcome: DesignDecodeOutcome,
+    code: String,
+    label: String
+) throws {
+    try check(outcome.disposition == .rejected, "\(label): should be rejected")
+    try check(outcome.changeSet == nil, "\(label): rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == code },
+        "\(label): should have diagnostic \(code)"
+    )
+}
+
+private func checkCompilerRejectsDuplicateKey() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["n2"]],
+            ["key": "n2", "kind": "text", "text": "A", "layout": ["x": 0, "y": 0, "width": 50, "height": 20]],
+            ["key": "n2", "kind": "text", "text": "B", "layout": ["x": 0, "y": 20, "width": 50, "height": 20]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.duplicateKey", label: "Duplicate key")
+}
+
+private func checkCompilerRejectsUnknownRoot() throws {
+    let outcome = compileIRWithNodes(
+        root: "missing",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.unknownRoot", label: "Unknown root")
+}
+
+private func checkCompilerRejectsRootNotFrame() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "text", "text": "Hello", "layout": ["x": 0, "y": 0, "width": 100, "height": 100]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.rootNotFrame", label: "Root not frame")
+}
+
+private func checkCompilerRejectsUnknownNode() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["ghost"]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.unknownNode", label: "Unknown child node")
+}
+
+private func checkCompilerRejectsMultipleParents() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["n2", "n3"]],
+            ["key": "n2", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 50], "children": ["shared"]],
+            ["key": "n3", "kind": "frame", "layout": ["x": 0, "y": 50, "width": 100, "height": 50], "children": ["shared"]],
+            ["key": "shared", "kind": "text", "text": "X", "layout": ["x": 0, "y": 0, "width": 50, "height": 20]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.multipleParents", label: "Multiple parents")
+}
+
+private func checkCompilerRejectsCycle() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["n2"]],
+            ["key": "n2", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 50], "children": ["n1"]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.cycle", label: "Cycle")
+}
+
+private func checkCompilerRejectsOrphanNode() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100]],
+            ["key": "orphan", "kind": "text", "text": "Lost", "layout": ["x": 0, "y": 0, "width": 50, "height": 20]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.orphanNode", label: "Orphan node")
+}
+
+private func checkCompilerRejectsInstanceReferenceMissing() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["inst"]],
+            ["key": "inst", "kind": "instance", "layout": ["x": 0, "y": 0, "width": 100, "height": 100]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.instanceReferenceMissing", label: "Instance missing reference")
+}
+
+private func checkCompilerRejectsUnknownComponent() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["inst"]],
+            ["key": "inst", "kind": "instance", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "instance": ["component": "ghost"]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.unknownComponent", label: "Unknown component")
+}
+
+private func checkCompilerRejectsUnknownVariant() throws {
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["inst"]],
+            ["key": "inst", "kind": "instance", "layout": ["x": 0, "y": 0, "width": 100, "height": 100],
+             "instance": ["component": "btn", "variant": "ghost-v"]],
+            ["key": "btn-root", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 40]],
+        ],
+        components: [
+            ["key": "btn", "name": "Button", "root": "btn-root",
+             "variants": [["key": "primary", "name": "Primary", "root": "btn-root"]]],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.unknownVariant", label: "Unknown variant")
+}
+
+private func checkCompilerRejectsComponentCycle() throws {
+    // A component whose root contains an instance referencing itself creates a cycle.
+    let outcome = compileIRWithNodes(
+        root: "n1",
+        nodes: [
+            ["key": "n1", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 100], "children": ["inst"]],
+            ["key": "inst", "kind": "instance", "layout": ["x": 0, "y": 0, "width": 100, "height": 40],
+             "instance": ["component": "btn"]],
+            ["key": "btn-root", "kind": "frame", "layout": ["x": 0, "y": 0, "width": 100, "height": 40], "children": ["btn-inner"]],
+            ["key": "btn-inner", "kind": "instance", "layout": ["x": 0, "y": 0, "width": 100, "height": 40],
+             "instance": ["component": "btn"]],
+        ],
+        components: [
+            ["key": "btn", "name": "Button", "root": "btn-root"],
+        ]
+    )
+    try assertRejected(outcome, code: "graph.componentCycle", label: "Component cycle")
 }
