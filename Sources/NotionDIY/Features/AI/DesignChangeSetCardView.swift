@@ -197,11 +197,15 @@ struct DesignChangeSetCardView: View {
                 }
             }
         } label: {
-            Text(disclosureState.isExpanded
-                ? L10n.tr("ai.designChangeset.diagnostics.hide")
-                : L10n.tr("ai.designChangeset.diagnostics.count", pending.outcome.diagnostics.count))
-                .font(WorkspaceChrome.Typography.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: WorkspaceChrome.Spacing.xs) {
+                Text(disclosureState.isExpanded
+                    ? L10n.tr("ai.designChangeset.diagnostics.hide")
+                    : L10n.tr("ai.designChangeset.diagnostics.show"))
+                Text(L10n.tr("ai.designChangeset.diagnostics.count", pending.outcome.diagnostics.count))
+            }
+            .font(WorkspaceChrome.Typography.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
