@@ -1509,15 +1509,21 @@ private func checkAdversarialEscapedKeyNotClassified() throws {
 }
 
 private func checkAdversarialDamagedSuffixBracesNotClassified() throws {
-    // First object closes at depth 0 — classifier must stop there and not expose
-    // the "document" key inside the second trailing object.  Two top-level objects
-    // separated by a comma is invalid JSON, so JSONSerialization will reject it.
-    let json = #"{"pageID":"00000000-0000-0000-0000-00000000D201","document":{"name":"X"}},{"wrapper":{"document":1}}"#
+    // Prefix object has NO source-identifying keys (only pageID). The trailing
+    // second object contains wrapper.document — if the scanner leaks past the
+    // first `}` at depth 0 it would see "document" and misclassify as legacyDocument.
+    // Two top-level objects separated by a comma is invalid JSON.
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000D201"},{"wrapper":{"document":1}}"#
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
-    // The classifier sees the prefix keys and stops after the first `}` at depth 0.
-    try check(outcome.disposition == .rejected, "Two top-level objects should be rejected")
-    try check(outcome.source == .legacyDocument, "Prefix identifies legacyDocument; suffix keys must not leak")
-    try check(outcome.diagnostics.contains { $0.code == "json.invalid" }, "Two top-level objects → json.invalid")
+    try check(outcome.disposition == .rejected, "Two top-level objects must be rejected")
+    try check(
+        outcome.source == .unknown,
+        "Prefix has no source keys; suffix document must not leak — expected unknown, got \(outcome.source)"
+    )
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "Two top-level objects must produce json.invalid"
+    )
 }
 
 private func checkMalformedLegacySourceRetained() throws {
