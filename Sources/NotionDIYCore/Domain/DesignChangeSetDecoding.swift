@@ -1,6 +1,150 @@
 import Foundation
 
 public enum DesignChangeSetDecoding {
+    private enum DiagnosticCode {
+        static let truncated = "json.truncated"
+        static let invalid = "json.invalid"
+        static let unsupported = "input.unsupported"
+    }
+
+    public static func decodeOutcome(fromArgumentsJSON json: String) -> DesignDecodeOutcome {
+        let sanitized = sanitizeJSONInput(json)
+
+        guard !sanitized.isEmpty else {
+            return .rejected(
+                source: .unknown,
+                diagnostics: [
+                    DesignDecodeDiagnostic(
+                        code: DiagnosticCode.truncated,
+                        severity: .error,
+                        path: "$",
+                        message: "The JSON input is empty."
+                    )
+                ]
+            )
+        }
+
+        guard let firstNonWhitespace = sanitized.unicodeScalars.first(where: {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+        }), firstNonWhitespace == "{" else {
+            return .rejected(
+                source: .unknown,
+                diagnostics: [
+                    DesignDecodeDiagnostic(
+                        code: DiagnosticCode.unsupported,
+                        severity: .error,
+                        path: "$",
+                        message: "Input is not a JSON object."
+                    )
+                ]
+            )
+        }
+
+        let balanced = isBalancedJSONObject(sanitized)
+        if !balanced {
+            return .rejected(
+                source: .unknown,
+                diagnostics: [
+                    DesignDecodeDiagnostic(
+                        code: DiagnosticCode.truncated,
+                        severity: .error,
+                        path: "$",
+                        message: "The JSON input is truncated."
+                    )
+                ]
+            )
+        }
+
+        guard let data = sanitized.data(using: .utf8) else {
+            return .rejected(
+                source: .unknown,
+                diagnostics: [
+                    DesignDecodeDiagnostic(
+                        code: DiagnosticCode.invalid,
+                        severity: .error,
+                        path: "$",
+                        message: "Input could not be encoded as UTF-8."
+                    )
+                ]
+            )
+        }
+
+        guard (try? JSONSerialization.jsonObject(with: data)) != nil else {
+            return .rejected(
+                source: .unknown,
+                diagnostics: [
+                    DesignDecodeDiagnostic(
+                        code: DiagnosticCode.invalid,
+                        severity: .error,
+                        path: "$",
+                        message: "Input is not valid JSON."
+                    )
+                ]
+            )
+        }
+
+        return DesignDecodeOutcome(
+            source: .unknown,
+            disposition: .strict,
+            changeSet: nil,
+            diagnostics: [],
+            metrics: DesignDecodeMetrics(
+                nodeCount: 0,
+                normalizationCount: 0,
+                recoveryCount: 0,
+                errorCount: 0
+            )
+        )
+    }
+
+    private static func sanitizeJSONInput(_ json: String) -> String {
+        var result = json
+        // Strip BOM
+        if result.unicodeScalars.first == "\u{FEFF}" {
+            result = String(result.unicodeScalars.dropFirst())
+        }
+        // Strip NUL characters
+        result = result.replacingOccurrences(of: "\u{0000}", with: "")
+        // Strip outer whitespace
+        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result
+    }
+
+    private static func isBalancedJSONObject(_ json: String) -> Bool {
+        var depth = 0
+        var inString = false
+        var escaped = false
+
+        for scalar in json.unicodeScalars {
+            if escaped {
+                escaped = false
+                continue
+            }
+            if scalar == "\\" {
+                if inString {
+                    escaped = true
+                }
+                continue
+            }
+            if scalar == "\"" {
+                inString.toggle()
+                continue
+            }
+            if inString {
+                continue
+            }
+            if scalar == "{" {
+                depth += 1
+            } else if scalar == "}" {
+                depth -= 1
+                if depth == 0 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     public static func decode(fromArgumentsJSON json: String) throws -> DesignChangeSet {
         guard json.data(using: .utf8) != nil else {
             throw DesignChangeSetDecodeError.invalidArgumentsUTF8
