@@ -513,6 +513,22 @@ func checkProposeDesignDocumentToolDefinition() throws {
         tool.description.contains("Design IR"),
         "Tool description should mention Design IR"
     )
+    // IR schema terms in the tool description — prevents prompt/contract regressions
+    let desc = tool.description
+    try check(desc.contains("kind text"), "Description must reference kind text for copy nodes")
+    try check(desc.contains("typography"), "Description must reference typography for text styling")
+    try check(desc.contains("instance.component"), "Description must reference instance.component")
+    try check(desc.contains("instance.variant"), "Description must reference instance.variant")
+    try check(desc.contains("components[].key"), "Description must reference components[].key")
+    try check(desc.contains("readable"), "Description must mention readable keys")
+    try check(
+        desc.contains("schemaVersion") && desc.contains("not"),
+        "Description must tell model not to generate schemaVersion"
+    )
+    try check(
+        desc.contains("UUID") && desc.contains("not"),
+        "Description must tell model not to generate UUIDs"
+    )
     let schema = tool.parametersJSONSchema
     try check(schema.contains("\"pageID\""), "Schema should require pageID")
     try check(schema.contains(#""version""#), "Design tool should require IR version")

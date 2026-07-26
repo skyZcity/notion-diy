@@ -119,7 +119,7 @@ public struct AIToolDefinition: Equatable, Sendable {
 
     public static let proposeDesignDocument = AIToolDefinition(
         name: "propose_design_document",
-        description: "Propose editable Design IR v1 for the current page. Use readable keys; do not generate UUIDs or schemaVersion. Every visible copy node must use kind text and provide text.",
+        description: "Propose editable Design IR v1 for the current page. Use readable unique keys, flat nodes; do not generate UUIDs or schemaVersion. node.kind must be frame, text, rect, or instance. Every visible copy node must use kind text with a text string and typography.* (fontSize, fontWeight, textAlign, fontFamily). Use kind instance only with instance.component matching a components[].key; optional instance.variant matches a variant key from that component's variants[].key.",
         parametersJSONSchema: DesignIRSchema.parametersJSONSchema
     )
 
