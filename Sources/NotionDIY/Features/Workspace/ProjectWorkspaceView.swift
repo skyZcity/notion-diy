@@ -307,7 +307,21 @@ private struct OpenedProjectWorkspaceView: View {
             DesignPreviewPane(
                 store: store,
                 chatStore: chatStore,
-                previewDeviceState: previewDeviceState
+                previewDeviceState: previewDeviceState,
+                isUtilityDrawerPresented: Binding(
+                    get: { layout.isPreviewUtilityVisible },
+                    set: { presented in
+                        if presented {
+                            layout.showPreviewUtility(layout.previewUtilitySection)
+                        } else {
+                            layout.closePreviewUtility()
+                        }
+                    }
+                ),
+                utilitySection: Binding(
+                    get: { layout.previewUtilitySection },
+                    set: { layout.showPreviewUtility($0) }
+                )
             )
             .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
             .padding(WorkspaceChrome.Spacing.sm)
