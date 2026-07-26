@@ -39,32 +39,24 @@ struct BlockEditorView: View {
     @ObservedObject var controller: BlockEditorController
 
     var body: some View {
-        Group {
-            if store.selectedPageIsDatabase {
-                GlassPanel {
+        WorkspacePane(surface: .content) {
+            Group {
+                if store.selectedPageIsDatabase {
                     DatabaseTableView(store: store)
-                }
-            } else if let pageID = store.selectedPageID, let issue = store.selectedPageIssue {
-                BlockStructurePreview(
-                    pageID: pageID,
-                    pageTitle: store.selectedPageTitle,
-                    document: nil,
-                    issue: issue
-                )
-            } else {
-                GlassPanel {
-                    Group {
-                        if let document = store.selectedPageDocument {
-                            editorContent(for: document)
-                        } else if store.selectedPageID != nil {
-                            emptyHint(L10n.tr("editor.noDocument"))
-                        } else {
-                            emptyHint(L10n.tr("editor.selectPage"))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else if let pageID = store.selectedPageID, let issue = store.selectedPageIssue {
+                    BlockStructurePreview(
+                        pageID: pageID,
+                        pageTitle: store.selectedPageTitle,
+                        document: nil,
+                        issue: issue
+                    )
+                } else if let document = store.selectedPageDocument {
+                    editorContent(for: document)
+                } else {
+                    editorEmptyState
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .focusedSceneValue(
             \.blockEditorCommands,
@@ -117,7 +109,7 @@ struct BlockEditorView: View {
         }()
 
         ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.sm) {
                 header
 
                 BlockEditorBlockList(
@@ -153,26 +145,29 @@ struct BlockEditorView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(store.selectedPageTitle ?? "页面")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-            Text(L10n.tr("editor.subtitle"))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+        PaneHeader(
+            title: store.selectedPageTitle ?? L10n.tr("workspace.pane.editor"),
+            subtitle: L10n.tr("editor.subtitle")
+        ) {
+            EmptyView()
         }
-        .padding(.bottom, 4)
     }
 
-    private func emptyHint(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("editor.subtitle"))
-                .font(.title3.weight(.semibold))
-            Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+    private var editorEmptyState: some View {
+        let hasSelectedPage = store.selectedPageID != nil
+        let message = hasSelectedPage
+            ? L10n.tr("editor.noDocument")
+            : L10n.tr("editor.selectPage")
+
+        return VStack(spacing: WorkspaceChrome.Spacing.md) {
+            StatusBanner(message: message, tone: .info)
+                .padding(.horizontal, WorkspaceChrome.Spacing.md)
+                .padding(.top, WorkspaceChrome.Spacing.md)
+
+            WorkspaceEmptyState(
+                systemImage: hasSelectedPage ? "doc.questionmark" : "sidebar.left",
+                title: L10n.tr("workspace.pane.editor")
+            )
         }
     }
 
@@ -364,7 +359,13 @@ private struct BlockEditorBlockList: View {
             WorkspaceScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if rows.isEmpty {
-                        emptyPageState
+                        WorkspaceEmptyState(
+                            systemImage: "text.badge.plus",
+                            title: L10n.tr("workspace.pane.editor"),
+                            message: L10n.tr("editor.empty"),
+                            actionTitle: L10n.tr("editor.createFirst"),
+                            action: onCreateFirst
+                        )
                     }
 
                     ForEach(rows) { row in
@@ -428,20 +429,6 @@ private struct BlockEditorBlockList: View {
         }
     }
 
-    private var emptyPageState: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("editor.empty"))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            Button(L10n.tr("editor.createFirst"), action: onCreateFirst)
-                .buttonStyle(.borderedProminent)
-        }
-        .padding(.top, 8)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onCreateFirst)
-    }
 }
 
 struct FlattenedEditorBlock: Identifiable {

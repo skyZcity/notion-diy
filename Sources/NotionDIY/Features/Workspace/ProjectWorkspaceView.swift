@@ -301,11 +301,8 @@ private struct OpenedProjectWorkspaceView: View {
     }
 
     private var editorPane: some View {
-        WorkspacePane(surface: .content) {
-            BlockEditorView(store: store, controller: editorController)
-                .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-                .padding(WorkspaceChrome.Spacing.sm)
-        }
+        BlockEditorView(store: store, controller: editorController)
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var previewPane: some View {
