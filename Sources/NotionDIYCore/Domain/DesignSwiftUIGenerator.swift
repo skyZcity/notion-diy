@@ -72,17 +72,55 @@ public enum DesignSwiftUIGenerator {
     private static func emitText(_ node: DesignNode, indent: String) -> [String] {
         let content = escapeSwiftString(node.text ?? "")
         let fontSize = node.fontSize ?? 16
+        let weight = swiftFontWeight(node.fontWeight)
         var lines = [
             "\(indent)Text(\"\(content)\")",
-            "\(indent)    .font(.system(size: \(formatNumber(fontSize))))",
+            "\(indent)    .font(.system(size: \(formatNumber(fontSize)), weight: \(weight)))",
         ]
         if let fill = node.fill {
             lines.append("\(indent)    .foregroundStyle(\(swiftColorExpression(fill)))")
         }
-        lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)), alignment: .topLeading)")
+        if let align = node.textAlign {
+            lines.append("\(indent)    .multilineTextAlignment(\(swiftTextAlignment(align)))")
+        }
+        let frameAlignment = swiftFrameAlignment(node.textAlign)
+        lines.append("\(indent)    .frame(width: \(formatNumber(node.width)), height: \(formatNumber(node.height)), alignment: \(frameAlignment))")
         lines.append(contentsOf: appendOpacityAndStrokeModifiers(node, indent: indent + "    ", strokeAsBorder: false))
         lines.append("\(indent)    .offset(x: \(formatNumber(node.x)), y: \(formatNumber(node.y)))")
         return lines
+    }
+
+    private static func swiftFontWeight(_ raw: String?) -> String {
+        guard let raw else { return ".regular" }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "100", "ultralight": return ".ultraLight"
+        case "200", "thin": return ".thin"
+        case "300", "light": return ".light"
+        case "400", "normal", "regular": return ".regular"
+        case "500", "medium": return ".medium"
+        case "600", "semibold": return ".semibold"
+        case "700", "bold": return ".bold"
+        case "800", "heavy": return ".heavy"
+        case "900", "black": return ".black"
+        default: return ".regular"
+        }
+    }
+
+    private static func swiftTextAlignment(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "center", "centre", "middle": return ".center"
+        case "right", "end": return ".trailing"
+        case "justify": return ".leading"
+        default: return ".leading"
+        }
+    }
+
+    private static func swiftFrameAlignment(_ raw: String?) -> String {
+        switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "center", "centre", "middle": return ".center"
+        case "right", "end": return ".trailing"
+        default: return ".topLeading"
+        }
     }
 
     private static func appendOpacityAndStrokeModifiers(

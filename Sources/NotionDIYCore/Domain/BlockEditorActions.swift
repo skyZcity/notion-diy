@@ -11,6 +11,7 @@ public enum SlashBlockKind: String, Sendable, CaseIterable, Equatable {
     case quote
     case code
     case designTask
+    case designAnnotation
     case prototypeReference
 }
 
@@ -79,6 +80,11 @@ public enum SlashCatalog {
             aliases: ["design", "design task", "ai", "设计任务"]
         ),
         SlashCatalogItem(
+            kind: .designAnnotation,
+            titleKey: "slash.designAnnotation",
+            aliases: ["annotation", "annotate", "note", "标注", "红线"]
+        ),
+        SlashCatalogItem(
             kind: .prototypeReference,
             titleKey: "slash.prototypeReference",
             aliases: ["prototype", "reference", "原型", "引用原型"]
@@ -123,6 +129,8 @@ public enum SlashCatalog {
             return isChinese ? "代码" : "Code"
         case .designTask:
             return isChinese ? "设计任务" : "Design task"
+        case .designAnnotation:
+            return isChinese ? "设计标注" : "Design annotation"
         case .prototypeReference:
             return isChinese ? "原型引用" : "Prototype reference"
         }
@@ -170,7 +178,7 @@ public enum BlockEditorActions {
         switch kind {
         case .paragraph, .heading1, .heading2, .heading3, .bulleted, .numbered, .task, .quote:
             return true
-        case .code, .designTask, .prototypeReference:
+        case .code, .designTask, .designAnnotation, .prototypeReference:
             return false
         }
     }
@@ -209,6 +217,8 @@ public enum BlockEditorActions {
             return .code(language: nil, text: richText.plain)
         case .designTask:
             return .designTask(prompt: richText.plain)
+        case .designAnnotation:
+            return .designAnnotation(text: richText.plain, targetNodeID: nil)
         case .prototypeReference:
             return .prototypeReference(designDocumentID: prototypeID, isResolved: false)
         }

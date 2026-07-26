@@ -15,10 +15,19 @@ final class ProjectWorkspaceStore: ObservableObject {
     @Published private(set) var searchIndex = SearchIndex.build(pages: [])
     @Published var isSearchPalettePresented = false
     @Published var pendingFocusBlockID: UUID?
+    @Published var isPageOverviewPresented = false
+    @Published var canvasSelectedNodeID: UUID?
+    @Published var designAnnotationHighlights: [DesignAnnotationHighlight] = []
 
     private let autosave: ProjectAutosaveController
     private var saveStatusMonitor: Task<Void, Never>?
     private var designUndoCoalesce = DesignUndoCoalesceState()
+
+    struct DesignAnnotationHighlight: Equatable, Identifiable {
+        var id: UUID { nodeID }
+        let nodeID: UUID
+        let label: String
+    }
 
     var projectTitle: String {
         session.state.manifest.title
@@ -156,6 +165,67 @@ final class ProjectWorkspaceStore: ObservableObject {
         isSearchPalettePresented = false
     }
 
+    func openPageOverview() {
+        isPageOverviewPresented = true
+    }
+
+    func closePageOverview() {
+        isPageOverviewPresented = false
+    }
+
+    func selectPageFromOverview(_ id: UUID) {
+        selectPage(id)
+        closePageOverview()
+    }
+
+    var pageOverviewItems: [PageOverviewItem] {
+        PageOverviewProjection.items(from: session.state)
+    }
+
+    func pageAnnotations(for pageID: UUID) -> [(text: String, targetNodeID: UUID?)] {
+        guard let document = session.state.pageDocuments[pageID] else { return [] }
+        return Self.collectAnnotations(from: document.blocks)
+    }
+
+    func setCanvasSelectedNodeID(_ nodeID: UUID?) {
+        canvasSelectedNodeID = nodeID
+    }
+
+    func syncAnnotationHighlights(focusedBlockID: UUID?) {
+        guard let focusedBlockID,
+              let document = selectedPageDocument,
+              let block = Self.findBlock(id: focusedBlockID, in: document.blocks),
+              case let .designAnnotation(text, targetNodeID) = block.content,
+              let targetNodeID
+        else {
+            designAnnotationHighlights = []
+            return
+        }
+        designAnnotationHighlights = [
+            DesignAnnotationHighlight(nodeID: targetNodeID, label: text)
+        ]
+    }
+
+    func linkFocusedAnnotationToSelectedCanvasNode(_ blockID: UUID) {
+        guard let nodeID = canvasSelectedNodeID,
+              let pageID = selectedPageID,
+              let document = selectedPageDocument,
+              let block = Self.findBlock(id: blockID, in: document.blocks),
+              case let .designAnnotation(text, _) = block.content
+        else {
+            return
+        }
+        apply {
+            BlockCommands.updateBlockContent(
+                pageID: pageID,
+                blockID: blockID,
+                content: .designAnnotation(text: text, targetNodeID: nodeID),
+                in: &$0
+            )
+        }
+        syncAnnotationHighlights(focusedBlockID: blockID)
+    }
+
     func selectSearchHit(_ hit: SearchHit) {
         pendingFocusBlockID = hit.blockID
         selectPage(hit.pageID)
@@ -170,6 +240,8 @@ final class ProjectWorkspaceStore: ObservableObject {
 
     func selectPage(_ id: UUID?) {
         selectedPageID = id
+        designAnnotationHighlights = []
+        canvasSelectedNodeID = nil
     }
 
     func createSiblingPage(title: String = "未命名页面") {
@@ -1057,6 +1129,100 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
+    @discardableResult
+    func groupDesignNodes(ids: Set<UUID>) -> UUID? {
+        guard let designID = selectedPageDesignID,
+              let pageID = selectedPageID
+        else { return nil }
+        var coalesce = designUndoCoalesce
+        var groupID: UUID?
+        let library = session.state.componentLibraryDocuments.values.map(\.asComponent)
+        let result = apply(
+            { state in
+                DesignLocalEditor.replaceDocument(
+                    designID: designID,
+                    pageID: pageID,
+                    coalesce: &coalesce,
+                    library: library,
+                    in: &state
+                ) { document in
+                    switch DesignTreeEditing.groupNodes(ids: ids, in: &document) {
+                    case .success(let id):
+                        groupID = id
+                        return true
+                    case .failure:
+                        return false
+                    }
+                }
+            },
+            dirtyDesignIDs: [designID]
+        )
+        if result.succeeded {
+            designUndoCoalesce = coalesce
+        }
+        return result.succeeded ? groupID : nil
+    }
+
+    @discardableResult
+    func ungroupDesignNode(id: UUID) -> Bool {
+        guard let designID = selectedPageDesignID,
+              let pageID = selectedPageID
+        else { return false }
+        var coalesce = designUndoCoalesce
+        let library = session.state.componentLibraryDocuments.values.map(\.asComponent)
+        let result = apply(
+            { state in
+                DesignLocalEditor.replaceDocument(
+                    designID: designID,
+                    pageID: pageID,
+                    coalesce: &coalesce,
+                    library: library,
+                    in: &state
+                ) { document in
+                    if case .success = DesignTreeEditing.ungroupFrame(id: id, in: &document) {
+                        return true
+                    }
+                    return false
+                }
+            },
+            dirtyDesignIDs: [designID]
+        )
+        if result.succeeded {
+            designUndoCoalesce = coalesce
+        }
+        return result.succeeded
+    }
+
+    @discardableResult
+    func deleteDesignNodes(ids: Set<UUID>) -> Bool {
+        guard let designID = selectedPageDesignID,
+              let pageID = selectedPageID
+        else { return false }
+        var coalesce = designUndoCoalesce
+        let library = session.state.componentLibraryDocuments.values.map(\.asComponent)
+        let result = apply(
+            { state in
+                DesignLocalEditor.replaceDocument(
+                    designID: designID,
+                    pageID: pageID,
+                    coalesce: &coalesce,
+                    library: library,
+                    in: &state
+                ) { document in
+                    if case .success = DesignTreeEditing.removeNodes(ids: ids, from: &document) {
+                        return true
+                    }
+                    return false
+                }
+            },
+            dirtyDesignIDs: [designID]
+        )
+        if result.succeeded {
+            designUndoCoalesce = coalesce
+        }
+        return result.succeeded
+    }
+
     func upsertDesignToken(name: String, color: String, tokenID: UUID? = nil) {
         guard let designID = selectedPageDesignID else { return }
         apply(
@@ -1462,6 +1628,41 @@ final class ProjectWorkspaceStore: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func applyDesignHTMLChangeSet(_ changeSet: DesignHTMLChangeSet) -> Bool {
+        guard selectedPageID == changeSet.pageID else { return false }
+        let previousID = selectedPageDesignID
+        let result = apply(
+            { DesignHTMLChangeSetApplier.apply(changeSet, in: &$0) },
+            dirtyDesignIDs: []
+        )
+        guard result.succeeded else { return false }
+        designUndoCoalesce.clear()
+        var dirty: Set<UUID> = []
+        if let previousID { dirty.insert(previousID) }
+        if let actualID = session.state.manifest.pages
+            .first(where: { $0.id == changeSet.pageID })?.designID
+        {
+            dirty.insert(actualID)
+        }
+        if !dirty.isEmpty {
+            session.markDesignsDirty(dirty)
+        }
+        return true
+    }
+
+    func htmlDesignForSelectedPage() -> DesignHTMLDocument? {
+        guard let page = session.state.manifest.pages.first(where: { $0.id == selectedPageID }),
+              page.designKind == .html,
+              let designID = page.designID
+        else { return nil }
+        return session.state.htmlDesignDocuments[designID]
+    }
+
+    func selectedPageDesignKind() -> PageDesignKind {
+        session.state.manifest.pages.first(where: { $0.id == selectedPageID })?.designKind ?? .none
+    }
+
     func undoDesignChange() {
         guard let entry = session.state.designUndoStack.last else { return }
         var dirtyDesignIDs: Set<UUID> = [entry.boundDesignID]
@@ -1667,6 +1868,19 @@ final class ProjectWorkspaceStore: ObservableObject {
         content.plainString
     }
 
+    private static func collectAnnotations(
+        from blocks: [Block]
+    ) -> [(text: String, targetNodeID: UUID?)] {
+        var result: [(text: String, targetNodeID: UUID?)] = []
+        for block in blocks {
+            if case let .designAnnotation(text, targetNodeID) = block.content {
+                result.append((text, targetNodeID))
+            }
+            result.append(contentsOf: collectAnnotations(from: block.children))
+        }
+        return result
+    }
+
     private static func replacingRichText(in content: BlockContent, with richText: RichText) -> BlockContent {
         switch content {
         case .paragraph:
@@ -1685,6 +1899,8 @@ final class ProjectWorkspaceStore: ObservableObject {
             return .code(language: language, text: richText.plain)
         case .designTask:
             return .designTask(prompt: richText.plain)
+        case .designAnnotation(_, let targetNodeID):
+            return .designAnnotation(text: richText.plain, targetNodeID: targetNodeID)
         case .prototypeReference(let designDocumentID, let isResolved):
             return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
         }

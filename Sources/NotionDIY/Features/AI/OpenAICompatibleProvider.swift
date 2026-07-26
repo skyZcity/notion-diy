@@ -8,7 +8,9 @@ struct OpenAICompatibleProvider: AIProvider {
     func streamChat(
         messages: [AIChatMessage],
         configuration: AIProviderConfiguration,
-        apiKey: String
+        apiKey: String,
+        tools: [AIToolDefinition]?,
+        sessionLog: AIStreamSessionLog?
     ) -> AsyncThrowingStream<AIStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             guard !apiKey.isEmpty else {
@@ -26,13 +28,19 @@ struct OpenAICompatibleProvider: AIProvider {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": configuration.model,
                 "stream": true,
                 "messages": messages.map { ["role": $0.role.rawValue, "content": $0.content] }
             ]
+            if let tools, !tools.isEmpty {
+                body["tools"] = tools.map { toolPayload(from: $0) }
+            }
+
+            let requestBodyData: Data
             do {
-                request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                requestBodyData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+                request.httpBody = requestBodyData
             } catch {
                 continuation.finish(throwing: AIProviderError.decoding)
                 return
@@ -42,30 +50,42 @@ struct OpenAICompatibleProvider: AIProvider {
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
                     if let http = response as? HTTPURLResponse, !(200 ... 299).contains(http.statusCode) {
+                        sessionLog?.setHTTPStatus(http.statusCode)
                         var errBody = ""
                         for try await line in bytes.lines {
                             errBody += line
+                            sessionLog?.appendRawLine(line)
                         }
+                        let clipped = String(errBody.prefix(500))
+                        sessionLog?.setErrorSummary("HTTP \(http.statusCode)")
                         continuation.finish(
                             throwing: AIProviderError.httpStatus(
                                 http.statusCode,
-                                body: String(errBody.prefix(500))
+                                body: clipped.isEmpty ? nil : clipped
                             )
                         )
                         return
                     }
+
+                    var parseState = SSEParseState()
                     for try await line in bytes.lines {
                         try Task.checkCancellation()
-                        for event in OpenAICompatibleSSEParser.events(fromLine: line) {
+                        sessionLog?.appendRawLine(line)
+                        for event in OpenAICompatibleSSEParser.events(fromLine: line, state: &parseState) {
                             continuation.yield(event)
                         }
                     }
                     continuation.finish()
                 } catch is CancellationError {
+                    sessionLog?.setErrorSummary("cancelled")
                     continuation.finish(throwing: AIProviderError.cancelled)
                 } catch let error as AIProviderError {
+                    if case .cancelled = error {
+                        sessionLog?.setErrorSummary("cancelled")
+                    }
                     continuation.finish(throwing: error)
                 } catch {
+                    sessionLog?.setErrorSummary(error.localizedDescription)
                     continuation.finish(throwing: AIProviderError.transport(error.localizedDescription))
                 }
             }

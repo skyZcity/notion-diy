@@ -44,7 +44,10 @@ public enum RichTextCodec {
         )
         let result = NSMutableAttributedString(
             string: display.plain,
-            attributes: [.font: baseFont]
+            attributes: [
+                .font: baseFont,
+                .foregroundColor: NSColor.labelColor
+            ]
         )
         let length = result.length
         var snapshotIndexByPageID: [UUID: Int] = [:]
@@ -316,7 +319,10 @@ public enum RichTextCodec {
             font = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular)
         }
 
-        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.labelColor
+        ]
         if marks.contains(.code) {
             attributes[.backgroundColor] = codeBackgroundColor
         }

@@ -32,7 +32,8 @@ let package = Package(
         .executableTarget(
             name: "NotionDIYModelChecks",
             dependencies: ["NotionDIYCore", "NotionDIYEditor"],
-            path: "Tests/NotionDIYModelChecks"
+            path: "Tests/NotionDIYModelChecks",
+            exclude: ["Fixtures"]
         )
     ]
 )

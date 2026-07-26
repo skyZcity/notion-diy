@@ -62,7 +62,7 @@ public enum DesignReactGenerator {
             "\(indent)    height: \(formatNumber(node.height)),",
         ]
         if let fill = node.fill {
-            lines.append("\(indent)    backgroundColor: \"\(escapeJSString(fill))\",")
+            lines.append(reactBackgroundStyle(fill, indent: indent + "    "))
         }
         if let radius = node.cornerRadius, radius > 0 {
             lines.append("\(indent)    borderRadius: \(formatNumber(radius)),")
@@ -88,7 +88,7 @@ public enum DesignReactGenerator {
             "\(indent)    height: \(formatNumber(node.height)),",
         ]
         if let fill = node.fill {
-            lines.append("\(indent)    backgroundColor: \"\(escapeJSString(fill))\",")
+            lines.append(reactBackgroundStyle(fill, indent: indent + "    "))
         }
         if let radius = node.cornerRadius, radius > 0 {
             lines.append("\(indent)    borderRadius: \(formatNumber(radius)),")
@@ -112,6 +112,20 @@ public enum DesignReactGenerator {
             "\(indent)    height: \(formatNumber(node.height)),",
             "\(indent)    fontSize: \(formatNumber(fontSize)),",
         ]
+        if let weight = node.fontWeight, !weight.isEmpty {
+            lines.append("\(indent)    fontWeight: \"\(escapeJSString(weight))\",")
+        }
+        if let family = node.fontFamily, !family.isEmpty {
+            lines.append("\(indent)    fontFamily: \"\(escapeJSString(family))\",")
+        }
+        if let align = node.textAlign, !align.isEmpty {
+            lines.append("\(indent)    textAlign: \"\(escapeJSString(align))\",")
+            if align == "center" {
+                lines.append("\(indent)    display: \"flex\",")
+                lines.append("\(indent)    alignItems: \"center\",")
+                lines.append("\(indent)    justifyContent: \"center\",")
+            }
+        }
         if let fill = node.fill {
             lines.append("\(indent)    color: \"\(escapeJSString(fill))\",")
         }
@@ -141,6 +155,9 @@ public enum DesignReactGenerator {
     private static func reactBackgroundStyle(_ fill: String?, indent: String) -> String {
         guard let fill, !fill.isEmpty else {
             return "\(indent)backgroundColor: \"transparent\","
+        }
+        if fill.range(of: "gradient(", options: .caseInsensitive) != nil {
+            return "\(indent)background: \"\(escapeJSString(fill))\","
         }
         return "\(indent)backgroundColor: \"\(escapeJSString(fill))\","
     }

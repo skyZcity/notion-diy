@@ -89,7 +89,7 @@ struct SearchPalette: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollViewReader { proxy in
-                ScrollView {
+                WorkspaceScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(hits.enumerated()), id: \.offset) { index, hit in
                             hitRow(index: index, hit: hit)

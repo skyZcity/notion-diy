@@ -5,23 +5,31 @@ public struct MockAIProvider: AIProvider {
     public var delayNanoseconds: UInt64
     public var errorToThrow: AIProviderError?
     public var toolCompletionResult: AIToolCompletionResult?
+    public var streamToolCallDeltas: [ToolCallStreamDelta]
+    public var streamFinishInfo: StreamFinishInfo
 
     public init(
         deltas: [String],
         delayNanoseconds: UInt64 = 0,
         errorToThrow: AIProviderError? = nil,
-        toolCompletionResult: AIToolCompletionResult? = nil
+        toolCompletionResult: AIToolCompletionResult? = nil,
+        streamToolCallDeltas: [ToolCallStreamDelta] = [],
+        streamFinishInfo: StreamFinishInfo = StreamFinishInfo()
     ) {
         self.deltas = deltas
         self.delayNanoseconds = delayNanoseconds
         self.errorToThrow = errorToThrow
         self.toolCompletionResult = toolCompletionResult
+        self.streamToolCallDeltas = streamToolCallDeltas
+        self.streamFinishInfo = streamFinishInfo
     }
 
     public func streamChat(
         messages: [AIChatMessage],
         configuration: AIProviderConfiguration,
-        apiKey: String
+        apiKey: String,
+        tools: [AIToolDefinition]?,
+        sessionLog: AIStreamSessionLog?
     ) -> AsyncThrowingStream<AIStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             if apiKey.isEmpty {
@@ -37,9 +45,36 @@ public struct MockAIProvider: AIProvider {
                     if delayNanoseconds > 0 {
                         try? await Task.sleep(nanoseconds: delayNanoseconds)
                     }
-                    continuation.yield(.delta(delta))
+                    continuation.yield(.contentDelta(delta))
+                    sessionLog?.appendRawLine("data: {\"choices\":[{\"delta\":{\"content\":\"\(delta)\"}}]}")
                 }
-                continuation.yield(.finished)
+
+                if tools != nil, !streamToolCallDeltas.isEmpty {
+                    for toolDelta in streamToolCallDeltas {
+                        continuation.yield(.toolCallDelta(toolDelta))
+                    }
+                } else if tools != nil, let toolCompletionResult {
+                    switch toolCompletionResult {
+                    case .message:
+                        break
+                    case .toolCalls(let calls):
+                        for (index, call) in calls.enumerated() {
+                            continuation.yield(
+                                .toolCallDelta(
+                                    ToolCallStreamDelta(index: index, id: call.id, name: call.name)
+                                )
+                            )
+                            continuation.yield(
+                                .toolCallDelta(
+                                    ToolCallStreamDelta(index: index, argumentsFragment: call.argumentsJSON)
+                                )
+                            )
+                        }
+                    }
+                }
+
+                sessionLog?.appendRawLine("data: [DONE]")
+                continuation.yield(.finished(streamFinishInfo))
                 continuation.finish()
             }
         }

@@ -31,6 +31,7 @@ func checkSlashCatalogContainsAllBlockKinds() {
     precondition(kinds.contains(.quote))
     precondition(kinds.contains(.code))
     precondition(kinds.contains(.designTask))
+    precondition(kinds.contains(.designAnnotation))
     precondition(kinds.contains(.prototypeReference))
 }
 
@@ -113,6 +114,10 @@ func checkContentForCommonKindsPreservesText() {
     precondition(BlockEditorActions.content(for: .quote, text: "Q") == .quote(text: .plain("Q")))
     precondition(BlockEditorActions.content(for: .code, text: "C") == .code(language: nil, text: "C"))
     precondition(BlockEditorActions.content(for: .designTask, text: "D") == .designTask(prompt: "D"))
+    precondition(
+        BlockEditorActions.content(for: .designAnnotation, text: "A")
+            == .designAnnotation(text: "A", targetNodeID: nil)
+    )
 }
 
 func checkSlashCatalogFilteredByQuery() {

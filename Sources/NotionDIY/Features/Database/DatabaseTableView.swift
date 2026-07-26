@@ -285,7 +285,7 @@ struct DatabaseTableView: View {
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 24)
         } else {
-            ScrollView([.horizontal, .vertical]) {
+            WorkspaceScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                     GridRow {
                         Text("#")

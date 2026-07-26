@@ -27,7 +27,7 @@ struct DatabaseBoardView: View {
                     .menuStyle(.borderlessButton)
                 }
 
-                ScrollView(.horizontal) {
+                WorkspaceScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(columns) { column in
                             boardColumn(column, group: group, allColumns: columns)
@@ -63,7 +63,7 @@ struct DatabaseBoardView: View {
                 Spacer(minLength: 0)
             }
 
-            ScrollView {
+            WorkspaceScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if column.rows.isEmpty {
                         Text("拖到此处")

@@ -12,6 +12,7 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var numberTokenNameDraft = ""
     @Published var numberTokenValueDraft = "16"
     @Published var selectedDesignNodeID: UUID?
+    @Published var selectedDesignNodeIDs: [UUID] = []
     @Published var inspectorFill = ""
     @Published var inspectorText = ""
     @Published var inspectorX = ""
@@ -43,6 +44,14 @@ struct DesignPreviewPane: View {
 
     private var activeProposal: DesignChangeSet? {
         chatStore.activeDesignProposalForSelectedPage
+    }
+
+    private var activeHTMLProposal: DesignHTMLChangeSet? {
+        chatStore.activeHTMLProposalForSelectedPage
+    }
+
+    private var hasPendingProposal: Bool {
+        activeProposal != nil || activeHTMLProposal != nil
     }
 
     var body: some View {
@@ -130,7 +139,11 @@ struct DesignPreviewPane: View {
     private var previewToolbar: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(activeProposal != nil ? L10n.tr("design.pendingTitle") : L10n.tr("design.title"))
+                Text(
+                    activeProposal != nil && activeHTMLProposal != nil
+                        ? L10n.tr("design.compare.jsonHtml")
+                        : (hasPendingProposal ? L10n.tr("design.pendingTitle") : L10n.tr("design.title"))
+                )
                     .font(.title2.weight(.semibold))
                 Text(L10n.tr("design.subtitle"))
                     .font(.caption)
@@ -171,13 +184,25 @@ struct DesignPreviewPane: View {
                 }
             }
 
+            Button {
+                chatStore.sendDualDesignCompare(pageTitle: store.selectedPageTitle)
+            } label: {
+                Label(L10n.tr("ai.dualDesign.button"), systemImage: "rectangle.split.2x1")
+            }
+            .disabled(chatStore.isSending || store.selectedPageID == nil)
+            .help(L10n.tr("ai.dualDesign.help"))
+
             Spacer()
         }
     }
 
     private var showsDevicePicker: Bool {
         store.selectedPageID != nil
-            && (activeProposal != nil || store.designForSelectedPage() != nil)
+            && (
+                hasPendingProposal
+                    || store.designForSelectedPage() != nil
+                    || store.htmlDesignForSelectedPage() != nil
+            )
             && store.selectedPageDesignIssue == nil
     }
 
@@ -191,15 +216,87 @@ struct DesignPreviewPane: View {
     private var previewContent: some View {
         if store.selectedPageID == nil {
             selectPageState
+        } else if let proposal = activeProposal, let htmlProposal = activeHTMLProposal {
+            jsonHTMLCompareState(json: proposal, html: htmlProposal)
         } else if let proposal = activeProposal {
             comparisonState(proposal: proposal)
+        } else if let htmlProposal = activeHTMLProposal {
+            htmlComparisonState(proposal: htmlProposal)
         } else if let issue = store.selectedPageDesignIssue {
             errorState(issue)
+        } else if let html = store.htmlDesignForSelectedPage() {
+            htmlDesignState(html)
         } else if let design = store.designForSelectedPage() {
             designState(design)
         } else {
             emptyState
         }
+    }
+
+    private func jsonHTMLCompareState(
+        json: DesignChangeSet,
+        html: DesignHTMLChangeSet
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr("design.compare.jsonHtml"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    jsonProposalPane(json)
+                    htmlProposalPane(html)
+                }
+                VStack(spacing: 12) {
+                    jsonProposalPane(json)
+                    htmlProposalPane(html)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    private func jsonProposalPane(_ proposal: DesignChangeSet) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr("design.compare.jsonPane"))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            deviceChrome {
+                designWebView(
+                    design: proposal.document,
+                    interactionMode: .play,
+                    onMoveNode: nil
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func htmlComparisonState(proposal: DesignHTMLChangeSet) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                currentPane
+                htmlProposalPane(proposal)
+            }
+            VStack(spacing: 12) {
+                currentPane
+                htmlProposalPane(proposal)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    private func htmlProposalPane(_ proposal: DesignHTMLChangeSet) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr("design.compare.htmlPane"))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            deviceChrome {
+                DesignHTMLWebView(html: proposal.html, device: previewDevice)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private func comparisonState(proposal: DesignChangeSet) -> some View {
@@ -225,6 +322,16 @@ struct DesignPreviewPane: View {
 
             if let issue = store.selectedPageDesignIssue {
                 pendingCurrentIssueState(issue)
+            } else if let html = store.htmlDesignForSelectedPage() {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.tr("design.htmlReadonly"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    deviceChrome {
+                        DesignHTMLWebView(html: html.html, device: previewDevice)
+                    }
+                    htmlAnnotationList
+                }
             } else if let design = store.designForSelectedPage() {
                 deviceChrome {
                     currentDesignWebView(design: design)
@@ -236,6 +343,47 @@ struct DesignPreviewPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    @ViewBuilder
+    private var htmlAnnotationList: some View {
+        let annotations: [(text: String, targetNodeID: UUID?)] = {
+            guard let pageID = store.selectedPageID else { return [] }
+            return store.pageAnnotations(for: pageID)
+        }()
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.tr("design.annotations.title"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            if annotations.isEmpty {
+                Text(L10n.tr("design.annotations.empty"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            } else {
+                ForEach(Array(annotations.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .top, spacing: 6) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 6, height: 6)
+                            .padding(.top, 4)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.text.isEmpty ? "—" : item.text)
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                            Text(
+                                item.targetNodeID.map { String($0.uuidString.prefix(8)) + "…" }
+                                    ?? L10n.tr("design.annotations.pageLevel")
+                            )
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
     private func designWebView(
         design: DesignDocument,
         interactionMode: DesignPreviewInteractionMode,
@@ -245,11 +393,18 @@ struct DesignPreviewPane: View {
             design: design,
             library: store.projectComponentLibrary,
             device: previewDevice,
-            selectedNodeID: previewDeviceState.selectedDesignNodeID,
+            selectedNodeIDs: previewDeviceState.selectedDesignNodeIDs,
+            annotationHighlights: store.designAnnotationHighlights.map {
+                (nodeID: $0.nodeID, label: $0.label)
+            },
             interactionMode: interactionMode,
             onOpenPage: { store.selectPage($0) },
-            onSelectNode: { selectDesignNode($0) },
-            onMoveNode: onMoveNode
+            onSelectNodes: { selectDesignNodes($0) },
+            onMoveNode: onMoveNode,
+            onGroupNodes: { groupSelectedNodes($0) },
+            onUngroupNode: { ungroupSelectedNode($0) },
+            onDeleteNodes: { deleteSelectedNodes($0) },
+            onCopyNodesJSON: { copySelectedNodesJSON($0) }
         )
     }
 
@@ -340,21 +495,54 @@ struct DesignPreviewPane: View {
     }
 
     private func designState(_ design: DesignDocument) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(design.name)
-                .font(.headline)
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(design.name)
+                    .font(.headline)
 
-            tokensSection(design)
-            numberTokensSection(design)
-            componentsSection(design)
-            projectLibrarySection()
-            nodeInspectorSection(design)
-
-            deviceChrome {
-                currentDesignWebView(design: design)
+                deviceChrome {
+                    currentDesignWebView(design: design)
+                }
             }
+            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            Divider()
+
+            designResourcesSidebar(design)
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    private func htmlDesignState(_ document: DesignHTMLDocument) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(document.name)
+                .font(.headline)
+            Text(L10n.tr("design.htmlReadonly"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            deviceChrome {
+                DesignHTMLWebView(html: document.html, device: previewDevice)
+            }
+            htmlAnnotationList
+        }
+        .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
+    }
+
+    private func designResourcesSidebar(_ design: DesignDocument) -> some View {
+        WorkspaceScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                tokensSection(design)
+                numberTokensSection(design)
+                componentsSection(design)
+                projectLibrarySection()
+                nodeInspectorSection(design)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: 280)
+        .background(WorkspaceChrome.sidebarBackground)
     }
 
     @ViewBuilder
@@ -560,13 +748,41 @@ struct DesignPreviewPane: View {
         }
     }
 
+    private func resolveCanvasNodeID(_ nodeID: UUID) -> UUID {
+        guard let design = store.designForSelectedPage() else { return nodeID }
+        return DesignComponentResolver.editableSourceNodeID(
+            forPresentationNodeID: nodeID,
+            in: design,
+            device: previewDevice,
+            library: store.projectComponentLibrary
+        ) ?? nodeID
+    }
+
     private func selectDesignNode(_ nodeID: UUID) {
-        previewDeviceState.selectedDesignNodeID = nodeID
-        syncInspectorFields(from: store.designNode(id: nodeID))
+        selectDesignNodes([nodeID])
+    }
+
+    private func selectDesignNodes(_ nodeIDs: [UUID]) {
+        let resolved = nodeIDs.map(resolveCanvasNodeID)
+        var unique: [UUID] = []
+        var seen = Set<UUID>()
+        for id in resolved where seen.insert(id).inserted {
+            unique.append(id)
+        }
+        previewDeviceState.selectedDesignNodeIDs = unique
+        previewDeviceState.selectedDesignNodeID = unique.last
+        store.setCanvasSelectedNodeID(unique.last)
+        if let primary = unique.last {
+            syncInspectorFields(from: store.designNode(id: primary))
+        } else {
+            syncInspectorFields(from: nil)
+        }
     }
 
     private func clearDesignNodeSelection() {
         previewDeviceState.selectedDesignNodeID = nil
+        previewDeviceState.selectedDesignNodeIDs = []
+        store.setCanvasSelectedNodeID(nil)
         previewDeviceState.isInspectorSyncing = true
         previewDeviceState.inspectorFill = ""
         previewDeviceState.inspectorText = ""
@@ -585,6 +801,47 @@ struct DesignPreviewPane: View {
         previewDeviceState.inspectorLinkURL = ""
         previewDeviceState.inspectorLinkPageID = ""
         previewDeviceState.isInspectorSyncing = false
+    }
+
+    private func groupSelectedNodes(_ ids: Set<UUID>) {
+        guard previewDeviceState.interactionMode == .edit else { return }
+        let resolved = Set(ids.map(resolveCanvasNodeID))
+        if let groupID = store.groupDesignNodes(ids: resolved) {
+            selectDesignNodes([groupID])
+        }
+    }
+
+    private func ungroupSelectedNode(_ id: UUID) {
+        guard previewDeviceState.interactionMode == .edit else { return }
+        let resolved = resolveCanvasNodeID(id)
+        if store.ungroupDesignNode(id: resolved) {
+            clearDesignNodeSelection()
+        }
+    }
+
+    private func deleteSelectedNodes(_ ids: Set<UUID>) {
+        guard previewDeviceState.interactionMode == .edit else { return }
+        let resolved = Set(ids.map(resolveCanvasNodeID))
+        if store.deleteDesignNodes(ids: resolved) {
+            clearDesignNodeSelection()
+        }
+    }
+
+    private func copySelectedNodesJSON(_ ids: Set<UUID>) {
+        let resolved = ids.map(resolveCanvasNodeID)
+        let nodes = resolved.compactMap { store.designNode(id: $0) }
+        guard !nodes.isEmpty else { return }
+        let encoder = JSONEncoder.projectEncoder
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data: Data?
+        if nodes.count == 1 {
+            data = try? encoder.encode(nodes[0])
+        } else {
+            data = try? encoder.encode(nodes)
+        }
+        guard let data, let json = String(data: data, encoding: .utf8) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(json, forType: .string)
     }
 
     private func syncInspectorFields(from node: DesignNode?) {
@@ -742,11 +999,12 @@ struct DesignPreviewPane: View {
     }
 
     private func handleMoveNode(id: UUID, x: Double, y: Double) {
-        store.updateDesignNode(id: id, coalesceKey: nil) { node in
+        let resolved = resolveCanvasNodeID(id)
+        store.updateDesignNode(id: resolved, coalesceKey: nil) { node in
             node.x = x
             node.y = y
         }
-        if previewDeviceState.selectedDesignNodeID == id {
+        if previewDeviceState.selectedDesignNodeID == resolved {
             previewDeviceState.isInspectorSyncing = true
             previewDeviceState.inspectorX = formattedInspectorNumber(x)
             previewDeviceState.inspectorY = formattedInspectorNumber(y)

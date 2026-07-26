@@ -77,7 +77,12 @@ public enum DesignLocalEditor {
         if !coalesceHit {
             state.designRedoStack = []
             state.designUndoStack.append(
-                DesignUndoEntry(pageID: pageID, previous: document, boundDesignID: designID)
+                DesignUndoEntry(
+                    pageID: pageID,
+                    previous: document,
+                    previousKind: .structured,
+                    boundDesignID: designID
+                )
             )
             if state.designUndoStack.count > ProjectState.maxDesignUndoEntries {
                 state.designUndoStack.removeFirst(
@@ -92,6 +97,50 @@ public enum DesignLocalEditor {
             }
         }
 
+        state.designDocuments[designID] = next
+        state.lastMutationKind = .design
+        return .success(dirtyManifest: false)
+    }
+
+    public static func replaceDocument(
+        designID: UUID,
+        pageID: UUID,
+        coalesce: inout DesignUndoCoalesceState,
+        now: Date = Date(),
+        library: [DesignComponent] = [],
+        in state: inout ProjectState,
+        mutate: (inout DesignDocument) -> Bool
+    ) -> CommandResult {
+        guard let document = state.designDocuments[designID] else {
+            return .failure(.targetNotFound)
+        }
+        var next = document
+        guard mutate(&next) else {
+            return .failure(.emptyTitle)
+        }
+        next.schemaVersion = DesignDocument.currentSchemaVersion
+        switch next.validate(library: library) {
+        case .success:
+            break
+        case .failure:
+            return .failure(.emptyTitle)
+        }
+
+        state.designRedoStack = []
+        state.designUndoStack.append(
+            DesignUndoEntry(
+                pageID: pageID,
+                previous: document,
+                previousKind: .structured,
+                boundDesignID: designID
+            )
+        )
+        if state.designUndoStack.count > ProjectState.maxDesignUndoEntries {
+            state.designUndoStack.removeFirst(
+                state.designUndoStack.count - ProjectState.maxDesignUndoEntries
+            )
+        }
+        coalesce.clear()
         state.designDocuments[designID] = next
         state.lastMutationKind = .design
         return .success(dirtyManifest: false)

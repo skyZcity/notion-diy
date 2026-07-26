@@ -302,6 +302,8 @@ public enum BlockCommands {
             return .code(language: language, text: richText.plain)
         case .designTask:
             return .designTask(prompt: richText.plain)
+        case .designAnnotation(_, let targetNodeID):
+            return .designAnnotation(text: richText.plain, targetNodeID: targetNodeID)
         case .prototypeReference(let designDocumentID, let isResolved):
             return .prototypeReference(designDocumentID: designDocumentID, isResolved: isResolved)
         }

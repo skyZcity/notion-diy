@@ -1,0 +1,297 @@
+{
+  "pageID": "8CB6A34D-BCA4-4C82-9390-F64153ED5CD2",
+  "document": {
+    "schemaVersion": 12,
+    "id": "45298577-2C75-47E6-A4C0-A20E593C3D68",
+    "pageID": "8CB6A34D-BCA4-4C82-9390-F64153ED5CD2",
+    "name": "Echat 移动端 Demo",
+    "root": {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [],
+              "fill": "#FFFFFF",
+              "fontSize": 20,
+              "height": 24,
+              "id": "BACK-4F3A-11E4-8C21-A416E1F2B001",
+              "name": "BackButton",
+              "text": "←",
+              "width": 30,
+              "x": 12,
+              "y": 16
+            },
+            {
+              "children": [],
+              "fill": "#1A1A1A",
+              "fontSize": 18,
+              "fontWeight": 700,
+              "height": 24,
+              "id": "TITL-4F3A-11E4-8C21-A416E1F2B002",
+              "name": "Title",
+              "text": "Echat",
+              "textAlign": "center",
+              "width": 110,
+              "x": 140,
+              "y": 16
+            },
+            {
+              "children": [],
+              "fill": "#333333",
+              "fontSize": 20,
+              "height": 24,
+              "id": "MORE-4F3A-11E4-8C21-A416E1F2B003",
+              "name": "MoreButton",
+              "text": "⋮",
+              "textAlign": "right",
+              "width": 24,
+              "x": 354,
+              "y": 16
+            }
+          ],
+          "fill": "#FFFFFF",
+          "height": 56,
+          "id": "HEAD-4F3A-11E4-8C21-A416E1F2B000",
+          "name": "Header",
+          "type": "frame",
+          "width": 390,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "children": [],
+                  "fill": "#333333",
+                  "fontSize": 15,
+                  "height": 26,
+                  "id": "M1TX-4F3A-11E4-8C21-A416E1F2B012",
+                  "name": "MessageText",
+                  "text": "Hi! How can I help you?",
+                  "width": 216,
+                  "x": 12,
+                  "y": 12
+                }
+              ],
+              "cornerRadius": 12,
+              "fill": "#FFFFFF",
+              "height": 50,
+              "id": "MSG1-4F3A-11E4-8C21-A416E1F2B011",
+              "name": "ReceivedMsg1",
+              "type": "frame",
+              "width": 240,
+              "x": 16,
+              "y": 20
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "fill": "#333333",
+                  "fontSize": 15,
+                  "height": 26,
+                  "id": "M2TX-4F3A-11E4-8C21-A416E1F2B022",
+                  "name": "MessageText",
+                  "text": "Feel free to ask anything.",
+                  "width": 176,
+                  "x": 12,
+                  "y": 12
+                }
+              ],
+              "cornerRadius": 12,
+              "fill": "#FFFFFF",
+              "height": 50,
+              "id": "MSG2-4F3A-11E4-8C21-A416E1F2B021",
+              "name": "ReceivedMsg2",
+              "type": "frame",
+              "width": 200,
+              "x": 16,
+              "y": 86
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "fill": "#FFFFFF",
+                  "fontSize": 15,
+                  "height": 26,
+                  "id": "M3TX-4F3A-11E4-8C21-A416E1F2B032",
+                  "name": "MessageText",
+                  "text": "What is the weather today?",
+                  "width": 216,
+                  "x": 12,
+                  "y": 12
+                }
+              ],
+              "cornerRadius": 12,
+              "fill": "#2563EB",
+              "height": 50,
+              "id": "MSG3-4F3A-11E4-8C21-A416E1F2B031",
+              "name": "SentMsg1",
+              "type": "frame",
+              "width": 240,
+              "x": 134,
+              "y": 152
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "fill": "#333333",
+                  "fontSize": 15,
+                  "height": 26,
+                  "id": "M4TX-4F3A-11E4-8C21-A416E1F2B042",
+                  "name": "MessageText",
+                  "text": "It's sunny and 25°C!",
+                  "width": 156,
+                  "x": 12,
+                  "y": 12
+                }
+              ],
+              "cornerRadius": 12,
+              "fill": "#FFFFFF",
+              "height": 50,
+              "id": "MSG4-4F3A-11E4-8C21-A416E1F2B041",
+              "name": "ReceivedMsg3",
+              "type": "frame",
+              "width": 180,
+              "x": 16,
+              "y": 218
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "fill": "#FFFFFF",
+                  "fontSize": 15,
+                  "height": 26,
+                  "id": "M5TX-4F3A-11E4-8C21-A416E1F2B052",
+                  "name": "MessageText",
+                  "text": "Great, thanks! 🙌",
+                  "width": 150,
+                  "x": 12,
+                  "y": 12
+                }
+              ],
+              "cornerRadius": 12,
+              "fill": "#2563EB",
+              "height": 50,
+              "id": "MSG5-4F3A-11E4-8C21-A416E1F2B051",
+              "name": "SentMsg2",
+              "type": "frame",
+              "width": 174,
+              "x": 200,
+              "y": 284
+            }
+          ],
+          "fill": "#E8E8E8",
+          "height": 728,
+          "id": "MSGS-4F3A-11E4-8C21-A416E1F2B010",
+          "name": "MessagesArea",
+          "type": "frame",
+          "width": 390,
+          "x": 0,
+          "y": 56
+        },
+        {
+          "children": [
+            {
+              "children": [],
+              "cornerRadius": 22,
+              "fill": "#F0F0F0",
+              "height": 44,
+              "id": "IFLD-4F3A-11E4-8C21-A416E1F2B061",
+              "name": "InputField",
+              "stroke": "#D1D1D1",
+              "strokeWidth": 1,
+              "type": "rect",
+              "width": 290,
+              "x": 16,
+              "y": 8
+            },
+            {
+              "children": [],
+              "fill": "#9CA3AF",
+              "fontSize": 14,
+              "height": 20,
+              "id": "IPPH-4F3A-11E4-8C21-A416E1F2B062",
+              "name": "Placeholder",
+              "text": "Type a message...",
+              "width": 260,
+              "x": 30,
+              "y": 20
+            },
+            {
+              "children": [],
+              "cornerRadius": 22,
+              "fill": "#2563EB",
+              "height": 44,
+              "id": "SBTN-4F3A-11E4-8C21-A416E1F2B063",
+              "name": "SendButton",
+              "type": "rect",
+              "width": 54,
+              "x": 320,
+              "y": 8
+            },
+            {
+              "children": [],
+              "fill": "#FFFFFF",
+              "fontSize": 13,
+              "fontWeight": 700,
+              "height": 20,
+              "id": "STXT-4F3A-11E4-8C21-A416E1F2B064",
+              "name": "SendLabel",
+              "text": "Send",
+              "textAlign": "center",
+              "width": 38,
+              "x": 328,
+              "y": 20
+            }
+          ],
+          "fill": "#FFFFFF",
+          "height": 60,
+          "id": "INPT-4F3A-11E4-8C21-A416E1F2B060",
+          "name": "InputBar",
+          "type": "frame",
+          "width": 390,
+          "x": 0,
+          "y": 784
+        }
+      ],
+      "fill": "#F5F5F5",
+      "height": 844,
+      "id": "E15D73D0-F8C0-4920-892E-B5F816BA2AA6",
+      "name": "Screen",
+      "type": "frame",
+      "width": 390,
+      "x": 0,
+      "y": 0
+    },
+    "components": [],
+    "numberTokens": [],
+    "tokens": [
+      {
+        "color": "#F5F5F5",
+        "id": "TOK-SRF-001",
+        "name": "surface"
+      },
+      {
+        "color": "#2563EB",
+        "id": "TOK-ACC-001",
+        "name": "accent"
+      },
+      {
+        "color": "#1D4ED8",
+        "id": "TOK-ACH-001",
+        "name": "accentHover"
+      },
+      {
+        "color": "#E8E8E8",
+        "id": "TOK-CHB-001",
+        "name": "chatBg"
+      }
+    ]
+  }
+}

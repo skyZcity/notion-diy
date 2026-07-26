@@ -8,6 +8,7 @@ func runComponentLibraryChecks() throws {
     try checkComponentLibraryDocumentValidate()
     try checkMergedComponentsPreferDocument()
     try checkLibraryInstanceResolvesAndValidates()
+    try checkEditableSourceNodeIDMapsPresentationChildrenToInstance()
     try checkComponentLibraryPackageRoundTrip()
 }
 
@@ -125,6 +126,78 @@ func checkLibraryInstanceResolvesAndValidates() throws {
         expanded?.children.contains(where: { $0.text == "Shared" }) == true,
         "expanded tree includes label text"
     )
+}
+
+func checkEditableSourceNodeIDMapsPresentationChildrenToInstance() throws {
+    let instanceID = fixedUUID("00000000-0000-0000-0000-00000000c163")
+    let instance = DesignNode(
+        id: instanceID,
+        type: .instance,
+        name: "SharedButton",
+        x: 12,
+        y: 24,
+        width: 120,
+        height: 44,
+        componentID: libraryComponentID
+    )
+    let document = DesignDocument(
+        id: UUID(),
+        pageID: libraryPageID,
+        name: "Uses Library",
+        root: DesignNode(
+            id: UUID(),
+            type: .frame,
+            name: "Screen",
+            x: 0,
+            y: 0,
+            width: 390,
+            height: 844,
+            children: [instance]
+        )
+    )
+    let libraryComponent = DesignComponent(
+        id: libraryComponentID,
+        name: "SharedButton",
+        root: DesignNode(
+            id: UUID(),
+            type: .frame,
+            name: "Button",
+            x: 0,
+            y: 0,
+            width: 120,
+            height: 44,
+            hoverFill: "#1D4ED8",
+            pressFill: "#1E40AF",
+            children: [
+                DesignNode(
+                    id: UUID(),
+                    type: .text,
+                    name: "Label",
+                    x: 0,
+                    y: 12,
+                    width: 120,
+                    height: 20,
+                    text: "Shared",
+                    fill: "#FFFFFF",
+                    children: []
+                )
+            ]
+        )
+    )
+
+    let presented = DesignComponentResolver.presentationDocument(
+        document,
+        library: [libraryComponent]
+    )
+    guard let labelID = presented.root.children.first?.children.first?.id else {
+        throw CheckFailure(description: "presentation tree should include expanded label")
+    }
+    let resolved = DesignComponentResolver.editableSourceNodeID(
+        forPresentationNodeID: labelID,
+        in: document,
+        library: [libraryComponent]
+    )
+    try check(resolved == instanceID, "presentation label click should map to source instance")
 }
 
 func checkComponentLibraryPackageRoundTrip() throws {

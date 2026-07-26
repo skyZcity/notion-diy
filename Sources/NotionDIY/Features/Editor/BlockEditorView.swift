@@ -153,14 +153,16 @@ struct BlockEditorView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(store.selectedPageTitle ?? "页面")
-                .font(.title3.weight(.semibold))
-                .lineLimit(1)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
             Text(L10n.tr("editor.subtitle"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.tertiary)
         }
+        .padding(.bottom, 4)
     }
 
     private func emptyHint(_ message: String) -> some View {
@@ -178,8 +180,8 @@ struct BlockEditorView: View {
     private func slashOverlay(anchorBlockID: UUID, rows: [FlattenedEditorBlock]) -> some View {
         let items = controller.filteredSlashItems
         let selectedIndex = controller.slash?.selectedIndex ?? 0
-        let anchorIndex = rows.firstIndex(where: { $0.id == anchorBlockID }) ?? 0
-        let topOffset = CGFloat(anchorIndex) * 52 + 64
+        let topOffset = overlayTopOffset(for: anchorBlockID, rows: rows)
+        let leading = overlayLeading(for: anchorBlockID)
 
         SlashCommandMenu(
             items: items,
@@ -192,7 +194,7 @@ struct BlockEditorView: View {
                 controller.confirmSlashSelection()
             }
         )
-        .padding(.leading, 96)
+        .padding(.leading, leading)
         .padding(.top, topOffset)
         .transition(.opacity.combined(with: .move(edge: .top)))
         .zIndex(10)
@@ -202,8 +204,8 @@ struct BlockEditorView: View {
     private func mentionOverlay(anchorBlockID: UUID, rows: [FlattenedEditorBlock]) -> some View {
         let items = controller.filteredMentionPages
         let selectedIndex = controller.mention?.selectedIndex ?? 0
-        let anchorIndex = rows.firstIndex(where: { $0.id == anchorBlockID }) ?? 0
-        let topOffset = CGFloat(anchorIndex) * 52 + 64
+        let topOffset = overlayTopOffset(for: anchorBlockID, rows: rows)
+        let leading = overlayLeading(for: anchorBlockID)
 
         MentionMenu(
             items: items,
@@ -216,10 +218,31 @@ struct BlockEditorView: View {
                 controller.confirmMentionSelection()
             }
         )
-        .padding(.leading, 96)
+        .padding(.leading, leading)
         .padding(.top, topOffset)
         .transition(.opacity.combined(with: .move(edge: .top)))
         .zIndex(10)
+    }
+
+    private func overlayTopOffset(for blockID: UUID, rows: [FlattenedEditorBlock]) -> CGFloat {
+        if let frame = controller.rowFrames[blockID] {
+            return max(0, frame.maxY + 4)
+        }
+        if let frame = controller.textFieldFrameByBlockID[blockID] {
+            return max(0, frame.maxY + 4)
+        }
+        let anchorIndex = rows.firstIndex(where: { $0.id == blockID }) ?? 0
+        return CGFloat(anchorIndex) * 44 + 56
+    }
+
+    private func overlayLeading(for blockID: UUID) -> CGFloat {
+        if let frame = controller.textFieldFrameByBlockID[blockID] {
+            return max(24, frame.minX)
+        }
+        if let frame = controller.rowFrames[blockID] {
+            return max(24, frame.minX + 28)
+        }
+        return 48
     }
 
     private func formatBarOverlay(_ state: FormatBarState, containerSize: CGSize) -> some View {
@@ -338,8 +361,8 @@ private struct BlockEditorBlockList: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+            WorkspaceScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if rows.isEmpty {
                         emptyPageState
                     }

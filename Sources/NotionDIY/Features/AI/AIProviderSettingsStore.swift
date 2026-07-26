@@ -14,6 +14,13 @@ final class AIProviderSettingsStore: ObservableObject {
         static let model = "ai.model"
     }
 
+    private enum APIKeyCache {
+        case unset
+        case loaded(String?)
+    }
+
+    private var apiKeyCache: APIKeyCache = .unset
+
     @Published var baseURLString: String
     @Published var model: String
 
@@ -25,7 +32,7 @@ final class AIProviderSettingsStore: ObservableObject {
         return AIProviderConfiguration(baseURL: url, model: model.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    var hasAPIKey: Bool { keychain.load() != nil }
+    var hasAPIKey: Bool { loadAPIKey() != nil }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -42,13 +49,29 @@ final class AIProviderSettingsStore: ObservableObject {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw AIProviderError.missingAPIKey }
         try keychain.save(trimmed)
+        apiKeyCache = .loaded(trimmed)
         objectWillChange.send()
     }
 
     func clearAPIKey() {
         keychain.clear()
+        apiKeyCache = .loaded(nil)
         objectWillChange.send()
     }
 
-    func loadAPIKey() -> String? { keychain.load() }
+    func loadAPIKey() -> String? {
+        switch apiKeyCache {
+        case .unset:
+            let key = keychain.load()
+            apiKeyCache = .loaded(key)
+            return key
+        case .loaded(let key):
+            return key
+        }
+    }
+
+    /// Prefetch Keychain once at launch so later AI sends do not re-prompt.
+    func warmAPIKeyCache() {
+        _ = loadAPIKey()
+    }
 }

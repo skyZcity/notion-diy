@@ -36,6 +36,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
     public var parentID: UUID?
     public var position: Int
     public var designID: UUID?
+    public var designKind: PageDesignKind
     public var databaseID: UUID?
     public let createdAt: Date
     public var updatedAt: Date
@@ -46,6 +47,7 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         parentID: UUID?,
         position: Int,
         designID: UUID? = nil,
+        designKind: PageDesignKind? = nil,
         databaseID: UUID? = nil,
         createdAt: Date,
         updatedAt: Date
@@ -55,9 +57,52 @@ public struct PageRecord: Identifiable, Codable, Equatable, Sendable {
         self.parentID = parentID
         self.position = position
         self.designID = designID
+        if let designKind {
+            self.designKind = designKind
+        } else if designID != nil {
+            self.designKind = .structured
+        } else {
+            self.designKind = .none
+        }
         self.databaseID = databaseID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, parentID, position, designID, designKind, databaseID, createdAt, updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
+        position = try container.decode(Int.self, forKey: .position)
+        designID = try container.decodeIfPresent(UUID.self, forKey: .designID)
+        databaseID = try container.decodeIfPresent(UUID.self, forKey: .databaseID)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        if let kind = try container.decodeIfPresent(PageDesignKind.self, forKey: .designKind) {
+            designKind = kind
+        } else if designID != nil {
+            designKind = .structured
+        } else {
+            designKind = .none
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(parentID, forKey: .parentID)
+        try container.encode(position, forKey: .position)
+        try container.encodeIfPresent(designID, forKey: .designID)
+        try container.encode(designKind, forKey: .designKind)
+        try container.encodeIfPresent(databaseID, forKey: .databaseID)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
     }
 }
 
@@ -166,12 +211,22 @@ public struct DesignUndoEntry: Equatable, Sendable {
     public var pageID: UUID
     /// `nil` = 应用前该页无设计（undo 时应清除绑定并删除 `boundDesignID` 文档）
     public var previous: DesignDocument?
+    public var previousHTML: DesignHTMLDocument?
+    public var previousKind: PageDesignKind
     /// 应用后页上的 designID（新建或覆盖后的 id）
     public var boundDesignID: UUID
 
-    public init(pageID: UUID, previous: DesignDocument?, boundDesignID: UUID) {
+    public init(
+        pageID: UUID,
+        previous: DesignDocument?,
+        previousHTML: DesignHTMLDocument? = nil,
+        previousKind: PageDesignKind = .none,
+        boundDesignID: UUID
+    ) {
         self.pageID = pageID
         self.previous = previous
+        self.previousHTML = previousHTML
+        self.previousKind = previousKind
         self.boundDesignID = boundDesignID
     }
 }
@@ -180,11 +235,21 @@ public struct DesignRedoEntry: Equatable, Sendable {
     public var pageID: UUID
     /// 被撤销掉的那一版；`nil` = 撤销后页曾无设计，redo 应再次清除绑定
     public var document: DesignDocument?
+    public var htmlDocument: DesignHTMLDocument?
+    public var kind: PageDesignKind
     public var boundDesignID: UUID
 
-    public init(pageID: UUID, document: DesignDocument?, boundDesignID: UUID) {
+    public init(
+        pageID: UUID,
+        document: DesignDocument?,
+        htmlDocument: DesignHTMLDocument? = nil,
+        kind: PageDesignKind = .structured,
+        boundDesignID: UUID
+    ) {
         self.pageID = pageID
         self.document = document
+        self.htmlDocument = htmlDocument
+        self.kind = kind
         self.boundDesignID = boundDesignID
     }
 }
@@ -198,6 +263,7 @@ public struct ProjectState: Equatable, Sendable {
     public var manifest: ProjectManifest
     public var pageDocuments: [UUID: PageDocument]
     public var designDocuments: [UUID: DesignDocument]
+    public var htmlDesignDocuments: [UUID: DesignHTMLDocument]
     public var databaseDocuments: [UUID: DatabaseDocument]
     public var templateDocuments: [UUID: TemplateDocument]
     public var pluginManifests: [String: PluginManifest]
@@ -233,6 +299,7 @@ public struct ProjectState: Equatable, Sendable {
         manifest: ProjectManifest,
         pageDocuments: [UUID: PageDocument] = [:],
         designDocuments: [UUID: DesignDocument] = [:],
+        htmlDesignDocuments: [UUID: DesignHTMLDocument] = [:],
         databaseDocuments: [UUID: DatabaseDocument] = [:],
         templateDocuments: [UUID: TemplateDocument] = [:],
         pluginManifests: [String: PluginManifest] = [:],
@@ -257,6 +324,7 @@ public struct ProjectState: Equatable, Sendable {
         self.manifest = manifest
         self.pageDocuments = pageDocuments
         self.designDocuments = designDocuments
+        self.htmlDesignDocuments = htmlDesignDocuments
         self.databaseDocuments = databaseDocuments
         self.templateDocuments = templateDocuments
         self.pluginManifests = pluginManifests
@@ -283,6 +351,7 @@ public struct ProjectState: Equatable, Sendable {
         self.manifest = snapshot.manifest
         self.pageDocuments = snapshot.pages.merging(snapshot.trashedPages) { active, _ in active }
         self.designDocuments = [:]
+        self.htmlDesignDocuments = [:]
         self.databaseDocuments = [:]
         self.templateDocuments = [:]
         self.pluginManifests = [:]

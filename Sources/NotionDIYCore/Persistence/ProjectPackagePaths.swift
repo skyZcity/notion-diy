@@ -6,6 +6,7 @@ public enum ProjectPackagePaths {
     public static let trashDirectoryName = "trash"
     public static let assetsDirectoryName = "assets"
     public static let designsDirectoryName = "designs"
+    public static let htmlDesignsDirectoryName = "designs-html"
     public static let databasesDirectoryName = "databases"
     public static let templatesDirectoryName = "templates"
     public static let pluginsDirectoryName = "plugins"
@@ -25,6 +26,12 @@ public enum ProjectPackagePaths {
     public static func designURL(designID: UUID, in packageURL: URL) -> URL {
         packageURL
             .appendingPathComponent(designsDirectoryName, isDirectory: true)
+            .appendingPathComponent("\(designID.uuidString.lowercased()).json", isDirectory: false)
+    }
+
+    public static func htmlDesignURL(designID: UUID, in packageURL: URL) -> URL {
+        packageURL
+            .appendingPathComponent(htmlDesignsDirectoryName, isDirectory: true)
             .appendingPathComponent("\(designID.uuidString.lowercased()).json", isDirectory: false)
     }
 

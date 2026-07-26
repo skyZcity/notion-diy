@@ -63,6 +63,8 @@ public enum PageContextBuilder {
             return "code"
         case .designTask:
             return "designTask"
+        case .designAnnotation:
+            return "designAnnotation"
         case .prototypeReference:
             return "prototypeReference"
         }

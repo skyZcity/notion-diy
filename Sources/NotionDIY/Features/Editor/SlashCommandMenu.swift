@@ -20,7 +20,7 @@ struct SlashCommandMenu: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    WorkspaceScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(Array(items.enumerated()), id: \.element.kind) { index, item in
                                 slashRow(index: index, item: item)
@@ -98,6 +98,8 @@ struct SlashCommandMenu: View {
             return "chevron.left.forwardslash.chevron.right"
         case .designTask:
             return "sparkles"
+        case .designAnnotation:
+            return "pencil.and.outline"
         case .prototypeReference:
             return "cube.transparent"
         }

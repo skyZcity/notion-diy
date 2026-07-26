@@ -1,10 +1,38 @@
 import Foundation
 
-public enum DesignNodeType: String, Codable, Equatable, Sendable {
+public enum DesignNodeType: String, Equatable, Sendable, Codable {
     case frame
     case text
     case rect
     case instance
+
+    /// Maps model-invented types onto the supported canvas vocabulary.
+    public static func normalized(from raw: String) -> DesignNodeType {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case Self.frame.rawValue, "group", "stack", "container", "screen", "layer", "autoLayout":
+            return .frame
+        case Self.text.rawValue, "label", "title", "paragraph", "caption":
+            return .text
+        case Self.instance.rawValue:
+            return .instance
+        case Self.rect.rawValue, "rectangle", "box", "button", "shape", "component",
+             "arc", "circle", "ellipse", "oval", "line", "path", "image", "icon", "pill":
+            return .rect
+        default:
+            return .rect
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        self = Self.normalized(from: raw)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public struct DesignNode: Equatable, Sendable, Codable {
@@ -17,6 +45,12 @@ public struct DesignNode: Equatable, Sendable, Codable {
     public var height: Double
     public var text: String?
     public var fontSize: Double?
+    /// CSS-compatible weight: `"700"`, `"bold"`, `"normal"`, etc.
+    public var fontWeight: String?
+    /// `left` | `center` | `right` | `justify`.
+    public var textAlign: String?
+    /// Optional font family stack, e.g. `"SF Pro Display"` or `"system-ui"`.
+    public var fontFamily: String?
     /// Literal `#hex` or token reference like `$accent`.
     public var fill: String?
     /// Hover fill (same form as `fill`); applied by the design renderer.
@@ -58,6 +92,9 @@ public struct DesignNode: Equatable, Sendable, Codable {
         height: Double,
         text: String? = nil,
         fontSize: Double? = nil,
+        fontWeight: String? = nil,
+        textAlign: String? = nil,
+        fontFamily: String? = nil,
         fill: String? = nil,
         hoverFill: String? = nil,
         pressFill: String? = nil,
@@ -88,6 +125,9 @@ public struct DesignNode: Equatable, Sendable, Codable {
         self.height = height
         self.text = text
         self.fontSize = fontSize
+        self.fontWeight = fontWeight
+        self.textAlign = textAlign
+        self.fontFamily = fontFamily
         self.fill = fill
         self.hoverFill = hoverFill
         self.pressFill = pressFill

@@ -37,6 +37,10 @@ final class NotionDIYAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        WorkspaceScrollbarAppearance.applyAppLaunchDefaults()
+    }
+
     private func deliverOpenURLs(_ urls: [URL]) {
         let packages = urls.filter { url in
             url.pathExtension.lowercased() == ProjectPackageUTTypes.projectExtension

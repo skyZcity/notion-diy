@@ -4,6 +4,18 @@ import NotionDIYCore
 func runAIProviderChecks() async throws {
     checkSSEParserEmitsDeltasAndFinished()
     checkSSEParserSkipsBadChunks()
+    checkSSEParserEmitsToolCallDeltas()
+    checkSSEParserCapturesUsageOnDone()
+    checkToolCallStreamAccumulatorBuildsCalls()
+    checkToolCallStreamAccumulatorSkipsEmptyArguments()
+    checkAIToolArgumentsJSONRepairTruncatedObject()
+    try checkAIToolArgumentsJSONRepairDetachedFrameWrapper()
+    try checkAIToolArgumentsJSONRepairOrphanTrailingProperties()
+    checkSSEParserAcceptsDoubleToolCallIndex()
+    checkAIJSONUUIDRepairStableMapping()
+    checkAIJSONUUIDRepairAvoidsStableUUIDCollisions()
+    checkAIJSONUUIDRepairNormalizesCornerRadiusObject()
+    checkAIExchangeConsoleLogHonorsExplicitDisable()
     checkMockProviderStreamsFullText()
     checkMockProviderRejectsEmptyAPIKey()
     checkMessageBuilderIncludesPageTitleAndRecentTurns()
@@ -18,11 +30,18 @@ func checkSSEParserEmitsDeltasAndFinished() {
         "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}",
         "data: [DONE]"
     ]
+    var state = SSEParseState()
     var events: [AIStreamEvent] = []
     for line in lines {
-        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line))
+        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line, state: &state))
     }
-    precondition(events == [.delta("Hel"), .delta("lo"), .finished])
+    precondition(
+        events == [
+            .contentDelta("Hel"),
+            .contentDelta("lo"),
+            .finished(StreamFinishInfo())
+        ]
+    )
 }
 
 func checkSSEParserSkipsBadChunks() {
@@ -31,11 +50,196 @@ func checkSSEParserSkipsBadChunks() {
         "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}",
         "data: [DONE]"
     ]
+    var state = SSEParseState()
     var events: [AIStreamEvent] = []
     for line in lines {
-        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line))
+        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line, state: &state))
     }
-    precondition(events == [.delta("OK"), .finished])
+    precondition(
+        events == [
+            .contentDelta("OK"),
+            .finished(StreamFinishInfo())
+        ]
+    )
+}
+
+func checkSSEParserEmitsToolCallDeltas() {
+    let lines = [
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"propose_block_changeset\",\"arguments\":\"{\\\"page\"}}]}}]}",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"ID\\\":\\\"x\\\"}\"}}]}}]}",
+        "data: [DONE]"
+    ]
+    var state = SSEParseState()
+    var events: [AIStreamEvent] = []
+    for line in lines {
+        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line, state: &state))
+    }
+    precondition(events.count == 3)
+    guard case .toolCallDelta(let first) = events[0] else {
+        preconditionFailure("Expected first tool delta")
+    }
+    precondition(first.index == 0)
+    precondition(first.id == "call_1")
+    precondition(first.name == "propose_block_changeset")
+    precondition(first.argumentsFragment == "{\"page")
+
+    var accumulator = ToolCallStreamAccumulator()
+    for event in events {
+        if case .toolCallDelta(let delta) = event {
+            accumulator.apply(delta)
+        }
+    }
+    let calls = accumulator.buildToolCalls()
+    precondition(calls.count == 1)
+    precondition(calls[0].name == "propose_block_changeset")
+    precondition(calls[0].argumentsJSON == "{\"pageID\":\"x\"}")
+}
+
+func checkSSEParserCapturesUsageOnDone() {
+    let lines = [
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}",
+        "data: [DONE]"
+    ]
+    var state = SSEParseState()
+    var events: [AIStreamEvent] = []
+    for line in lines {
+        events.append(contentsOf: OpenAICompatibleSSEParser.events(fromLine: line, state: &state))
+    }
+    guard case .finished(let info) = events.last else {
+        preconditionFailure("Expected finished event")
+    }
+    precondition(info.finishReason == "stop")
+    precondition(info.usage == TokenUsage(prompt: 10, completion: 5, total: 15))
+}
+
+func checkToolCallStreamAccumulatorBuildsCalls() {
+    var accumulator = ToolCallStreamAccumulator()
+    accumulator.apply(ToolCallStreamDelta(index: 0, id: "call_a", name: "tool_a"))
+    accumulator.apply(ToolCallStreamDelta(index: 0, argumentsFragment: "{\"a\":1}"))
+    accumulator.apply(ToolCallStreamDelta(index: 1, id: "call_b", name: "tool_b", argumentsFragment: "{}"))
+    let calls = accumulator.buildToolCalls()
+    precondition(calls.count == 2)
+    precondition(calls[0].id == "call_a")
+    precondition(calls[1].id == "call_b")
+    precondition(accumulator.assembledResponseJSON()?.contains("tool_a") == true)
+}
+
+func checkToolCallStreamAccumulatorSkipsEmptyArguments() {
+    var accumulator = ToolCallStreamAccumulator()
+    accumulator.apply(ToolCallStreamDelta(index: 0, id: "call_a", name: "propose_design_document"))
+    precondition(accumulator.buildToolCalls().isEmpty)
+}
+
+func checkAIToolArgumentsJSONRepairTruncatedObject() {
+    let truncated = """
+    {"pageID":"00000000-0000-0000-0000-00000000d201","document":{"schemaVersion":12,"id":"B0A45A5D-6A9B-4A13-9F82-17FB11D224B5","pageID":"00000000-0000-0000-0000-00000000d201","name":"home","root":{"id":"F24D8F05-9F66-4A54-B298-41943A498D8B","type":"frame","name":"Screen","x":0,"y":0,"width":390,"height":844,"children":[
+    """
+    guard let object = AIToolArgumentsJSONRepair.parseObject(truncated) else {
+        preconditionFailure("Truncated tool arguments should repair")
+    }
+    precondition(object["pageID"] as? String == "00000000-0000-0000-0000-00000000d201")
+}
+
+func checkAIToolArgumentsJSONRepairDetachedFrameWrapper() throws {
+    let fixtureURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/deepseek-design-args.json")
+    guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
+    guard let json = try? String(contentsOf: fixtureURL, encoding: .utf8) else { return }
+    guard AIToolArgumentsJSONRepair.parseObject(json) != nil else {
+        throw CheckFailure(
+            description: "Detached frame wrapper repair should parse DeepSeek fixture: \(AIToolArgumentsJSONRepair.failureHint(json))"
+        )
+    }
+
+    // Same structural bug, but frame metadata key order differs (type before height).
+    let reordered = json.replacingOccurrences(
+        of: #"],"height":260,"id":"5061F553-E3AF-4BC2-8CB1-6CF929AFCE98","name":"CardsContainer","type":"frame","width":390,"x":0,"y":110},"#,
+        with: #"],"type":"frame","width":390,"height":260,"id":"5061F553-E3AF-4BC2-8CB1-6CF929AFCE98","name":"CardsContainer","x":0,"y":110},"#
+    )
+    guard reordered != json else {
+        throw CheckFailure(description: "Expected to synthesize reordered-keys DeepSeek fixture variant")
+    }
+    guard AIToolArgumentsJSONRepair.parseObject(reordered) != nil else {
+        throw CheckFailure(
+            description: "Detached frame repair should tolerate reordered frame keys: \(AIToolArgumentsJSONRepair.failureHint(reordered))"
+        )
+    }
+}
+
+func checkAIToolArgumentsJSONRepairOrphanTrailingProperties() throws {
+    let fixtureURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/failed-orphan-y-design-args.json")
+    guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
+    let json = try String(contentsOf: fixtureURL, encoding: .utf8)
+    guard let object = AIToolArgumentsJSONRepair.parseObject(json) else {
+        throw CheckFailure(
+            description: "Orphan trailing property JSON should repair: \(AIToolArgumentsJSONRepair.failureHint(json))"
+        )
+    }
+    guard let document = object["document"] as? [String: Any],
+          let root = document["root"] as? [String: Any],
+          let children = root["children"] as? [Any]
+    else {
+        throw CheckFailure(description: "Repaired orphan-y args should expose document.root.children")
+    }
+    try check(children.count >= 2, "Repaired chat design should keep multiple root children")
+}
+
+func checkSSEParserAcceptsDoubleToolCallIndex() {
+    let line = #"data: {"choices":[{"delta":{"tool_calls":[{"index":0.0,"function":{"arguments":"{\"a\":1}"}}]}}]}"#
+    var state = SSEParseState()
+    let events = OpenAICompatibleSSEParser.events(fromLine: line, state: &state)
+    guard case .toolCallDelta(let delta) = events.first else {
+        preconditionFailure("Expected tool call delta")
+    }
+    precondition(delta.index == 0)
+    precondition(delta.argumentsFragment == "{\"a\":1}")
+}
+
+func checkAIJSONUUIDRepairStableMapping() {
+    let first = AIJSONUUIDRepair.stableUUID(from: "BG_001")
+    let second = AIJSONUUIDRepair.stableUUID(from: "BG_001")
+    let third = AIJSONUUIDRepair.stableUUID(from: "BG_002")
+    precondition(first == second)
+    precondition(first != third)
+    precondition(UUID(uuidString: "A1B2C3D4-1234-5678-9ABC-DEF012345678") == AIJSONUUIDRepair.stableUUID(from: "A1B2C3D4-1234-5678-9ABC-DEF012345678"))
+}
+
+func checkAIJSONUUIDRepairAvoidsStableUUIDCollisions() {
+    precondition(
+        AIJSONUUIDRepair.stableUUID(from: "TAB_ENGLISH")
+            != AIJSONUUIDRepair.stableUUID(from: "FEATURED_CN")
+    )
+
+    let payload: [String: Any] = [
+        "root": [
+            "id": "TAB_ENGLISH",
+            "children": [
+                ["id": "FEATURED_CN"]
+            ]
+        ] as [String: Any]
+    ]
+    let repaired = AIJSONUUIDRepair.repair(payload) as? [String: Any]
+    let root = repaired?["root"] as? [String: Any]
+    let rootID = root?["id"] as? String
+    let childID = (root?["children"] as? [[String: Any]])?.first?["id"] as? String
+    precondition(rootID != childID, "Repair should assign distinct UUIDs for colliding string IDs")
+}
+
+func checkAIJSONUUIDRepairNormalizesCornerRadiusObject() {
+    let cornerRadiusObject: [String: Any] = [
+        "cornerRadius": ["topLeft": 12, "topRight": 8, "bottomLeft": 4, "bottomRight": 0] as [String: Any]
+    ]
+    let repaired = AIJSONUUIDRepair.repair(cornerRadiusObject) as? [String: Any]
+    precondition(repaired?["cornerRadius"] as? Double == 12)
+}
+
+func checkAIExchangeConsoleLogHonorsExplicitDisable() {
+    setenv("NOTIONDIY_AI_LOG", "0", 1)
+    defer { unsetenv("NOTIONDIY_AI_LOG") }
+    precondition(!AIExchangeConsoleLog.isEnabled())
 }
 
 func checkMockProviderStreamsFullText() {

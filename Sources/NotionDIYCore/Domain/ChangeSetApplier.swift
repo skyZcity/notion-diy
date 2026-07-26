@@ -140,6 +140,8 @@ public enum ChangeSetApplier {
             return .code(language: language, text: plain)
         case .designTask:
             return .designTask(prompt: plain)
+        case .designAnnotation(_, let targetNodeID):
+            return .designAnnotation(text: plain, targetNodeID: targetNodeID)
         case .prototypeReference(let designDocumentID, let isResolved):
             return .prototypeReference(
                 designDocumentID: designDocumentID,

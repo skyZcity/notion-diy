@@ -89,6 +89,41 @@ public enum DesignComponentResolver {
         return DesignTokenResolver.resolvedDocument(responsive)
     }
 
+    /// Path of node IDs from `root` down to `targetID`, inclusive.
+    public static func nodePathIDs(to targetID: UUID, in root: DesignNode) -> [UUID]? {
+        if root.id == targetID {
+            return [root.id]
+        }
+        for child in root.children {
+            if let childPath = nodePathIDs(to: targetID, in: child) {
+                return [root.id] + childPath
+            }
+        }
+        return nil
+    }
+
+    /// Maps a presentation-tree node ID (after component expansion) back to an editable source ID.
+    public static func editableSourceNodeID(
+        forPresentationNodeID presentationNodeID: UUID,
+        in document: DesignDocument,
+        device: DesignPreviewDevice = .phone,
+        library: [DesignComponent] = []
+    ) -> UUID? {
+        if document.node(id: presentationNodeID) != nil {
+            return presentationNodeID
+        }
+        let presented = presentationDocument(document, device: device, library: library)
+        guard let path = nodePathIDs(to: presentationNodeID, in: presented.root) else {
+            return nil
+        }
+        for candidate in path.reversed() {
+            if document.node(id: candidate) != nil {
+                return candidate
+            }
+        }
+        return nil
+    }
+
     private static func resolveNode(
         _ node: DesignNode,
         components: [DesignComponent],
@@ -103,7 +138,8 @@ public enum DesignComponentResolver {
                 return node
             }
 
-            var expanded = remapIDs(sourceRoot)
+            let remapNamespace = "\(componentID.uuidString):\(node.id.uuidString)"
+            var expanded = remapIDs(sourceRoot, namespace: remapNamespace)
             expanded.id = node.id
             expanded.x = node.x
             expanded.y = node.y
@@ -139,10 +175,12 @@ public enum DesignComponentResolver {
         return next
     }
 
-    private static func remapIDs(_ node: DesignNode) -> DesignNode {
+    private static func remapIDs(_ node: DesignNode, namespace: String) -> DesignNode {
         var copy = node
-        copy.id = UUID()
-        copy.children = node.children.map(remapIDs)
+        copy.id = AIJSONUUIDRepair.stableUUID(from: "\(namespace):\(node.id.uuidString)")
+        copy.children = node.children.enumerated().map { index, child in
+            remapIDs(child, namespace: "\(namespace)/\(index)")
+        }
         return copy
     }
 }

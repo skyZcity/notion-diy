@@ -15,6 +15,7 @@ public enum BlockContent: Equatable, Sendable {
     case quote(text: RichText)
     case code(language: String?, text: String)
     case designTask(prompt: String)
+    case designAnnotation(text: String, targetNodeID: UUID?)
     case prototypeReference(designDocumentID: UUID, isResolved: Bool)
 }
 
@@ -23,7 +24,7 @@ extension BlockContent {
         switch self {
         case .paragraph, .heading, .bulletedListItem, .numberedListItem, .task, .quote:
             return true
-        case .code, .designTask, .prototypeReference:
+        case .code, .designTask, .designAnnotation, .prototypeReference:
             return false
         }
     }
@@ -42,7 +43,7 @@ extension BlockContent {
             return text
         case .quote(let text):
             return text
-        case .code, .designTask, .prototypeReference:
+        case .code, .designTask, .designAnnotation, .prototypeReference:
             return nil
         }
     }
@@ -60,6 +61,8 @@ extension BlockContent {
             return text
         case .designTask(let prompt):
             return prompt
+        case .designAnnotation(let text, _):
+            return text
         case .prototypeReference:
             return ""
         }
@@ -76,6 +79,7 @@ extension BlockContent: Codable {
         case quote
         case code
         case designTask
+        case designAnnotation
         case prototypeReference
     }
 
@@ -100,6 +104,11 @@ extension BlockContent: Codable {
 
     private enum DesignTaskCodingKeys: String, CodingKey {
         case prompt
+    }
+
+    private enum DesignAnnotationCodingKeys: String, CodingKey {
+        case text
+        case targetNodeID
     }
 
     private enum PrototypeReferenceCodingKeys: String, CodingKey {
@@ -169,6 +178,17 @@ extension BlockContent: Codable {
             return
         }
 
+        if container.contains(.designAnnotation) {
+            let nested = try container.nestedContainer(
+                keyedBy: DesignAnnotationCodingKeys.self,
+                forKey: .designAnnotation
+            )
+            let text = try nested.decode(String.self, forKey: .text)
+            let targetNodeID = try nested.decodeIfPresent(UUID.self, forKey: .targetNodeID)
+            self = .designAnnotation(text: text, targetNodeID: targetNodeID)
+            return
+        }
+
         if container.contains(.prototypeReference) {
             let nested = try container.nestedContainer(
                 keyedBy: PrototypeReferenceCodingKeys.self,
@@ -216,6 +236,13 @@ extension BlockContent: Codable {
         case .designTask(let prompt):
             var nested = container.nestedContainer(keyedBy: DesignTaskCodingKeys.self, forKey: .designTask)
             try nested.encode(prompt, forKey: .prompt)
+        case .designAnnotation(let text, let targetNodeID):
+            var nested = container.nestedContainer(
+                keyedBy: DesignAnnotationCodingKeys.self,
+                forKey: .designAnnotation
+            )
+            try nested.encode(text, forKey: .text)
+            try nested.encodeIfPresent(targetNodeID, forKey: .targetNodeID)
         case .prototypeReference(let designDocumentID, let isResolved):
             var nested = container.nestedContainer(
                 keyedBy: PrototypeReferenceCodingKeys.self,

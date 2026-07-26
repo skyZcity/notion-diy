@@ -1,0 +1,279 @@
+{
+  "pageID": "8CB6A34D-BCA4-4C82-9390-F64153ED5CD2",
+  "document": {
+    "id": "8CB6A34D-BCA4-4C82-9390-F64153ED5CD2",
+    "name": "login 页面",
+    "pageID": "8CB6A34D-BCA4-4C82-9390-F64153ED5CD2",
+    "schemaVersion": 12,
+    "root": {
+      "id": "E15D73D0-F8C0-4920-892E-B5F816BA2AA6",
+      "name": "Screen",
+      "type": "frame",
+      "width": 390,
+      "height": 844,
+      "fill": "#F5F5F5",
+      "x": 0,
+      "y": 0,
+      "children": [
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000001",
+          "name": "LogoArea",
+          "type": "frame",
+          "width": 80,
+          "height": 80,
+          "x": 155,
+          "y": 100,
+          "fill": "#2563EB",
+          "cornerRadius": 20,
+          "children": [
+            {
+              "id": "A1E2C3D4-1001-4000-8000-000000000002",
+              "name": "LogoText",
+              "type": "text",
+              "width": 40,
+              "height": 28,
+              "x": 20,
+              "y": 26,
+              "fill": "#FFFFFF",
+              "fontSize": 28,
+              "text": "L",
+              "fontWeight": "700"
+            }
+          ]
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000003",
+          "name": "Heading",
+          "type": "text",
+          "width": 342,
+          "height": 36,
+          "x": 24,
+          "y": 220,
+          "fill": "#111827",
+          "fontSize": 28,
+          "fontWeight": "700",
+          "text": "现在"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000004",
+          "name": "Subtitle",
+          "type": "text",
+          "width": 342,
+          "height": 24,
+          "x": 24,
+          "y": 260,
+          "fill": "#6B7280",
+          "fontSize": 16,
+          "text": "登录以继续使用你的账户"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000005",
+          "name": "EmailLabel",
+          "type": "text",
+          "width": 342,
+          "height": 20,
+          "x": 24,
+          "y": 320,
+          "fill": "#374151",
+          "fontSize": 14,
+          "fontWeight": "600",
+          "text": "邮箱 / 手机号"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000006",
+          "name": "EmailInput",
+          "type": "rect",
+          "width": 342,
+          "height": 48,
+          "x": 24,
+          "y": 344,
+          "fill": "#FFFFFF",
+          "stroke": "#D1D5DB",
+          "strokeWidth": 1,
+          "cornerRadius": 8,
+          "children": []
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000007",
+          "name": "EmailPlaceholder",
+          "type": "text",
+          "width": 310,
+          "height": 20,
+          "x": 40,
+          "y": 358,
+          "fill": "#9CA3AF",
+          "fontSize": 14,
+          "text": "请输入邮箱或手机号"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000008",
+          "name": "PasswordLabel",
+          "type": "text",
+          "width": 342,
+          "height": 20,
+          "x": 24,
+          "y": 416,
+          "fill": "#374151",
+          "fontSize": 14,
+          "fontWeight": "600",
+          "text": "密码"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000009",
+          "name": "PasswordInput",
+          "type": "rect",
+          "width": 342,
+          "height": 48,
+          "x": 24,
+          "y": 440,
+          "fill": "#FFFFFF",
+          "stroke": "#D1D5DB",
+          "strokeWidth": 1,
+          "cornerRadius": 8,
+          "children": []
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000010",
+          "name": "PasswordPlaceholder",
+          "type": "text",
+          "width": 310,
+          "height": 20,
+          "x": 40,
+          "y": 454,
+          "fill": "#9CA3AF",
+          "fontSize": 14,
+          "text": "请输入密码"
+        },
+        {
+          "id": "206B129E-2B8D-4713-9981-D2578BB51BDF",
+          "name": "LoginButton",
+          "type": "instance",
+          "componentID": "D4BCCA9A-001E-4148-84AC-B4B6510977C6",
+          "width": 342,
+          "height": 48,
+          "x": 24,
+          "y": 520,
+          "children": []
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000012",
+          "name": "ForgotPassword",
+          "type": "text",
+          "width": 342,
+          "height": 24,
+          "x": 24,
+          "y": 588,
+          "fill": "#2563EB",
+          "fontSize": 14,
+          "text": "忘记密码？",
+          "textAlign": "center"
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000013",
+          "name": "SignupRow",
+          "type": "frame",
+          "width": 342,
+          "height": 24,
+          "x": 24,
+          "y": 636,
+          "children": [
+            {
+              "id": "A1E2C3D4-1001-4000-8000-000000000014",
+              "name": "NoAccountText",
+              "type": "text",
+              "width": 180,
+              "height": 24,
+              "x": 55,
+              "y": 0,
+              "fill": "#6B7280",
+              "fontSize": 14,
+              "text": "还没有账户？"
+            },
+            {
+              "id": "A1E2C3D4-1001-4000-8000-000000000015",
+              "name": "SignupLink",
+              "type": "text",
+              "width": 80,
+              "height": 24,
+              "x": 235,
+              "y": 0,
+              "fill": "#2563EB",
+              "fontSize": 14,
+              "fontWeight": "600",
+              "text": "立即注册"
+            }
+          ]
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000016",
+          "name": "Divider",
+          "type": "rect",
+          "width": 342,
+          "height": 1,
+          "x": 24,
+          "y": 700,
+          "fill": "#E5E7EB",
+          "children": []
+        },
+        {
+          "id": "A1E2C3D4-1001-4000-8000-000000000017",
+          "name": "SocialLoginText",
+          "type": "text",
+          "width": 342,
+          "height": 20,
+          "x": 24,
+          "y": 720,
+          "fill": "#9CA3AF",
+          "fontSize": 13,
+          "text": "其他登录方式",
+          "textAlign": "center"
+        }
+      ]
+    },
+    "components": [
+      {
+        "id": "D4BCCA9A-001E-4148-84AC-B4B6510977C6",
+        "name": "PrimaryButton",
+        "root": {
+          "children": [
+            {
+              "children": [],
+              "cornerRadius": 8,
+              "fill": "#2563EB",
+              "height": 48,
+              "id": "52F973AF-7D67-44B7-966D-32AF8FBE21E7",
+              "name": "Background",
+              "opacity": 1,
+              "stroke": "#FFFFFF",
+              "strokeWidth": 1,
+              "type": "rect",
+              "width": 342,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "children": [],
+              "fill": "#FFFFFF",
+              "fontSize": 16,
+              "height": 24,
+              "id": "6791B3F6-4E8E-4076-A038-539C4FF262DF",
+              "name": "Label",
+              "text": "登录",
+              "type": "text",
+              "width": 310,
+              "x": 16,
+              "y": 12
+            }
+          ],
+          "height": 48,
+          "id": "206B129E-2B8D-4713-9981-D2578BB51BDF",
+          "name": "PrimaryButton",
+          "type": "frame",
+          "width": 342,
+          "x": 0,
+          "y": 0
+        }
+      }
+    ]
+  }
+}

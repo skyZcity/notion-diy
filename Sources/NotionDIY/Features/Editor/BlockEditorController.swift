@@ -35,6 +35,7 @@ final class BlockEditorController: ObservableObject {
     @Published private(set) var textFocusRestoreGeneration = 0
     @Published var searchScrollBlockID: UUID?
     var rowFrames: [UUID: CGRect] = [:]
+    var textFieldFrameByBlockID: [UUID: CGRect] = [:]
     var overlayContainerSize: CGSize = .zero
 
     weak var store: ProjectWorkspaceStore?
@@ -43,7 +44,6 @@ final class BlockEditorController: ObservableObject {
     private var selectionByBlockID: [UUID: NSRange] = [:]
     private var selectionAnchorByBlockID: [UUID: CGRect] = [:]
     private var rawSelectionAnchorByBlockID: [UUID: CGRect] = [:]
-    private var textFieldFrameByBlockID: [UUID: CGRect] = [:]
 
     var filteredSlashItems: [SlashCatalogItem] {
         guard let slash else { return [] }

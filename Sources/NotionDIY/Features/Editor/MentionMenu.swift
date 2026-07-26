@@ -25,7 +25,7 @@ struct MentionMenu: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    WorkspaceScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 mentionRow(index: index, item: item)

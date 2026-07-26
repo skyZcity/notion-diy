@@ -11,19 +11,92 @@
       height: 100%;
       background: #e5e7eb;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
     }
     #stage {
       position: relative;
       overflow: hidden;
       box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+      background: #f8fafc;
     }
     #viewport {
       transform-origin: center center;
+    }
+    #ruler-top, #ruler-left {
+      position: absolute;
+      z-index: 20;
+      pointer-events: none;
+      background: rgba(248, 250, 252, 0.92);
+      color: #64748b;
+      font-size: 9px;
+      line-height: 1;
+    }
+    #ruler-top {
+      left: 16px;
+      right: 0;
+      top: 0;
+      height: 16px;
+      border-bottom: 1px solid #cbd5e1;
+    }
+    #ruler-left {
+      left: 0;
+      top: 16px;
+      bottom: 0;
+      width: 16px;
+      border-right: 1px solid #cbd5e1;
+    }
+    #ruler-corner {
+      position: absolute;
+      z-index: 21;
+      left: 0;
+      top: 0;
+      width: 16px;
+      height: 16px;
+      background: #f1f5f9;
+      border-right: 1px solid #cbd5e1;
+      border-bottom: 1px solid #cbd5e1;
+      pointer-events: none;
+    }
+    #guides {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .guide-line {
+      position: absolute;
+      background: #f472b6;
+      opacity: 0.9;
+    }
+    .guide-line.v {
+      width: 1px;
+      top: 0;
+      bottom: 0;
+    }
+    .guide-line.h {
+      height: 1px;
+      left: 0;
+      right: 0;
+    }
+    .ruler-tick {
+      position: absolute;
+      background: #94a3b8;
+    }
+    .ruler-label {
+      position: absolute;
+      color: #64748b;
+      font-size: 9px;
+      white-space: nowrap;
     }
   </style>
 </head>
 <body>
   <div id="stage">
+    <div id="ruler-corner"></div>
+    <div id="ruler-top"></div>
+    <div id="ruler-left"></div>
+    <div id="guides"></div>
     <div id="viewport"></div>
   </div>
   <script src="renderer.js"></script>

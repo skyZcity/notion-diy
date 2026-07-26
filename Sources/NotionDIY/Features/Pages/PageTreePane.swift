@@ -166,6 +166,15 @@ struct PageTreePane: View {
                 .font(.headline)
             Spacer(minLength: 0)
             Button {
+                store.openPageOverview()
+            } label: {
+                Image(systemName: "square.grid.2x2")
+            }
+            .buttonStyle(.borderless)
+            .help("\(L10n.tr("design.overview.open")) (⇧⌘O)")
+            .accessibilityLabel(L10n.tr("design.overview.open"))
+
+            Button {
                 store.createSiblingPage()
             } label: {
                 Image(systemName: "plus")
@@ -292,6 +301,7 @@ struct PageTreePane: View {
             }
         }
         .listStyle(.sidebar)
+        .workspaceScrollbarsStyled()
     }
 
     @ViewBuilder

@@ -149,12 +149,33 @@ private struct OpenedProjectWorkspaceView: View {
                     .zIndex(100)
             }
         }
+        .sheet(isPresented: Binding(
+            get: { store.isPageOverviewPresented },
+            set: { presented in
+                if presented {
+                    store.openPageOverview()
+                } else {
+                    store.closePageOverview()
+                }
+            }
+        )) {
+            PageOverviewPane(store: store)
+        }
         .focusedSceneValue(
             \.searchCommands,
             SearchCommandActions(openSearch: {
                 store.openSearchPalette()
             })
         )
+        .background {
+            Button("") {
+                store.openPageOverview()
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder

@@ -24,6 +24,7 @@ struct NotionDIYApp: App {
                 .environmentObject(languageStore)
                 .id(languageStore.language)
                 .onAppear {
+                    AIProviderSettingsStore.shared.warmAPIKeyCache()
                     appDelegate.prepareToClose = {
                         await appModel.flushPendingSaves()
                     }

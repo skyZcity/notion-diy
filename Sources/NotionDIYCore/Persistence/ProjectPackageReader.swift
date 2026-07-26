@@ -44,6 +44,7 @@ public enum ProjectPackageReader {
             packageURL: packageURL,
             manifest: manifest
         )
+        let htmlDesignDocuments = try loadHTMLDesignDocuments(packageURL: packageURL, manifest: manifest)
         let (databaseDocuments, databaseIssues, schemaMigratedDatabaseIDs) = try loadDatabaseDocuments(
             packageURL: packageURL,
             manifest: manifest
@@ -61,6 +62,7 @@ public enum ProjectPackageReader {
             manifest: manifest,
             pageDocuments: pageDocuments,
             designDocuments: designDocuments,
+            htmlDesignDocuments: htmlDesignDocuments,
             databaseDocuments: databaseDocuments,
             templateDocuments: templateDocuments,
             pluginManifests: pluginManifests,
@@ -231,6 +233,9 @@ public enum ProjectPackageReader {
         let allRecords = manifest.pages + manifest.trash.map(\.page)
         for record in allRecords {
             guard let designID = record.designID else { continue }
+            if record.designKind == .html {
+                continue
+            }
             if let issue = issues[designID] {
                 issues[record.id] = issue
                 continue
@@ -250,6 +255,47 @@ public enum ProjectPackageReader {
         }
 
         return (documents, issues)
+    }
+
+    private static func loadHTMLDesignDocuments(
+        packageURL: URL,
+        manifest: ProjectManifest
+    ) throws -> [UUID: DesignHTMLDocument] {
+        let directory = packageURL.appendingPathComponent(
+            ProjectPackagePaths.htmlDesignsDirectoryName,
+            isDirectory: true
+        )
+        guard FileManager.default.fileExists(atPath: directory.path) else {
+            return [:]
+        }
+        var documents: [UUID: DesignHTMLDocument] = [:]
+        let fileURLs = try FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        .filter { $0.pathExtension.lowercased() == "json" }
+        .filter { !ProjectPackageValidator.isTemporaryFileName($0.lastPathComponent) }
+
+        for fileURL in fileURLs {
+            do {
+                let data = try Data(contentsOf: fileURL)
+                let document = try JSONDecoder.projectDecoder.decode(DesignHTMLDocument.self, from: data)
+                documents[document.id] = document
+            } catch {
+                continue
+            }
+        }
+
+        let allRecords = manifest.pages + manifest.trash.map(\.page)
+        for record in allRecords where record.designKind == .html {
+            guard let designID = record.designID else { continue }
+            guard let document = documents[designID], document.pageID == record.id else {
+                documents.removeValue(forKey: designID)
+                continue
+            }
+        }
+        return documents
     }
 
     private static func loadDatabaseDocuments(

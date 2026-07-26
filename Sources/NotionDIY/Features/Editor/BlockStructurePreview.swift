@@ -49,7 +49,7 @@ struct BlockStructurePreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 8)
             } else {
-                ScrollView {
+                WorkspaceScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(document.blocks) { block in
                             BlockPreviewRow(block: block, depth: 0)
@@ -185,6 +185,8 @@ private extension BlockContent {
             return "代码"
         case .designTask:
             return "AI 设计任务"
+        case .designAnnotation:
+            return "设计标注"
         case .prototypeReference:
             return "原型引用"
         }
@@ -209,6 +211,8 @@ private extension BlockContent {
             return langPrefix + body
         case .designTask:
             return plainString.isEmpty ? "（空提示）" : plainString
+        case .designAnnotation:
+            return plainString.isEmpty ? "（空标注）" : plainString
         case .prototypeReference(let designDocumentID, let isResolved):
             let status = isResolved ? "已解析" : "未解析"
             return "\(status) · \(designDocumentID.uuidString)"

@@ -2,7 +2,10 @@ import Foundation
 
 public enum BlockChangeSetDecoding {
     public static func decode(fromArgumentsJSON json: String) throws -> BlockChangeSet {
-        guard let data = json.data(using: .utf8) else {
+        guard let object = AIToolArgumentsJSONRepair.parseObject(json) else {
+            throw AIProviderError.decoding
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else {
             throw AIProviderError.decoding
         }
         do {

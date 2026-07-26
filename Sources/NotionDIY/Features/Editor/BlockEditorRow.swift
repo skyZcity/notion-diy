@@ -37,16 +37,35 @@ struct BlockEditorRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: WorkspaceChrome.spacingXS) {
+        HStack(alignment: .top, spacing: 6) {
+            if case .designAnnotation = block.content {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Color.red)
+                    .frame(width: 3)
+                    .padding(.vertical, 4)
+            }
+
             BlockDragHandle(blockID: block.id, controller: controller)
 
-            Text(typeLabel)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(WorkspaceChrome.secondaryFill, in: Capsule())
-                .padding(.top, 4)
+            if showsTypeBadge {
+                Text(typeLabel)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(isAnnotation ? Color.red : .secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        isAnnotation ? Color.red.opacity(0.12) : WorkspaceChrome.secondaryFill,
+                        in: Capsule()
+                    )
+                    .padding(.top, 6)
+            } else if let marker = listMarker {
+                Text(marker)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, alignment: .center)
+                    .padding(.top, 5)
+                    .accessibilityHidden(true)
+            }
 
             if case .task(_, let isCompleted) = block.content {
                 Button {
@@ -54,14 +73,15 @@ struct BlockEditorRow: View {
                     store.toggleTask(block.id)
                 } label: {
                     Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
+                        .font(.body)
                         .foregroundStyle(isCompleted ? Color.accentColor : .secondary)
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 6)
+                .padding(.top, 5)
                 .accessibilityLabel(typeLabel)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 if case .prototypeReference(let designDocumentID, let isResolved) = block.content {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(designDocumentID.uuidString)
@@ -86,7 +106,8 @@ struct BlockEditorRow: View {
                         isRichText: supportsInlineRichText,
                         isMultiline: usesMultilineEditor,
                         usesMonospacedFont: usesMonospacedFont,
-                        minHeight: usesMultilineEditor ? multilineMinHeight : 24,
+                        textStyle: editorTextStyle,
+                        minHeight: textMinHeight,
                         isFocused: isFocused,
                         textFocusRestoreGeneration: controller.textFocusRestoreGeneration,
                         onRichTextChange: supportsInlineRichText ? { handleRichTextEdit($0) } : nil,
@@ -159,8 +180,24 @@ struct BlockEditorRow: View {
                         }
                     )
                     .focused($isFocused)
-                    .frame(minHeight: usesMultilineEditor ? multilineMinHeight : 24)
-                    .frame(maxHeight: usesMultilineEditor ? 160 : 72)
+                    .frame(minHeight: textMinHeight)
+                    .frame(maxHeight: textMaxHeight)
+
+                    if case let .designAnnotation(_, targetNodeID) = block.content {
+                        HStack(spacing: 8) {
+                            if let targetNodeID {
+                                Text(targetNodeID.uuidString.prefix(8) + "…")
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button(L10n.tr("editor.annotation.linkSelected")) {
+                                store.linkFocusedAnnotationToSelectedCanvasNode(block.id)
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            .disabled(store.canvasSelectedNodeID == nil)
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,8 +216,8 @@ struct BlockEditorRow: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .padding(.leading, CGFloat(depth) * CGFloat(BlockDropResolver.indentWidthPoints))
         .opacity(isInDraggingSubtree ? 0.35 : 1)
         .overlay(alignment: indicatorAlignment) {
@@ -195,16 +232,9 @@ struct BlockEditorRow: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(isSelected ? WorkspaceChrome.rowSelected : Color.clear)
         )
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    isSelected ? WorkspaceChrome.rowSelectedStroke : Color.clear,
-                    lineWidth: 1
-                )
-        }
         .contentShape(Rectangle())
         .onTapGesture {
             controller.focusedBlockID = block.id
@@ -212,16 +242,46 @@ struct BlockEditorRow: View {
         }
         .onChange(of: controller.focusedBlockID) { _, newValue in
             isFocused = (newValue == block.id)
+            if newValue == block.id {
+                store.syncAnnotationHighlights(focusedBlockID: block.id)
+            }
         }
         .onChange(of: isFocused) { _, focused in
             if focused {
                 controller.focusedBlockID = block.id
+                store.syncAnnotationHighlights(focusedBlockID: block.id)
             } else if controller.focusedBlockID == block.id {
                 controller.flushDraft(for: block.id)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(typeLabel)")
+    }
+
+    private var isAnnotation: Bool {
+        if case .designAnnotation = block.content { return true }
+        return false
+    }
+
+    /// Keep chrome badges only for special / less obvious block types.
+    private var showsTypeBadge: Bool {
+        switch block.content {
+        case .code, .designTask, .designAnnotation, .prototypeReference, .quote:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private var listMarker: String? {
+        switch block.content {
+        case .bulletedListItem:
+            return "•"
+        case .numberedListItem:
+            return "·"
+        default:
+            return nil
+        }
     }
 
     private var usesMonospacedFont: Bool {
@@ -231,19 +291,52 @@ struct BlockEditorRow: View {
 
     private var usesMultilineEditor: Bool {
         switch block.content {
-        case .code, .quote, .designTask:
+        case .code, .quote, .designTask, .designAnnotation:
             return true
         default:
-            return false
+            // Paragraphs/headings wrap; keep vertical scroll available so long lines stay visible.
+            return true
         }
     }
 
-    private var multilineMinHeight: CGFloat {
+    private var editorTextStyle: BlockEditorTextStyle {
+        switch block.content {
+        case .heading(.one, _):
+            return .heading1
+        case .heading(.two, _):
+            return .heading2
+        case .heading(.three, _):
+            return .heading3
+        case .code:
+            return .code
+        case .quote:
+            return .quote
+        default:
+            return .body
+        }
+    }
+
+    private var textMinHeight: CGFloat {
         switch block.content {
         case .code:
-            return 72
+            return 88
+        case .quote, .designTask, .designAnnotation:
+            return 56
+        case .heading(.one, _):
+            return 36
         default:
-            return 48
+            return 28
+        }
+    }
+
+    private var textMaxHeight: CGFloat {
+        switch block.content {
+        case .code:
+            return 280
+        case .quote, .designTask, .designAnnotation:
+            return 200
+        default:
+            return 160
         }
     }
 
@@ -281,6 +374,8 @@ struct BlockEditorRow: View {
             return L10n.tr("block.code")
         case .designTask:
             return L10n.tr("block.designTask")
+        case .designAnnotation:
+            return L10n.tr("block.designAnnotation")
         case .prototypeReference:
             return L10n.tr("block.prototypeReference")
         }
@@ -454,6 +549,31 @@ private final class BlockTextView: NSTextView {
     }
 }
 
+/// Visual scale for block text (maps content type → AppKit font).
+private enum BlockEditorTextStyle {
+    case body
+    case heading1
+    case heading2
+    case heading3
+    case code
+    case quote
+
+    var font: NSFont {
+        switch self {
+        case .body, .quote:
+            return NSFont.systemFont(ofSize: NSFont.systemFontSize + 1, weight: .regular)
+        case .heading1:
+            return NSFont.systemFont(ofSize: 26, weight: .bold)
+        case .heading2:
+            return NSFont.systemFont(ofSize: 20, weight: .semibold)
+        case .heading3:
+            return NSFont.systemFont(ofSize: 16, weight: .semibold)
+        case .code:
+            return NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        }
+    }
+}
+
 /// NSTextView wrapper with optional attributed rich-text editing.
 private struct BlockTextInput: NSViewRepresentable {
     @Binding var text: String
@@ -462,6 +582,7 @@ private struct BlockTextInput: NSViewRepresentable {
     var isRichText: Bool
     var isMultiline: Bool
     var usesMonospacedFont: Bool
+    var textStyle: BlockEditorTextStyle = .body
     var minHeight: CGFloat
     var isFocused: Bool
     var textFocusRestoreGeneration: Int = 0
@@ -484,8 +605,10 @@ private struct BlockTextInput: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
-        scrollView.hasVerticalScroller = isMultiline
+        WorkspaceScrollbarAppearance.configure(scrollView)
+        scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = false
 
@@ -498,22 +621,32 @@ private struct BlockTextInput: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.isAutomaticDataDetectionEnabled = false
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 0, height: 2)
+        textView.textContainerInset = NSSize(width: 2, height: 4)
         textView.font = preferredFont()
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .labelColor
+        textView.selectedTextAttributes = [
+            .backgroundColor: NSColor.selectedTextBackgroundColor,
+            .foregroundColor: NSColor.selectedTextColor
+        ]
         textView.delegate = context.coordinator
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.containerSize = NSSize(
             width: scrollView.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
         )
+        textView.minSize = NSSize(width: 0, height: minHeight)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
         textView.onMentionClick = onMentionClick
 
         scrollView.documentView = textView
         applyContent(to: textView)
+        applyBaseColors(to: textView)
         context.coordinator.textView = textView
         return scrollView
     }
@@ -525,25 +658,34 @@ private struct BlockTextInput: NSViewRepresentable {
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
         textView.onMentionClick = onMentionClick
+        applyBaseColors(to: textView)
 
-        if isRichText {
-            guard let richText else { return }
-            let current = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
-            let expected = RichTextCodec.attributedString(
-                from: richText,
-                baseFont: preferredFont(),
-                liveTitles: mentionLiveTitles
-            )
-            if current != richText || textView.attributedString().string != expected.string {
+        let isEditing = textView.window?.firstResponder === textView
+        // While the user is typing, do not replace the whole storage — that hides IME/input.
+        if !isEditing {
+            if isRichText {
+                guard let richText else { return }
+                let current = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
+                if current != richText {
+                    let selected = textView.selectedRanges
+                    textView.textStorage?.setAttributedString(
+                        RichTextCodec.attributedString(
+                            from: richText,
+                            baseFont: preferredFont(),
+                            liveTitles: mentionLiveTitles
+                        )
+                    )
+                    textView.selectedRanges = selected
+                }
+            } else if textView.string != text {
                 let selected = textView.selectedRanges
-                textView.textStorage?.setAttributedString(expected)
+                textView.string = text
                 textView.selectedRanges = selected
             }
+        }
+
+        if isRichText {
             applyTypingAttributes(to: textView)
-        } else if textView.string != text {
-            let selected = textView.selectedRanges
-            textView.string = text
-            textView.selectedRanges = selected
         }
 
         if isFocused, textView.window?.firstResponder !== textView {
@@ -554,6 +696,37 @@ private struct BlockTextInput: NSViewRepresentable {
             context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
             if isFocused {
                 textView.window?.makeFirstResponder(textView)
+            }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard let textView = nsView.documentView as? NSTextView,
+              let container = textView.textContainer,
+              let layoutManager = textView.layoutManager
+        else {
+            return CGSize(width: proposal.width ?? 0, height: minHeight)
+        }
+        let width = max(proposal.width ?? nsView.bounds.width, 40)
+        container.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: container)
+        let used = layoutManager.usedRect(for: container)
+        let height = max(
+            minHeight,
+            ceil(used.height + textView.textContainerInset.height * 2 + 2)
+        )
+        return CGSize(width: width, height: height)
+    }
+
+    private func applyBaseColors(to textView: NSTextView) {
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .labelColor
+        if let storage = textView.textStorage, storage.length > 0 {
+            let full = NSRange(location: 0, length: storage.length)
+            storage.enumerateAttribute(.foregroundColor, in: full) { value, range, _ in
+                if value == nil {
+                    storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
+                }
             }
         }
     }
@@ -570,13 +743,14 @@ private struct BlockTextInput: NSViewRepresentable {
         } else {
             textView.string = text
         }
+        applyBaseColors(to: textView)
     }
 
     private func preferredFont() -> NSFont {
         if usesMonospacedFont {
-            return NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            return BlockEditorTextStyle.code.font
         }
-        return NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        return textStyle.font
     }
 
     private func applyTypingAttributes(to textView: NSTextView) {
@@ -626,6 +800,7 @@ private struct BlockTextInput: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
+            parent.applyBaseColors(to: textView)
             parent.onSelectionChange?(textView.selectedRange())
             if parent.isRichText {
                 let rich = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
@@ -633,6 +808,7 @@ private struct BlockTextInput: NSViewRepresentable {
             } else {
                 parent.text = textView.string
             }
+            textView.scrollRangeToVisible(textView.selectedRange())
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
