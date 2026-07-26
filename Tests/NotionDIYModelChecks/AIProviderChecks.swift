@@ -26,6 +26,7 @@ func runAIProviderChecks() async throws {
     checkMessageBuilderOmitsTitleWhenNil()
     try await checkMockProviderCompleteWithToolsReturnsToolCall()
     try checkToolArgumentsDecodeToBlockChangeSet()
+    try checkProposeDesignDocumentToolDefinition()
 }
 
 func checkAIToolArgumentsDumpIsOptIn() {

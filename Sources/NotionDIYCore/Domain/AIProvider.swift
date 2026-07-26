@@ -119,32 +119,8 @@ public struct AIToolDefinition: Equatable, Sendable {
 
     public static let proposeDesignDocument = AIToolDefinition(
         name: "propose_design_document",
-        description: "Propose a full DesignDocument replacement or first design for the current page. Prefer this for editable designs. Pass document as a JSON object, not a string. Every node should include type: frame|text|rect|instance. Critical: any node with visible copy must use type text and put the string in text (do not omit type — missing type on text becomes a filled frame and looks like a black bar). Use round rect for pie/arc/circle shapes. Use type instance only when componentID references document.components; otherwise use frame/rect. For text also set fontSize, optional fontWeight (700/bold), textAlign (left|center|right), and fontFamily when needed.",
-        parametersJSONSchema: """
-        {
-          "type": "object",
-          "properties": {
-            "pageID": { "type": "string", "format": "uuid" },
-            "document": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "schemaVersion": { "type": "integer" },
-                    "id": { "type": "string", "format": "uuid" },
-                    "pageID": { "type": "string", "format": "uuid" },
-                    "name": { "type": "string" },
-                    "root": { "type": "object" }
-                  },
-                  "required": ["schemaVersion", "id", "pageID", "name", "root"]
-                },
-                { "type": "string", "description": "Escaped JSON string of the document object (avoid if possible)" }
-              ]
-            }
-          },
-          "required": ["pageID", "document"]
-        }
-        """
+        description: "Propose editable Design IR v1 for the current page. Use readable keys; do not generate UUIDs or schemaVersion. Every visible copy node must use kind text and provide text.",
+        parametersJSONSchema: DesignIRSchema.parametersJSONSchema
     )
 
     public static let proposeDesignHTML = AIToolDefinition(

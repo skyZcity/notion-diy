@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "pageID": "00000000-0000-0000-0000-00000000D201",
+  "name": "Landing",
+  "viewport": { "width": 390, "height": 844 },
+  "root": "screen",
+  "nodes": [
+    {
+      "key": "screen",
+      "kind": "frame",
+      "layout": { "x": 0, "y": 0, "width": 390, "height": 844 },
+      "style": { "fill": "#F5F5F7" },
+      "children": ["title"]
+    },
+    {
+      "key": "title",
+      "kind": "text",
+      "text": "Hello",
+      "layout": { "x": 24, "y": 48, "width": 342, "height": 44 }
+    }
+  ]
+}

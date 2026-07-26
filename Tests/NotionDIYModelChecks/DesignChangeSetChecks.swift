@@ -523,11 +523,16 @@ func checkProposeDesignDocumentToolDefinition() throws {
     let tool = AIToolDefinition.proposeDesignDocument
     try check(tool.name == "propose_design_document", "Tool name should match schema")
     try check(
-        tool.description.contains("DesignDocument"),
-        "Tool description should mention DesignDocument"
+        tool.description.contains("Design IR"),
+        "Tool description should mention Design IR"
     )
-    try check(tool.parametersJSONSchema.contains("\"pageID\""), "Schema should require pageID")
-    try check(tool.parametersJSONSchema.contains("\"document\""), "Schema should require document")
+    let schema = tool.parametersJSONSchema
+    try check(schema.contains("\"pageID\""), "Schema should require pageID")
+    try check(schema.contains(#""version""#), "Design tool should require IR version")
+    try check(schema.contains(#""nodes""#), "Design tool should expose flat IR nodes")
+    try check(schema.contains(#""additionalProperties": false"#), "IR objects should reject extra fields")
+    try check(!schema.contains(#""document""#), "New tool schema must not advertise legacy document")
+    try check(!schema.contains(#""schemaVersion""#), "The model must not emit storage schemaVersion")
 }
 
 func checkProposeDesignHTMLToolDefinition() throws {
