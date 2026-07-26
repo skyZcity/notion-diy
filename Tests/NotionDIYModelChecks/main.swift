@@ -19,6 +19,7 @@ precondition(workspace.files.reduce(0) { $0 + $1.leafCount } == 4, "Sample works
 
 try runProjectModelChecks()
 try runWorkspaceLayoutPreferencesChecks()
+try runWorkspaceInteractionChecks()
 try await runPersistenceChecks()
 try await runAutosaveChecks()
 try runBlockEditorChecks()

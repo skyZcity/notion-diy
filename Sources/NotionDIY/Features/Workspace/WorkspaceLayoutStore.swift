@@ -73,6 +73,24 @@ final class WorkspaceLayoutStore: ObservableObject {
         update { $0.isPreviewUtilityVisible = false }
     }
 
+    @discardableResult
+    func dismissVisibleDrawer(
+        _ drawer: WorkspaceOverlayDismissalPolicy.Drawer,
+        isCompact: Bool
+    ) -> Bool {
+        var next = preferences
+        guard WorkspaceOverlayDismissalPolicy.dismiss(
+            drawer,
+            preferences: &next,
+            isCompact: isCompact
+        ) else {
+            return false
+        }
+        preferences = next.sanitized()
+        persist()
+        return true
+    }
+
     func toggleFocus(_ target: WorkspaceFocusTarget) {
         update {
             $0.focusTarget = $0.focusTarget == target ? nil : target

@@ -46,6 +46,7 @@ struct DesignPreviewPane: View {
     @ObservedObject var store: ProjectWorkspaceStore
     @ObservedObject var chatStore: AIChatStore
     @ObservedObject var previewDeviceState: PreviewDeviceState
+    let onUtilityDrawerExit: () -> Void
     @Binding var isUtilityDrawerPresented: Bool
     @Binding var utilitySection: PreviewUtilitySection
 
@@ -589,9 +590,7 @@ struct DesignPreviewPane: View {
         WorkspaceOverlayDrawer(
             edge: .trailing,
             width: WorkspaceChrome.previewUtilityWidth,
-            onClose: {
-                isUtilityDrawerPresented = false
-            }
+            onClose: onUtilityDrawerExit
         ) {
             VStack(spacing: 0) {
                 Picker("", selection: $utilitySection) {

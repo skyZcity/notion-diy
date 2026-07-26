@@ -51,6 +51,7 @@ private struct OpenedProjectWorkspaceView: View {
     @StateObject private var previewDeviceState = PreviewDeviceState()
     @StateObject private var aiScrollState = AIChatScrollState()
     @StateObject private var paneResizeState = WorkspacePaneResizeState()
+    @StateObject private var overlayExitState = WorkspaceOverlayExitState()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -191,6 +192,9 @@ private struct OpenedProjectWorkspaceView: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+        .onExitCommand {
+            handleWorkspaceDrawerExit()
+        }
     }
 
     @ViewBuilder
@@ -268,8 +272,14 @@ private struct OpenedProjectWorkspaceView: View {
             containerWidth: containerWidth,
             mode: mode,
             isFileTreeVisible: layout.isFileTreeVisible,
-            pageTreeWidth: paneResizeState.pageTreeWidth ?? layout.pageTreeWidth,
-            aiWidth: paneResizeState.aiWidth ?? layout.aiWidth
+            pageTreeWidth: paneResizeState.effectiveWidth(
+                for: .pageTree,
+                savedWidth: layout.pageTreeWidth
+            ),
+            aiWidth: paneResizeState.effectiveWidth(
+                for: .ai,
+                savedWidth: layout.aiWidth
+            )
         )
 
         HStack(spacing: 0) {
@@ -352,7 +362,7 @@ private struct OpenedProjectWorkspaceView: View {
             edge: .leading,
             width: CGFloat(layout.pageTreeWidth),
             onClose: {
-                layout.setFileTreeVisible(false)
+                handleWorkspaceDrawerExit()
             }
         ) {
             PageTreePane(store: store)
@@ -370,6 +380,9 @@ private struct OpenedProjectWorkspaceView: View {
                 store: store,
                 chatStore: chatStore,
                 previewDeviceState: previewDeviceState,
+                onUtilityDrawerExit: {
+                    handleWorkspaceDrawerExit()
+                },
                 isUtilityDrawerPresented: Binding(
                     get: { layout.isPreviewUtilityVisible },
                     set: { presented in
@@ -404,26 +417,38 @@ private struct OpenedProjectWorkspaceView: View {
     private var pageTreeDivider: some View {
         WorkspaceSplitDivider(
             pane: .pageTree,
-            width: paneResizeState.pageTreeWidth ?? layout.pageTreeWidth,
+            width: paneResizeState.effectiveWidth(
+                for: .pageTree,
+                savedWidth: layout.pageTreeWidth
+            ),
             accessibilityLabel: L10n.tr("workspace.pane.pageTree"),
-            onResize: { paneResizeState.pageTreeWidth = $0 },
+            onResize: { paneResizeState.update(.pageTree, width: $0) },
             onCommit: {
-                persistDividerWidth(.pageTree, proposedWidth: $0)
-                paneResizeState.pageTreeWidth = nil
-            }
+                paneResizeState.update(.pageTree, width: $0)
+                if let width = paneResizeState.commit(.pageTree) {
+                    persistDividerWidth(.pageTree, proposedWidth: width)
+                }
+            },
+            onCancel: { paneResizeState.cancel(.pageTree) }
         )
     }
 
     private var aiDivider: some View {
         WorkspaceSplitDivider(
             pane: .ai,
-            width: paneResizeState.aiWidth ?? layout.aiWidth,
+            width: paneResizeState.effectiveWidth(
+                for: .ai,
+                savedWidth: layout.aiWidth
+            ),
             accessibilityLabel: L10n.tr("workspace.pane.ai"),
-            onResize: { paneResizeState.aiWidth = $0 },
+            onResize: { paneResizeState.update(.ai, width: $0) },
             onCommit: {
-                persistDividerWidth(.ai, proposedWidth: $0)
-                paneResizeState.aiWidth = nil
-            }
+                paneResizeState.update(.ai, width: $0)
+                if let width = paneResizeState.commit(.ai) {
+                    persistDividerWidth(.ai, proposedWidth: width)
+                }
+            },
+            onCancel: { paneResizeState.cancel(.ai) }
         )
     }
 
@@ -432,7 +457,7 @@ private struct OpenedProjectWorkspaceView: View {
             edge: .trailing,
             width: WorkspaceChrome.aiDrawerWidth,
             onClose: {
-                layout.setContentAIVisible(false)
+                handleWorkspaceDrawerExit()
             }
         ) {
             AIChatPanel(
@@ -503,6 +528,20 @@ private struct OpenedProjectWorkspaceView: View {
         }
     }
 
+    private func handleWorkspaceDrawerExit() {
+        overlayExitState.perform {
+            guard !store.isSearchPalettePresented else { return }
+            let isCompact = compactLayoutState.isCompact
+            guard let topmostDrawer = WorkspaceOverlayDismissalPolicy.topmostVisibleDrawer(
+                preferences: layout.preferences,
+                isCompact: isCompact
+            ) else {
+                return
+            }
+            layout.dismissVisibleDrawer(topmostDrawer, isCompact: isCompact)
+        }
+    }
+
     private var saveStatusText: String {
         switch store.saveStatus {
         case .saved:
@@ -533,8 +572,43 @@ private final class WorkspaceCompactLayoutState: ObservableObject {
 
 @MainActor
 private final class WorkspacePaneResizeState: ObservableObject {
-    @Published var pageTreeWidth: Double?
-    @Published var aiWidth: Double?
+    @Published private var session = WorkspacePaneResizeSession()
+
+    func update(_ pane: WorkspaceDesktopLayoutPolicy.Pane, width: Double) {
+        session.update(pane, width: width)
+    }
+
+    func cancel(_ pane: WorkspaceDesktopLayoutPolicy.Pane) {
+        session.cancel(pane)
+    }
+
+    func commit(_ pane: WorkspaceDesktopLayoutPolicy.Pane) -> Double? {
+        session.commit(pane)
+    }
+
+    func effectiveWidth(
+        for pane: WorkspaceDesktopLayoutPolicy.Pane,
+        savedWidth: Double
+    ) -> Double {
+        session.effectiveWidth(for: pane, savedWidth: savedWidth)
+    }
+}
+
+@MainActor
+private final class WorkspaceOverlayExitState: ObservableObject {
+    private var gate = WorkspaceExitCommandGate()
+    private var resetTask: Task<Void, Never>?
+
+    func perform(_ action: () -> Void) {
+        guard gate.begin() else { return }
+        action()
+        resetTask?.cancel()
+        resetTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            self?.gate.reset()
+        }
+    }
 }
 
 private struct WorkspaceSplitDivider: View {
@@ -543,6 +617,7 @@ private struct WorkspaceSplitDivider: View {
     let accessibilityLabel: String
     let onResize: (Double) -> Void
     let onCommit: (Double) -> Void
+    let onCancel: () -> Void
     @StateObject private var dragState = WorkspaceDividerDragState()
 
     var body: some View {
@@ -581,6 +656,10 @@ private struct WorkspaceSplitDivider: View {
                 @unknown default:
                     break
                 }
+            }
+            .onDisappear {
+                dragState.startingWidth = nil
+                onCancel()
             }
     }
 
