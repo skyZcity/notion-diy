@@ -2,6 +2,10 @@ import AppKit
 import SwiftUI
 
 enum WorkspaceChrome {
+    static let compactBreakpoint: CGFloat = 1100
+    static let aiDrawerWidth: CGFloat = 340
+    static let previewUtilityWidth: CGFloat = 312
+
     static let spacingXS: CGFloat = 8
     static let spacingS: CGFloat = 12
     static let spacingM: CGFloat = 16
@@ -15,4 +19,5 @@ enum WorkspaceChrome {
     static var rowSelected: Color { Color.accentColor.opacity(0.10) }
     static var rowSelectedStroke: Color { Color.accentColor.opacity(0.35) }
     static var secondaryFill: Color { Color.primary.opacity(0.06) }
+    static var error: Color { Color(nsColor: .systemRed) }
 }
