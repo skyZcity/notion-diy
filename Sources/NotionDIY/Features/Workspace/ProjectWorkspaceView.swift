@@ -51,7 +51,6 @@ private struct OpenedProjectWorkspaceView: View {
     @StateObject private var previewDeviceState = PreviewDeviceState()
     @StateObject private var aiScrollState = AIChatScrollState()
     @StateObject private var paneResizeState = WorkspacePaneResizeState()
-    @StateObject private var overlayExitState = WorkspaceOverlayExitState()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -75,6 +74,9 @@ private struct OpenedProjectWorkspaceView: View {
                 }
                 .onChange(of: isCompact) { _, value in
                     compactLayoutState.isCompact = value
+                }
+                .onExitCommand {
+                    handleWorkspaceDrawerExit(isCompact: isCompact)
                 }
         }
         .background(WorkspaceChrome.Surface.window)
@@ -191,9 +193,6 @@ private struct OpenedProjectWorkspaceView: View {
             .opacity(0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-        }
-        .onExitCommand {
-            handleWorkspaceDrawerExit()
         }
     }
 
@@ -360,10 +359,7 @@ private struct OpenedProjectWorkspaceView: View {
     private var pageTreeOverlay: some View {
         WorkspaceOverlayDrawer(
             edge: .leading,
-            width: CGFloat(layout.pageTreeWidth),
-            onClose: {
-                handleWorkspaceDrawerExit()
-            }
+            width: CGFloat(layout.pageTreeWidth)
         ) {
             PageTreePane(store: store)
         }
@@ -380,9 +376,6 @@ private struct OpenedProjectWorkspaceView: View {
                 store: store,
                 chatStore: chatStore,
                 previewDeviceState: previewDeviceState,
-                onUtilityDrawerExit: {
-                    handleWorkspaceDrawerExit()
-                },
                 isUtilityDrawerPresented: Binding(
                     get: { layout.isPreviewUtilityVisible },
                     set: { presented in
@@ -455,10 +448,7 @@ private struct OpenedProjectWorkspaceView: View {
     private var aiDrawer: some View {
         WorkspaceOverlayDrawer(
             edge: .trailing,
-            width: WorkspaceChrome.aiDrawerWidth,
-            onClose: {
-                handleWorkspaceDrawerExit()
-            }
+            width: WorkspaceChrome.aiDrawerWidth
         ) {
             AIChatPanel(
                 store: chatStore,
@@ -528,18 +518,9 @@ private struct OpenedProjectWorkspaceView: View {
         }
     }
 
-    private func handleWorkspaceDrawerExit() {
-        overlayExitState.perform {
-            guard !store.isSearchPalettePresented else { return }
-            let isCompact = compactLayoutState.isCompact
-            guard let topmostDrawer = WorkspaceOverlayDismissalPolicy.topmostVisibleDrawer(
-                preferences: layout.preferences,
-                isCompact: isCompact
-            ) else {
-                return
-            }
-            layout.dismissVisibleDrawer(topmostDrawer, isCompact: isCompact)
-        }
+    private func handleWorkspaceDrawerExit(isCompact: Bool) {
+        guard !store.isSearchPalettePresented else { return }
+        layout.dismissTopmostVisibleDrawer(isCompact: isCompact)
     }
 
     private var saveStatusText: String {
@@ -591,23 +572,6 @@ private final class WorkspacePaneResizeState: ObservableObject {
         savedWidth: Double
     ) -> Double {
         session.effectiveWidth(for: pane, savedWidth: savedWidth)
-    }
-}
-
-@MainActor
-private final class WorkspaceOverlayExitState: ObservableObject {
-    private var gate = WorkspaceExitCommandGate()
-    private var resetTask: Task<Void, Never>?
-
-    func perform(_ action: () -> Void) {
-        guard gate.begin() else { return }
-        action()
-        resetTask?.cancel()
-        resetTask = Task { @MainActor [weak self] in
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            self?.gate.reset()
-        }
     }
 }
 

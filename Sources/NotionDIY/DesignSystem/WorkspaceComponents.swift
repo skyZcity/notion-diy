@@ -110,18 +110,15 @@ struct PaneToolbar<Content: View>: View {
 struct WorkspaceOverlayDrawer<Content: View>: View {
     let edge: Edge
     let width: CGFloat
-    let onClose: () -> Void
     let content: Content
 
     init(
         edge: Edge,
         width: CGFloat,
-        onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.edge = edge
         self.width = width
-        self.onClose = onClose
         self.content = content()
     }
 
@@ -145,7 +142,6 @@ struct WorkspaceOverlayDrawer<Content: View>: View {
                 maxHeight: .infinity,
                 alignment: drawerAlignment
             )
-            .onExitCommand(perform: onClose)
     }
 
     @ViewBuilder

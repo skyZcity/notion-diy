@@ -121,20 +121,25 @@ public enum WorkspaceOverlayDismissalPolicy {
         }
         return true
     }
-}
 
-public struct WorkspaceExitCommandGate: Equatable, Sendable {
-    private var isHandling = false
-
-    public init() {}
-
-    public mutating func begin() -> Bool {
-        guard !isHandling else { return false }
-        isHandling = true
-        return true
-    }
-
-    public mutating func reset() {
-        isHandling = false
+    @discardableResult
+    public static func dismissTopmostVisibleDrawer(
+        preferences: inout WorkspaceLayoutPreferences,
+        isCompact: Bool
+    ) -> Drawer? {
+        guard let drawer = topmostVisibleDrawer(
+            preferences: preferences,
+            isCompact: isCompact
+        ) else {
+            return nil
+        }
+        guard dismiss(
+            drawer,
+            preferences: &preferences,
+            isCompact: isCompact
+        ) else {
+            return nil
+        }
+        return drawer
     }
 }

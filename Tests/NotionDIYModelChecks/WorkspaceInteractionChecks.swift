@@ -71,24 +71,15 @@ func runWorkspaceInteractionChecks() throws {
         "Compact prototype should place File Tree above Preview utility"
     )
     try check(
-        WorkspaceOverlayDismissalPolicy.dismiss(
-            .fileTree,
+        WorkspaceOverlayDismissalPolicy.dismissTopmostVisibleDrawer(
             preferences: &compactPrototype,
             isCompact: true
-        ),
-        "Escape should dismiss the topmost compact File Tree"
-    )
-    try check(
-        !WorkspaceOverlayDismissalPolicy.dismiss(
-            .fileTree,
-            preferences: &compactPrototype,
-            isCompact: true
-        ),
-        "A duplicate internal/owner Escape path must not dismiss the next drawer"
+        ) == .fileTree,
+        "The first Escape invocation should dismiss only the topmost compact File Tree"
     )
     try check(
         compactPrototype.isPreviewUtilityVisible,
-        "Duplicate File Tree dismissal must preserve the underlying Preview utility"
+        "The first Escape invocation must preserve the underlying Preview utility"
     )
     try check(
         WorkspaceOverlayDismissalPolicy.topmostVisibleDrawer(
@@ -97,9 +88,21 @@ func runWorkspaceInteractionChecks() throws {
         ) == .previewUtility,
         "Preview utility should become topmost after File Tree closes"
     )
+    try check(
+        WorkspaceOverlayDismissalPolicy.dismissTopmostVisibleDrawer(
+            preferences: &compactPrototype,
+            isCompact: true
+        ) == .previewUtility,
+        "A separate second Escape invocation should dismiss the next current topmost drawer"
+    )
+    try check(
+        !compactPrototype.isPreviewUtilityVisible,
+        "The second Escape invocation should close Preview utility without scheduling state"
+    )
 
     var desktopPrototype = compactPrototype
     desktopPrototype.isFileTreeVisible = true
+    desktopPrototype.isPreviewUtilityVisible = true
     try check(
         WorkspaceOverlayDismissalPolicy.topmostVisibleDrawer(
             preferences: desktopPrototype,
@@ -174,10 +177,4 @@ func runWorkspaceInteractionChecks() throws {
         ) == nil,
         "Non-Preview focus should hide every workspace drawer"
     )
-
-    var exitGate = WorkspaceExitCommandGate()
-    try check(exitGate.begin(), "The first Escape path should acquire the event gate")
-    try check(!exitGate.begin(), "A second handler for the same Escape event should be ignored")
-    exitGate.reset()
-    try check(exitGate.begin(), "A later Escape event should be accepted after reset")
 }
