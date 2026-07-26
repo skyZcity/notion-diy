@@ -20,16 +20,24 @@ struct DesignHTMLChangeSetCardView: View {
     var onApply: () -> Void
     var onDismiss: () -> Void
 
-    private var canAct: Bool {
+    private var canApply: Bool {
         pending.status == .pending && selectedPageID == pending.changeSet.pageID
     }
 
     var body: some View {
-        ChromeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.tr("ai.designHTML.title"))
-                    .font(.subheadline.weight(.semibold))
-
+        ChangeSetCardShell(
+            title: L10n.tr("ai.designHTML.title"),
+            state: visualState,
+            canApply: canApply,
+            applyTitle: L10n.tr("ai.designHTML.apply"),
+            dismissTitle: L10n.tr("ai.designHTML.dismiss"),
+            appliedTitle: L10n.tr("ai.designHTML.applied"),
+            dismissedTitle: L10n.tr("ai.designHTML.dismissed"),
+            blockedMessage: L10n.tr("ai.designHTML.blocked"),
+            onApply: onApply,
+            onDismiss: onDismiss
+        ) {
+            VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xs) {
                 Text(L10n.tr("ai.designHTML.mode"))
                     .font(.caption.weight(.medium))
 
@@ -42,43 +50,20 @@ struct DesignHTMLChangeSetCardView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                statusLabel
-
-                if pending.status == .pending || pending.status == .blockedPageMismatch {
-                    HStack(spacing: 8) {
-                        Button(L10n.tr("ai.designHTML.apply"), action: onApply)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!canAct)
-                        Button(L10n.tr("ai.designHTML.dismiss"), action: onDismiss)
-                            .buttonStyle(.bordered)
-                    }
-
-                    if !canAct {
-                        Text(L10n.tr("ai.designHTML.blocked"))
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
             }
         }
-        .frame(maxWidth: 260, alignment: .leading)
     }
 
-    @ViewBuilder
-    private var statusLabel: some View {
+    private var visualState: ChangeSetCardVisualState {
         switch pending.status {
-        case .pending, .blockedPageMismatch:
-            EmptyView()
+        case .pending:
+            .pending
+        case .blockedPageMismatch:
+            .blocked
         case .applied:
-            Label(L10n.tr("ai.designHTML.applied"), systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.green)
+            .applied
         case .dismissed:
-            Label(L10n.tr("ai.designHTML.dismissed"), systemImage: "xmark.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            .dismissed
         }
     }
 }

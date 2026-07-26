@@ -1047,16 +1047,12 @@ struct AIChatPanel: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(L10n.tr("ai.title"), systemImage: "sparkles")
-                .font(.title3.weight(.semibold))
-            Text(contextHint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        PaneHeader(
+            title: L10n.tr("ai.title"),
+            subtitle: contextHint
+        ) {
+            EmptyView()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
     }
 
     private var contextHint: String {
@@ -1069,10 +1065,7 @@ struct AIChatPanel: View {
     @ViewBuilder
     private func errorBanner(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
+            StatusBanner(message: message, tone: .destructive)
 
             if store.needsSettings {
                 Button(L10n.tr("ai.openSettings")) {
@@ -1085,7 +1078,6 @@ struct AIChatPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.red.opacity(0.08))
     }
 }
 
@@ -1104,41 +1096,36 @@ private struct AIComposerBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 10) {
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $store.draft)
-                        .font(.body)
-                        .scrollContentBackground(.hidden)
-                        .focused($isFocused)
-                        .frame(minHeight: 44, maxHeight: 132)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 6)
-
-                    if trimmedDraft.isEmpty {
-                        Text(L10n.tr("ai.placeholder"))
+            ComposerSurface(isFocused: isFocused) {
+                HStack(alignment: .bottom, spacing: 10) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $store.draft)
                             .font(.body)
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 12)
-                            .allowsHitTesting(false)
-                    }
-                }
+                            .scrollContentBackground(.hidden)
+                            .focused($isFocused)
+                            .frame(minHeight: 44, maxHeight: 132)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 6)
 
-                if store.isSending {
-                    stopButton
-                } else {
-                    HStack(spacing: 8) {
-                        dualDesignButton
-                        sendButton
+                        if trimmedDraft.isEmpty {
+                            Text(L10n.tr("ai.placeholder"))
+                                .font(.body)
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 12)
+                                .allowsHitTesting(false)
+                        }
+                    }
+
+                    if store.isSending {
+                        stopButton
+                    } else {
+                        HStack(spacing: 8) {
+                            dualDesignButton
+                            sendButton
+                        }
                     }
                 }
-            }
-            .padding(12)
-            .background(composerBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: isFocused ? 1.5 : 1)
             }
             .animation(.easeOut(duration: 0.15), value: isFocused)
 
@@ -1150,22 +1137,6 @@ private struct AIComposerBar: View {
         .padding(.horizontal, WorkspaceChrome.spacingM)
         .padding(.vertical, WorkspaceChrome.spacingS)
         .background(WorkspaceChrome.sidebarBackground)
-    }
-
-    private var borderColor: Color {
-        if isFocused {
-            return Color.accentColor.opacity(0.5)
-        }
-        return WorkspaceChrome.separator.opacity(0.9)
-    }
-
-    @ViewBuilder
-    private var composerBackground: some View {
-        if #available(macOS 15.0, *) {
-            Rectangle().fill(.regularMaterial)
-        } else {
-            Rectangle().fill(WorkspaceChrome.contentBackground)
-        }
     }
 
     private var sendButton: some View {
