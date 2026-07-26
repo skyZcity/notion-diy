@@ -1037,7 +1037,13 @@ struct AIChatPanel: View {
                                         pending: pendingDesign,
                                         selectedPageID: selectedPageID,
                                         onApply: { store.applyPendingDesignChangeSet(messageID: message.id) },
-                                        onDismiss: { store.dismissPendingDesignChangeSet(messageID: message.id) }
+                                        onDismiss: { store.dismissPendingDesignChangeSet(messageID: message.id) },
+                                        onRetry: pendingDesign.outcome.disposition == .rejected
+                                            ? { store.retryRejectedDesign(messageID: message.id) }
+                                            : nil,
+                                        onUseHTML: pendingDesign.outcome.disposition == .rejected
+                                            ? { store.requestHTMLForRejectedDesign(messageID: message.id) }
+                                            : nil
                                     )
                                 }
                                 if let pendingHTML = store.pendingDesignHTMLChangeSets[message.id] {

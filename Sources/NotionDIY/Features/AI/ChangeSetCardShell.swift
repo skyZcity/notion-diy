@@ -7,6 +7,13 @@ enum ChangeSetCardVisualState {
     case blocked
 }
 
+struct CardShellAction: Identifiable {
+    let id: String
+    let title: String
+    let role: ButtonRole?
+    let action: () -> Void
+}
+
 struct ChangeSetCardShell<Details: View>: View {
     let title: String
     let state: ChangeSetCardVisualState
@@ -16,10 +23,12 @@ struct ChangeSetCardShell<Details: View>: View {
     let appliedTitle: String
     let dismissedTitle: String
     let blockedMessage: String
-    let onApply: () -> Void
+    let onApply: (() -> Void)?
     let onDismiss: () -> Void
+    let secondaryActions: [CardShellAction]
     let details: Details
 
+    /// Standard initializer used by block and HTML cards — Apply + Dismiss.
     init(
         title: String,
         state: ChangeSetCardVisualState,
@@ -43,6 +52,36 @@ struct ChangeSetCardShell<Details: View>: View {
         self.blockedMessage = blockedMessage
         self.onApply = onApply
         self.onDismiss = onDismiss
+        self.secondaryActions = []
+        self.details = details()
+    }
+
+    /// Extended initializer for design cards that may omit Apply and add secondary actions.
+    init(
+        title: String,
+        state: ChangeSetCardVisualState,
+        canApply: Bool,
+        applyTitle: String,
+        dismissTitle: String,
+        appliedTitle: String,
+        dismissedTitle: String,
+        blockedMessage: String,
+        onApply: (() -> Void)?,
+        onDismiss: @escaping () -> Void,
+        secondaryActions: [CardShellAction] = [],
+        @ViewBuilder details: () -> Details
+    ) {
+        self.title = title
+        self.state = state
+        self.canApply = canApply
+        self.applyTitle = applyTitle
+        self.dismissTitle = dismissTitle
+        self.appliedTitle = appliedTitle
+        self.dismissedTitle = dismissedTitle
+        self.blockedMessage = blockedMessage
+        self.onApply = onApply
+        self.onDismiss = onDismiss
+        self.secondaryActions = secondaryActions
         self.details = details()
     }
 
@@ -57,22 +96,42 @@ struct ChangeSetCardShell<Details: View>: View {
                 statusLabel
 
                 if showsActions {
-                    HStack(spacing: WorkspaceChrome.Spacing.xs) {
-                        Button(applyTitle, action: onApply)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!canApply)
+                    actionButtons
 
-                        Button(dismissTitle, action: onDismiss)
-                            .buttonStyle(.bordered)
-                    }
-
-                    if !canApply {
+                    if !canApply, onApply != nil {
                         StatusBanner(message: blockedMessage, tone: .warning)
                     }
                 }
             }
         }
         .frame(maxWidth: 260, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if let onApply {
+            HStack(spacing: WorkspaceChrome.Spacing.xs) {
+                Button(applyTitle, action: onApply)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canApply)
+
+                Button(dismissTitle, action: onDismiss)
+                    .buttonStyle(.bordered)
+            }
+        }
+        if !secondaryActions.isEmpty {
+            VStack(spacing: WorkspaceChrome.Spacing.xs) {
+                ForEach(secondaryActions) { action in
+                    Button(action.title, role: action.role, action: action.action)
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Button(dismissTitle, action: onDismiss)
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private var showsActions: Bool {

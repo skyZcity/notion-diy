@@ -109,4 +109,63 @@ public struct DesignDecodeOutcome: Equatable, Sendable {
             )
         )
     }
+
+    public var proposalActions: DesignProposalActions {
+        switch disposition {
+        case .strict:
+            return DesignProposalActions(
+                canApply: canApply,
+                requiresConfirmation: false,
+                canRetry: false,
+                canUseHTML: false,
+                canDismiss: true
+            )
+        case .normalized:
+            return DesignProposalActions(
+                canApply: canApply,
+                requiresConfirmation: false,
+                canRetry: false,
+                canUseHTML: false,
+                canDismiss: true
+            )
+        case .recovered:
+            return DesignProposalActions(
+                canApply: canApply,
+                requiresConfirmation: true,
+                canRetry: false,
+                canUseHTML: false,
+                canDismiss: true
+            )
+        case .rejected:
+            return DesignProposalActions(
+                canApply: false,
+                requiresConfirmation: false,
+                canRetry: true,
+                canUseHTML: true,
+                canDismiss: true
+            )
+        }
+    }
+}
+
+public struct DesignProposalActions: Equatable, Sendable {
+    public let canApply: Bool
+    public let requiresConfirmation: Bool
+    public let canRetry: Bool
+    public let canUseHTML: Bool
+    public let canDismiss: Bool
+
+    public init(
+        canApply: Bool,
+        requiresConfirmation: Bool,
+        canRetry: Bool,
+        canUseHTML: Bool,
+        canDismiss: Bool
+    ) {
+        self.canApply = canApply
+        self.requiresConfirmation = requiresConfirmation
+        self.canRetry = canRetry
+        self.canUseHTML = canUseHTML
+        self.canDismiss = canDismiss
+    }
 }

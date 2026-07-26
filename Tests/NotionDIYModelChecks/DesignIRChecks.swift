@@ -88,6 +88,11 @@ func runDesignIRChecks() throws {
     try checkNormalizedOutcomeCanApply()
     try checkRecoveredOutcomeCanApply()
     try checkRejectedOutcomeCannotApply()
+    // Task 7: domain action policy checks
+    try checkStrictProposalActions()
+    try checkNormalizedProposalActions()
+    try checkRecoveredProposalActions()
+    try checkRejectedProposalActions()
 }
 
 private func checkRejectedOutcomeHasNoChangeSet() throws {
@@ -1540,4 +1545,54 @@ private func checkMalformedIRSourceRetained() throws {
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.source == .designIR, "Identifiable IR prefix should retain source")
     try check(outcome.diagnostics.contains { $0.code == "json.invalid" }, "Syntactically invalid IR → json.invalid")
+}
+
+// MARK: - Task 7: Domain action policy checks
+
+private func checkStrictProposalActions() throws {
+    let json = try loadFixture("design-ir-strict.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .strict, "Precondition: strict")
+    let actions = outcome.proposalActions
+    try check(actions.canApply, "Strict: canApply")
+    try check(!actions.requiresConfirmation, "Strict: no confirmation")
+    try check(!actions.canRetry, "Strict: no retry")
+    try check(!actions.canUseHTML, "Strict: no HTML fallback")
+    try check(actions.canDismiss, "Strict: canDismiss")
+}
+
+private func checkNormalizedProposalActions() throws {
+    let json = try loadFixture("design-ir-normalized.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .normalized, "Precondition: normalized")
+    let actions = outcome.proposalActions
+    try check(actions.canApply, "Normalized: canApply")
+    try check(!actions.requiresConfirmation, "Normalized: no confirmation")
+    try check(!actions.canRetry, "Normalized: no retry")
+    try check(!actions.canUseHTML, "Normalized: no HTML fallback")
+    try check(actions.canDismiss, "Normalized: canDismiss")
+}
+
+private func checkRecoveredProposalActions() throws {
+    let json = try loadFixture("design-legacy-nested-document.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .recovered, "Precondition: recovered")
+    let actions = outcome.proposalActions
+    try check(actions.canApply, "Recovered: canApply")
+    try check(actions.requiresConfirmation, "Recovered: requires confirmation")
+    try check(!actions.canRetry, "Recovered: no retry")
+    try check(!actions.canUseHTML, "Recovered: no HTML fallback")
+    try check(actions.canDismiss, "Recovered: canDismiss")
+}
+
+private func checkRejectedProposalActions() throws {
+    let json = try loadFixture("design-ir-truncated.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Precondition: rejected")
+    let actions = outcome.proposalActions
+    try check(!actions.canApply, "Rejected: never canApply")
+    try check(!actions.requiresConfirmation, "Rejected: no confirmation")
+    try check(actions.canRetry, "Rejected: canRetry")
+    try check(actions.canUseHTML, "Rejected: canUseHTML")
+    try check(actions.canDismiss, "Rejected: canDismiss")
 }
