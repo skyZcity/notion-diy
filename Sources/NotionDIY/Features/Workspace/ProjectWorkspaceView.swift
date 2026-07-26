@@ -71,7 +71,7 @@ private struct OpenedProjectWorkspaceView: View {
                     compactLayoutState.isCompact = value
                 }
         }
-        .background(WorkspaceChrome.windowBackground)
+        .background(WorkspaceChrome.Surface.window)
         .id(languageStore.language)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
@@ -238,16 +238,18 @@ private struct OpenedProjectWorkspaceView: View {
     private func focusedWorkspace(_ target: WorkspaceFocusTarget) -> some View {
         switch target {
         case .pageTree:
-            PageTreePane(store: store)
-                .background(WorkspaceChrome.sidebarBackground)
+            WorkspacePane(surface: .sidebar) {
+                PageTreePane(store: store)
+            }
         case .ai:
-            AIChatPanel(
-                store: chatStore,
-                pageTitle: store.selectedPageTitle,
-                selectedPageID: store.selectedPageID,
-                scrollState: aiScrollState
-            )
-            .background(WorkspaceChrome.sidebarBackground)
+            WorkspacePane(surface: .sidebar) {
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID,
+                    scrollState: aiScrollState
+                )
+            }
         case .preview:
             previewPane
         case .editor:
@@ -259,74 +261,91 @@ private struct OpenedProjectWorkspaceView: View {
     private var compactPrototypePane: some View {
         switch layout.compactPane {
         case .ai:
-            AIChatPanel(
-                store: chatStore,
-                pageTitle: store.selectedPageTitle,
-                selectedPageID: store.selectedPageID,
-                scrollState: aiScrollState
-            )
-            .background(WorkspaceChrome.sidebarBackground)
+            WorkspacePane(surface: .sidebar) {
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID,
+                    scrollState: aiScrollState
+                )
+            }
         case .preview:
             previewPane
         }
     }
 
     private var pageTreePane: some View {
-        PageTreePane(store: store)
+        WorkspacePane(surface: .sidebar) {
+            PageTreePane(store: store)
+        }
             .frame(minWidth: 180, idealWidth: layout.pageTreeWidth, maxWidth: 480)
             .modifier(PaneWidthReporter { noteWidth(.pageTree, $0) })
-            .background(WorkspaceChrome.sidebarBackground)
     }
 
     private var pageTreeOverlay: some View {
-        PageTreePane(store: store)
-            .frame(width: CGFloat(layout.pageTreeWidth))
-            .frame(maxHeight: .infinity)
-            .background(WorkspaceChrome.sidebarBackground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        WorkspaceOverlayDrawer(
+            edge: .leading,
+            width: CGFloat(layout.pageTreeWidth),
+            onClose: {
+                layout.setFileTreeVisible(false)
+            }
+        ) {
+            WorkspacePane(surface: .sidebar) {
+                PageTreePane(store: store)
+            }
+        }
     }
 
     private var editorPane: some View {
-        BlockEditorView(store: store, controller: editorController)
-            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-            .padding(WorkspaceChrome.spacingS)
-            .background(WorkspaceChrome.contentBackground)
+        WorkspacePane(surface: .content) {
+            BlockEditorView(store: store, controller: editorController)
+                .padding(WorkspaceChrome.Spacing.sm)
+        }
+        .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var previewPane: some View {
-        DesignPreviewPane(
-            store: store,
-            chatStore: chatStore,
-            previewDeviceState: previewDeviceState
-        )
-            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-            .padding(WorkspaceChrome.spacingS)
-            .background(WorkspaceChrome.canvasBackground)
+        WorkspacePane(surface: .canvas) {
+            DesignPreviewPane(
+                store: store,
+                chatStore: chatStore,
+                previewDeviceState: previewDeviceState
+            )
+            .padding(WorkspaceChrome.Spacing.sm)
+        }
+        .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var aiPane: some View {
-        AIChatPanel(
-            store: chatStore,
-            pageTitle: store.selectedPageTitle,
-            selectedPageID: store.selectedPageID,
-            scrollState: aiScrollState
-        )
+        WorkspacePane(surface: .sidebar) {
+            AIChatPanel(
+                store: chatStore,
+                pageTitle: store.selectedPageTitle,
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
+            )
+        }
         .frame(minWidth: 180, idealWidth: layout.aiWidth, maxWidth: 480)
         .modifier(PaneWidthReporter { noteWidth(.ai, $0) })
-        .background(WorkspaceChrome.sidebarBackground)
     }
 
     private var aiDrawer: some View {
-        AIChatPanel(
-            store: chatStore,
-            pageTitle: store.selectedPageTitle,
-            selectedPageID: store.selectedPageID,
-            scrollState: aiScrollState
-        )
-        .frame(width: WorkspaceChrome.aiDrawerWidth)
-        .frame(maxHeight: .infinity)
-        .background(WorkspaceChrome.sidebarBackground)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        WorkspaceOverlayDrawer(
+            edge: .trailing,
+            width: WorkspaceChrome.aiDrawerWidth,
+            onClose: {
+                layout.setContentAIVisible(false)
+            }
+        ) {
+            WorkspacePane(surface: .sidebar) {
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID,
+                    scrollState: aiScrollState
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -392,7 +411,7 @@ private struct OpenedProjectWorkspaceView: View {
         case .saving:
             return .secondary
         case .failed:
-            return WorkspaceChrome.error
+            return WorkspaceChrome.Status.destructive
         }
     }
 }
@@ -541,7 +560,7 @@ private struct EmptyProjectWorkspaceView: View {
         .id(languageStore.language)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
-        .background(WorkspaceChrome.windowBackground)
+        .background(WorkspaceChrome.Surface.window)
     }
 
     private func displayName(for url: URL) -> String {

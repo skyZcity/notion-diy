@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct GlassPanel<Content: View>: View {
-    var padding: CGFloat = WorkspaceChrome.spacingM
-    var cornerRadius: CGFloat = 18
+    var padding: CGFloat = WorkspaceChrome.Spacing.md
+    var cornerRadius: CGFloat = WorkspaceChrome.Radius.panel
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -12,7 +12,10 @@ struct GlassPanel<Content: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(WorkspaceChrome.separator.opacity(0.9), lineWidth: 1)
+                    .strokeBorder(
+                        WorkspaceChrome.Stroke.separator.opacity(WorkspaceChrome.Opacity.emphasized),
+                        lineWidth: WorkspaceChrome.StrokeWidth.hairline
+                    )
             }
     }
 
@@ -21,18 +24,22 @@ struct GlassPanel<Content: View>: View {
         if #available(macOS 15.0, *) {
             Rectangle().fill(.regularMaterial)
         } else {
-            Rectangle().fill(WorkspaceChrome.contentBackground)
+            Rectangle().fill(WorkspaceChrome.Surface.elevated)
         }
     }
 }
 
 /// Smaller radius card for AI / ChangeSet / empty-state groups.
 struct ChromeCard<Content: View>: View {
-    var padding: CGFloat = WorkspaceChrome.spacingS
+    var padding: CGFloat = WorkspaceChrome.Spacing.sm
     @ViewBuilder var content: Content
 
     var body: some View {
-        GlassPanel(padding: padding, cornerRadius: 12, content: { content })
+        GlassPanel(
+            padding: padding,
+            cornerRadius: WorkspaceChrome.Radius.card,
+            content: { content }
+        )
     }
 }
 
@@ -42,10 +49,16 @@ struct IconPill: View {
 
     var body: some View {
         Label(label, systemImage: systemName)
-            .font(.caption.weight(.medium))
+            .font(WorkspaceChrome.Typography.caption.weight(.medium))
             .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(WorkspaceChrome.secondaryFill, in: Capsule())
+            .padding(.horizontal, WorkspaceChrome.Spacing.xs)
+            .frame(height: WorkspaceChrome.ControlHeight.compact)
+            .background(
+                WorkspaceChrome.Surface.selected,
+                in: RoundedRectangle(
+                    cornerRadius: WorkspaceChrome.Radius.control,
+                    style: .continuous
+                )
+            )
     }
 }
