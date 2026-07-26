@@ -48,9 +48,13 @@ final class AIChatStore: ObservableObject {
 
     func syncPendingDesignChangeSetStatuses(selectedPageID: UUID?) {
         for (messageID, pending) in pendingDesignChangeSets {
-            guard pending.status == .pending else { continue }
+            guard pending.status == .pending || pending.status == .blockedPageMismatch else { continue }
             let cardPageID = pending.changeSet?.pageID ?? pending.requestedPageID
-            if cardPageID != selectedPageID {
+            if cardPageID == selectedPageID {
+                if pending.status == .blockedPageMismatch {
+                    pendingDesignChangeSets[messageID]?.status = .pending
+                }
+            } else if pending.status == .pending {
                 pendingDesignChangeSets[messageID]?.status = .blockedPageMismatch
             }
         }
@@ -279,13 +283,11 @@ final class AIChatStore: ObservableObject {
         guard workspace.selectedPageID == pending.requestedPageID else { return }
         guard let pageContext = workspace.selectedPageContext() else { return }
         guard settings.configuration != nil,
-              let apiKey = settings.loadAPIKey(),
-              !apiKey.isEmpty
+              settings.loadAPIKey()?.isEmpty == false
         else {
             needsSettings = true
             return
         }
-        _ = apiKey
         pendingDesignChangeSets[messageID]?.status = .dismissed
         requestHTMLDesignFallback(userText: pending.originalPrompt, pageContext: pageContext)
     }
@@ -842,7 +844,7 @@ final class AIChatStore: ObservableObject {
             system += " 1) propose_design_document with Design IR v1 for pageID \(pageContext.pageID.uuidString). Use readable unique keys and flat nodes. Do not generate UUIDs or schemaVersion;"
             system += " 2) propose_design_html with standalone HTML/CSS for the same pageID and the same visual intent."
             system += " Keep layout, copy, and colors aligned so the previews can be compared."
-            system += " DesignNode.type must be frame, text, rect, or instance only."
+            system += " node.kind must be frame, text, rect, or instance only."
             system += " Do not call propose_block_changeset."
             system += " Do not reply with text only — emit both tool calls."
         } else {
@@ -850,14 +852,14 @@ final class AIChatStore: ObservableObject {
             let designKind = workspace?.selectedPageDesignKind() ?? .none
             if designKind == .html {
                 system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageContext.pageID.uuidString)."
-                system += " Only call propose_design_document if the user explicitly asks to convert back to structured JSON."
+                system += " Only call propose_design_document with Design IR v1 (readable unique keys, flat nodes, no UUIDs or schemaVersion) if the user explicitly asks to convert back to structured JSON."
             } else {
                 system += " When the user asks to edit the design canvas, call propose_design_document with Design IR v1 for pageID \(pageContext.pageID.uuidString). Use readable unique keys and flat nodes. Do not generate UUIDs or schemaVersion."
                 system += " Prefer propose_design_document so the design stays editable in the inspector."
-            system += " DesignNode.type must be frame, text, rect, or instance only; approximate arcs/circles/pies as rect with cornerRadius."
-            system += " Use type instance only with a componentID that exists in document.components; otherwise use frame or rect (node.id is not a componentID)."
-            system += " Every node needs type; any node with copy must be type text with a text string (omitting type on labels makes them render as solid blocks)."
-            system += " For text, set fontSize plus fontWeight/textAlign/fontFamily when the visual needs bold or centered copy."
+            system += " node.kind must be frame, text, rect, or instance; approximate arcs/circles/pies as rect with cornerRadius."
+            system += " Use kind instance only with instance.component matching a components[].key; otherwise use frame or rect."
+            system += " Every node needs kind; any node with visible copy must use kind text with a text string (omitting text on labels makes them render as solid blocks)."
+            system += " For text, set typography.fontSize plus fontWeight/textAlign/fontFamily when the visual needs bold or centered copy."
             system += " If structured JSON is impractical, call propose_design_html with standalone HTML/CSS that can be applied and saved."
             }
             system += " For general questions, reply with text only."
