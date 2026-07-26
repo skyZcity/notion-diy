@@ -426,10 +426,15 @@ private struct BlockEditorBlockList: View {
     private func scrollToSearchBlock(_ blockID: UUID?, proxy: ScrollViewProxy) {
         guard let blockID else { return }
         DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(
+                .easeInOut(duration: 0.2),
+                completionCriteria: .logicallyComplete
+            ) {
                 proxy.scrollTo(blockID, anchor: .center)
+            } completion: {
+                guard controller.searchScrollBlockID == blockID else { return }
+                controller.searchScrollBlockID = nil
             }
-            controller.searchScrollBlockID = nil
         }
     }
 }
@@ -468,6 +473,8 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
         private var pageID: UUID
         private var observationGate = BlockEditorScrollObservationGate()
         private var observationToken: BlockEditorScrollObservationToken?
+        private var restoreGate = BlockEditorScrollRestoreGate()
+        private var nextScrollAttachmentID: UInt64 = 0
 
         init(controller: BlockEditorController, pageID: UUID) {
             self.controller = controller
@@ -534,15 +541,20 @@ private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
         }
 
         private func attach(to nextScrollView: NSScrollView) {
-            guard scrollView !== nextScrollView else {
-                restoreOffset(pageID: pageID)
-                return
-            }
+            guard scrollView !== nextScrollView else { return }
 
             removeBoundsObserver()
+            nextScrollAttachmentID &+= 1
+            let attachmentID = nextScrollAttachmentID
             scrollView = nextScrollView
             nextScrollView.contentView.postsBoundsChangedNotifications = true
-            restoreOffset(pageID: pageID)
+            if restoreGate.shouldRestore(
+                pageID: pageID,
+                attachmentID: attachmentID,
+                searchNavigationActive: controller.searchScrollBlockID != nil
+            ) {
+                restoreOffset(pageID: pageID)
+            }
             if observationToken == nil {
                 observationToken = observationGate.bind(pageID: pageID)
             }

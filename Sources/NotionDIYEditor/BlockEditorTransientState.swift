@@ -180,3 +180,30 @@ public struct BlockEditorScrollObservationGate: Equatable, Sendable {
         currentToken == token
     }
 }
+
+/// Allows saved-offset restoration once per page/scroll-view attachment.
+///
+/// A search navigation consumes that attachment without restoring, so clearing
+/// the search request on a later representable update cannot replay an older
+/// saved offset over the search jump.
+public struct BlockEditorScrollRestoreGate: Equatable, Sendable {
+    private struct Attachment: Equatable, Sendable {
+        let pageID: UUID
+        let id: UInt64
+    }
+
+    private var currentAttachment: Attachment?
+
+    public init() {}
+
+    public mutating func shouldRestore(
+        pageID: UUID,
+        attachmentID: UInt64,
+        searchNavigationActive: Bool
+    ) -> Bool {
+        let attachment = Attachment(pageID: pageID, id: attachmentID)
+        guard currentAttachment != attachment else { return false }
+        currentAttachment = attachment
+        return !searchNavigationActive
+    }
+}

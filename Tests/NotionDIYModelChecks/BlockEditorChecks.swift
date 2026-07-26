@@ -22,6 +22,7 @@ func runBlockEditorChecks() throws {
     checkFailedDraftWriteKeepsDraftBuffered()
     checkEditorRestorationStateSurvivesReconstruction()
     checkDelayedScrollObservationDoesNotContaminateNewPage()
+    checkSearchScrollRemainsAuthoritativeAcrossRepresentableUpdates()
 }
 
 func checkDraftFlushTargetsOriginatingPageAfterUnmount() {
@@ -140,6 +141,61 @@ func checkDelayedScrollObservationDoesNotContaminateNewPage() {
     precondition(restoration.scrollOffset(pageID: pageB) == .zero)
     precondition(!gate.accepts(tokenA))
     precondition(gate.accepts(tokenB))
+}
+
+func checkSearchScrollRemainsAuthoritativeAcrossRepresentableUpdates() {
+    let pageA = UUID(uuidString: "00000000-0000-0000-0000-000000000593")!
+    let pageB = UUID(uuidString: "00000000-0000-0000-0000-000000000594")!
+    var gate = BlockEditorScrollRestoreGate()
+
+    precondition(
+        gate.shouldRestore(
+            pageID: pageA,
+            attachmentID: 1,
+            searchNavigationActive: false
+        )
+    )
+    precondition(
+        !gate.shouldRestore(
+            pageID: pageA,
+            attachmentID: 1,
+            searchNavigationActive: false
+        ),
+        "An ordinary update on the same page and scroll view must not restore"
+    )
+
+    var searchGate = BlockEditorScrollRestoreGate()
+    precondition(
+        !searchGate.shouldRestore(
+            pageID: pageA,
+            attachmentID: 1,
+            searchNavigationActive: true
+        )
+    )
+    precondition(
+        !searchGate.shouldRestore(
+            pageID: pageA,
+            attachmentID: 1,
+            searchNavigationActive: false
+        ),
+        "Clearing the search ID on the same attachment must not restore the old offset"
+    )
+    precondition(
+        searchGate.shouldRestore(
+            pageID: pageA,
+            attachmentID: 2,
+            searchNavigationActive: false
+        ),
+        "A reconstructed scroll view must restore"
+    )
+    precondition(
+        searchGate.shouldRestore(
+            pageID: pageB,
+            attachmentID: 2,
+            searchNavigationActive: false
+        ),
+        "A page rebind must restore even when an attachment identity is reused"
+    )
 }
 
 func checkSlashCatalogContainsAllBlockKinds() {
