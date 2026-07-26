@@ -289,7 +289,21 @@ enum L10n {
         "workspace.pane.preview": "Design Preview",
         "workspace.pane.ai": "AI Chat",
         "workspace.exclusive": "Fill Window",
-        "workspace.exclusiveExit": "Exit Fill Window"
+        "workspace.exclusiveExit": "Exit Fill Window",
+        "workspace.mode.prototype": "Prototype",
+        "workspace.mode.content": "Content",
+        "workspace.compact.ai": "AI",
+        "workspace.compact.preview": "Preview",
+        "workspace.fileTree.show": "Show File Tree",
+        "workspace.fileTree.hide": "Hide File Tree",
+        "workspace.ai.show": "Show AI",
+        "workspace.ai.hide": "Hide AI",
+        "workspace.preview.inspector": "Inspector",
+        "workspace.preview.inspector.empty": "Select an element to inspect",
+        "workspace.preview.resources": "Resources",
+        "workspace.more": "More",
+        "workspace.focus": "Focus",
+        "workspace.focus.exit": "Exit Focus"
     ]
 
     private static let zhHans: [String: String] = [
@@ -550,6 +564,20 @@ enum L10n {
         "workspace.pane.preview": "设计预览",
         "workspace.pane.ai": "AI 对话",
         "workspace.exclusive": "窗口内独占",
-        "workspace.exclusiveExit": "退出独占"
+        "workspace.exclusiveExit": "退出独占",
+        "workspace.mode.prototype": "原型",
+        "workspace.mode.content": "内容",
+        "workspace.compact.ai": "AI",
+        "workspace.compact.preview": "预览",
+        "workspace.fileTree.show": "显示文件树",
+        "workspace.fileTree.hide": "隐藏文件树",
+        "workspace.ai.show": "显示 AI",
+        "workspace.ai.hide": "隐藏 AI",
+        "workspace.preview.inspector": "检查器",
+        "workspace.preview.inspector.empty": "选择一个元素以进行检查",
+        "workspace.preview.resources": "资源",
+        "workspace.more": "更多",
+        "workspace.focus": "专注",
+        "workspace.focus.exit": "退出专注"
     ]
 }

@@ -1040,15 +1040,25 @@ final class ProjectWorkspaceStore: ObservableObject {
         }
     }
 
-    func updateBlockRichText(_ blockID: UUID, richText: RichText) {
-        guard let pageID = selectedPageID,
-              let document = session.state.pageDocuments[pageID],
+    @discardableResult
+    func updateBlockRichText(_ blockID: UUID, richText: RichText) -> Bool {
+        guard let pageID = selectedPageID else { return false }
+        return updateBlockRichText(pageID: pageID, blockID: blockID, richText: richText)
+    }
+
+    @discardableResult
+    func updateBlockRichText(
+        pageID: UUID,
+        blockID: UUID,
+        richText: RichText
+    ) -> Bool {
+        guard let document = session.state.pageDocuments[pageID],
               let block = Self.findBlock(id: blockID, in: document.blocks)
         else {
-            return
+            return false
         }
         let content = Self.replacingRichText(in: block.content, with: richText)
-        apply {
+        let result = apply {
             BlockCommands.updateBlockContent(
                 pageID: pageID,
                 blockID: blockID,
@@ -1056,10 +1066,21 @@ final class ProjectWorkspaceStore: ObservableObject {
                 in: &$0
             )
         }
+        return result.succeeded
     }
 
-    func updateBlockText(_ blockID: UUID, text: String) {
+    @discardableResult
+    func updateBlockText(_ blockID: UUID, text: String) -> Bool {
         updateBlockRichText(blockID, richText: .plain(text))
+    }
+
+    @discardableResult
+    func updateBlockText(pageID: UUID, blockID: UUID, text: String) -> Bool {
+        updateBlockRichText(
+            pageID: pageID,
+            blockID: blockID,
+            richText: .plain(text)
+        )
     }
 
     func toggleTask(_ blockID: UUID) {

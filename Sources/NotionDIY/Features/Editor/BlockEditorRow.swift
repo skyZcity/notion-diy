@@ -109,11 +109,10 @@ struct BlockEditorRow: View {
                         textStyle: editorTextStyle,
                         minHeight: textMinHeight,
                         isFocused: isFocused,
+                        selectionRange: controller.selectionRange(for: block.id),
                         textFocusRestoreGeneration: controller.textFocusRestoreGeneration,
                         onRichTextChange: supportsInlineRichText ? { handleRichTextEdit($0) } : nil,
-                        onSelectionChange: supportsInlineRichText
-                            ? { controller.updateSelection($0, for: block.id) }
-                            : nil,
+                        onSelectionChange: { controller.updateSelection($0, for: block.id) },
                         onSelectionAnchorChange: supportsInlineRichText
                             ? { controller.updateRawSelectionAnchor($0, for: block.id) }
                             : nil,
@@ -239,6 +238,9 @@ struct BlockEditorRow: View {
         .onTapGesture {
             controller.focusedBlockID = block.id
             isFocused = true
+        }
+        .onAppear {
+            isFocused = controller.focusedBlockID == block.id
         }
         .onChange(of: controller.focusedBlockID) { _, newValue in
             isFocused = (newValue == block.id)
@@ -585,6 +587,7 @@ private struct BlockTextInput: NSViewRepresentable {
     var textStyle: BlockEditorTextStyle = .body
     var minHeight: CGFloat
     var isFocused: Bool
+    var selectionRange: NSRange
     var textFocusRestoreGeneration: Int = 0
     var onRichTextChange: ((RichText) -> Void)?
     var onSelectionChange: ((NSRange) -> Void)?
@@ -645,42 +648,81 @@ private struct BlockTextInput: NSViewRepresentable {
         textView.onMentionClick = onMentionClick
 
         scrollView.documentView = textView
-        applyContent(to: textView)
-        applyBaseColors(to: textView)
         context.coordinator.textView = textView
+        context.coordinator.performModelUpdate {
+            applyContent(to: textView)
+            restoreSelection(in: textView)
+        }
+        context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
+        context.coordinator.recordRenderedPresentation(
+            isRichText: isRichText,
+            baseFont: preferredFont(),
+            mentionLiveTitles: mentionLiveTitles
+        )
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? BlockTextView else { return }
-        textView.font = preferredFont()
+        let baseFont = preferredFont()
+        textView.isRichText = isRichText
+        if !isRichText {
+            context.coordinator.performModelUpdate {
+                if textView.font != baseFont {
+                    textView.font = baseFont
+                }
+            }
+        }
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
         textView.onMentionClick = onMentionClick
-        applyBaseColors(to: textView)
+        context.coordinator.performModelUpdate {
+            applyBaseColors(to: textView)
+        }
 
         let isEditing = textView.window?.firstResponder === textView
         // While the user is typing, do not replace the whole storage — that hides IME/input.
         if !isEditing {
             if isRichText {
                 guard let richText else { return }
-                let current = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
-                if current != richText {
+                let presentationChanged = context.coordinator.renderedPresentationDiffers(
+                    isRichText: true,
+                    baseFont: baseFont,
+                    mentionLiveTitles: mentionLiveTitles
+                )
+                if presentationChanged || !RichTextCodec.semanticallyMatches(
+                    textView.attributedString(),
+                    target: richText
+                ) {
                     let selected = textView.selectedRanges
-                    textView.textStorage?.setAttributedString(
-                        RichTextCodec.attributedString(
-                            from: richText,
-                            baseFont: preferredFont(),
-                            liveTitles: mentionLiveTitles
+                    context.coordinator.performModelUpdate {
+                        textView.textStorage?.setAttributedString(
+                            RichTextCodec.attributedString(
+                                from: richText,
+                                baseFont: baseFont,
+                                liveTitles: mentionLiveTitles
+                            )
                         )
+                        textView.selectedRanges = selected
+                    }
+                    context.coordinator.recordRenderedPresentation(
+                        isRichText: true,
+                        baseFont: baseFont,
+                        mentionLiveTitles: mentionLiveTitles
                     )
-                    textView.selectedRanges = selected
                 }
             } else if textView.string != text {
                 let selected = textView.selectedRanges
-                textView.string = text
-                textView.selectedRanges = selected
+                context.coordinator.performModelUpdate {
+                    textView.string = text
+                    textView.selectedRanges = selected
+                }
+                context.coordinator.recordRenderedPresentation(
+                    isRichText: false,
+                    baseFont: baseFont,
+                    mentionLiveTitles: [:]
+                )
             }
         }
 
@@ -694,6 +736,9 @@ private struct BlockTextInput: NSViewRepresentable {
 
         if textFocusRestoreGeneration != context.coordinator.lastTextFocusRestoreGeneration {
             context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
+            context.coordinator.performModelUpdate {
+                restoreSelection(in: textView)
+            }
             if isFocused {
                 textView.window?.makeFirstResponder(textView)
             }
@@ -761,6 +806,16 @@ private struct BlockTextInput: NSViewRepresentable {
         )
     }
 
+    private func restoreSelection(in textView: NSTextView) {
+        let textLength = (textView.string as NSString).length
+        let location = min(max(0, selectionRange.location), textLength)
+        let availableLength = textLength - location
+        let length = min(max(0, selectionRange.length), availableLength)
+        let clamped = NSRange(location: location, length: length)
+        guard textView.selectedRange() != clamped else { return }
+        textView.setSelectedRange(clamped)
+    }
+
     private func reportSelectionAnchor(from textView: NSTextView) {
         guard textView.selectedRange().length > 0 else {
             onSelectionAnchorChange?(nil)
@@ -793,13 +848,47 @@ private struct BlockTextInput: NSViewRepresentable {
         var parent: BlockTextInput
         weak var textView: NSTextView?
         var lastTextFocusRestoreGeneration = 0
+        private(set) var isApplyingModelUpdate = false
+        private var renderedIsRichText: Bool?
+        private var renderedBaseFont: NSFont?
+        private var renderedMentionLiveTitles: [UUID: String] = [:]
 
         init(parent: BlockTextInput) {
             self.parent = parent
         }
 
+        func performModelUpdate(_ update: () -> Void) {
+            guard !isApplyingModelUpdate else {
+                update()
+                return
+            }
+            isApplyingModelUpdate = true
+            defer { isApplyingModelUpdate = false }
+            update()
+        }
+
+        func renderedPresentationDiffers(
+            isRichText: Bool,
+            baseFont: NSFont,
+            mentionLiveTitles: [UUID: String]
+        ) -> Bool {
+            renderedIsRichText != isRichText
+                || renderedBaseFont != baseFont
+                || renderedMentionLiveTitles != mentionLiveTitles
+        }
+
+        func recordRenderedPresentation(
+            isRichText: Bool,
+            baseFont: NSFont,
+            mentionLiveTitles: [UUID: String]
+        ) {
+            renderedIsRichText = isRichText
+            renderedBaseFont = baseFont
+            renderedMentionLiveTitles = mentionLiveTitles
+        }
+
         func textDidChange(_ notification: Notification) {
-            guard let textView else { return }
+            guard !isApplyingModelUpdate, let textView else { return }
             parent.applyBaseColors(to: textView)
             parent.onSelectionChange?(textView.selectedRange())
             if parent.isRichText {
@@ -812,7 +901,7 @@ private struct BlockTextInput: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let textView else { return }
+            guard !isApplyingModelUpdate, let textView else { return }
             parent.onSelectionChange?(textView.selectedRange())
             parent.reportSelectionAnchor(from: textView)
             parent.applyTypingAttributes(to: textView)

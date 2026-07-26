@@ -11,6 +11,10 @@ func runAIProviderChecks() async throws {
     checkAIToolArgumentsJSONRepairTruncatedObject()
     try checkAIToolArgumentsJSONRepairDetachedFrameWrapper()
     try checkAIToolArgumentsJSONRepairOrphanTrailingProperties()
+    checkAIToolArgumentsDumpIsOptIn()
+    checkAIToolArgumentsParseReportsStrictInput()
+    checkAIToolArgumentsParseReportsRecovery()
+    checkAIToolArgumentsParseDoesNotRepairStringContents()
     checkSSEParserAcceptsDoubleToolCallIndex()
     checkAIJSONUUIDRepairStableMapping()
     checkAIJSONUUIDRepairAvoidsStableUUIDCollisions()
@@ -22,6 +26,37 @@ func runAIProviderChecks() async throws {
     checkMessageBuilderOmitsTitleWhenNil()
     try await checkMockProviderCompleteWithToolsReturnsToolCall()
     try checkToolArgumentsDecodeToBlockChangeSet()
+}
+
+func checkAIToolArgumentsDumpIsOptIn() {
+    precondition(!AIToolArgumentsJSONRepair.isFailureDumpEnabled(environment: [:]))
+    precondition(!AIToolArgumentsJSONRepair.isFailureDumpEnabled(
+        environment: ["NOTIONDIY_DUMP_TOOL_ARGS": "0"]
+    ))
+    precondition(AIToolArgumentsJSONRepair.isFailureDumpEnabled(
+        environment: ["NOTIONDIY_DUMP_TOOL_ARGS": "1"]
+    ))
+}
+
+func checkAIToolArgumentsParseReportsStrictInput() {
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000d201","operations":[]}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .strict)
+    precondition(result?.appliedRepairs.isEmpty == true)
+}
+
+func checkAIToolArgumentsParseReportsRecovery() {
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000d201","operations":[],}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .recovered)
+    precondition(result?.appliedRepairs.contains(.trailingComma) == true)
+}
+
+func checkAIToolArgumentsParseDoesNotRepairStringContents() {
+    let json = #"{"text":"value,}","operations":[]}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .strict)
+    precondition(result?.object["text"] as? String == "value,}")
 }
 
 func checkSSEParserEmitsDeltasAndFinished() {

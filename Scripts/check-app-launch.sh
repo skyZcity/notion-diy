@@ -5,6 +5,8 @@ set -euo pipefail
 app_pid=""
 launch_dir=""
 launch_executable=""
+window_probe_source=""
+window_probe_executable=""
 log_path=""
 
 cleanup() {
@@ -18,6 +20,12 @@ cleanup() {
     fi
     if [[ -n "$launch_executable" ]]; then
         rm -f "$launch_executable"
+    fi
+    if [[ -n "$window_probe_executable" ]]; then
+        rm -f "$window_probe_executable"
+    fi
+    if [[ -n "$window_probe_source" ]]; then
+        rm -f "$window_probe_source"
     fi
     if [[ -n "$launch_dir" ]]; then
         rmdir "$launch_dir" 2>/dev/null || true
@@ -45,6 +53,41 @@ executable="${bin_path}/NotionDIY"
 launch_dir="$(mktemp -d "${TMPDIR:-/tmp}/notion-diy-launch-check.XXXXXX")"
 launch_executable="${launch_dir}/NotionDIYLaunchCheck-$$"
 cp "$executable" "$launch_executable"
+window_probe_source="${launch_dir}/WindowProbe.swift"
+window_probe_executable="${launch_dir}/WindowProbe"
+cat >"$window_probe_source" <<'SWIFT'
+import AppKit
+import CoreGraphics
+import Darwin
+import Foundation
+
+guard CommandLine.arguments.count == 2,
+      let targetPID = Int32(CommandLine.arguments[1])
+else {
+    exit(2)
+}
+
+let windows = CGWindowListCopyWindowInfo(
+    [.optionOnScreenOnly, .excludeDesktopElements],
+    kCGNullWindowID
+) as? [[String: Any]] ?? []
+let isVisible = windows.contains { window in
+    let ownerPID = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+    let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue
+    let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0
+    guard let bounds = window[kCGWindowBounds as String] as? [String: NSNumber] else {
+        return false
+    }
+    return ownerPID == targetPID
+        && layer == 0
+        && alpha > 0
+        && (bounds["Width"]?.doubleValue ?? 0) > 1
+        && (bounds["Height"]?.doubleValue ?? 0) > 1
+}
+let isFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
+print(isVisible && isFrontmost ? "ready" : "not-ready")
+SWIFT
+swiftc "$window_probe_source" -o "$window_probe_executable"
 
 "$launch_executable" >"$log_path" 2>&1 &
 app_pid=$!
@@ -55,8 +98,8 @@ for _ in {1..50}; do
         exit 1
     fi
 
-    readiness="$(
-        osascript - "$app_pid" <<'APPLESCRIPT'
+    accessibility_result="$(
+        osascript - "$app_pid" 2>&1 <<'APPLESCRIPT'
 on booleanAttribute(theWindow, attributeName)
     tell application "System Events"
         try
@@ -91,7 +134,13 @@ on run argv
     return "not-ready"
 end run
 APPLESCRIPT
-    )" || readiness="not-ready"
+    )" && readiness="$accessibility_result" || {
+        if [[ "$accessibility_result" == *"-25211"* ]]; then
+            readiness="$("$window_probe_executable" "$app_pid")" || readiness="not-ready"
+        else
+            readiness="not-ready"
+        fi
+    }
 
     if [[ "$readiness" == "ready" ]]; then
         print "PASS: NotionDIY is visible and frontmost."

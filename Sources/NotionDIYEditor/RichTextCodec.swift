@@ -5,6 +5,9 @@ import NotionDIYCore
 public extension NSAttributedString.Key {
     static let notionDIYMentionPageID = NSAttributedString.Key("NotionDIYMentionPageID")
     static let notionDIYMentionSnapshotTitle = NSAttributedString.Key("NotionDIYMentionSnapshotTitle")
+    static let notionDIYBold = NSAttributedString.Key("NotionDIYBold")
+    static let notionDIYItalic = NSAttributedString.Key("NotionDIYItalic")
+    static let notionDIYCode = NSAttributedString.Key("NotionDIYCode")
 }
 
 public enum RichTextCodec {
@@ -58,10 +61,13 @@ public enum RichTextCodec {
 
             switch mark.type {
             case .bold:
+                result.addAttribute(.notionDIYBold, value: true, range: range)
                 applyFontTrait(.boldFontMask, in: range, to: result)
             case .italic:
+                result.addAttribute(.notionDIYItalic, value: true, range: range)
                 applyFontTrait(.italicFontMask, in: range, to: result)
             case .code:
+                result.addAttribute(.notionDIYCode, value: true, range: range)
                 let codeFont = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular)
                 result.addAttribute(.font, value: codeFont, range: range)
                 result.addAttribute(.backgroundColor, value: codeBackgroundColor, range: range)
@@ -110,20 +116,16 @@ public enum RichTextCodec {
                 marks.append(
                     TextMark(type: .mention, start: range.location, end: NSMaxRange(range), href: nil, pageID: pageID)
                 )
-                return
             }
 
-            if let font = attributes[.font] as? NSFont {
-                let traits = font.fontDescriptor.symbolicTraits
-                if traits.contains(.bold) {
-                    marks.append(TextMark(type: .bold, start: range.location, end: NSMaxRange(range)))
-                }
-                if traits.contains(.italic) {
-                    marks.append(TextMark(type: .italic, start: range.location, end: NSMaxRange(range)))
-                }
-                if isCodeFont(font, attributes: attributes) {
-                    marks.append(TextMark(type: .code, start: range.location, end: NSMaxRange(range)))
-                }
+            if attributes[.notionDIYBold] as? Bool == true {
+                marks.append(TextMark(type: .bold, start: range.location, end: NSMaxRange(range)))
+            }
+            if attributes[.notionDIYItalic] as? Bool == true {
+                marks.append(TextMark(type: .italic, start: range.location, end: NSMaxRange(range)))
+            }
+            if attributes[.notionDIYCode] as? Bool == true {
+                marks.append(TextMark(type: .code, start: range.location, end: NSMaxRange(range)))
             }
 
             if let link = attributes[.link] {
@@ -150,6 +152,14 @@ public enum RichTextCodec {
             resolvedMarks = marks
         }
         return RichTextEditing.normalize(RichText(plain: resolvedPlain, marks: resolvedMarks))
+    }
+
+    public static func semanticallyMatches(
+        _ attributed: NSAttributedString,
+        target: RichText
+    ) -> Bool {
+        richText(from: attributed, preferSnapshots: true)
+            == RichTextEditing.normalize(target)
     }
 
     private static func mentionSnapshots(from rich: RichText) -> [UUID: [String]] {
@@ -298,15 +308,6 @@ public enum RichTextCodec {
         }
     }
 
-    private static func isCodeFont(_ font: NSFont, attributes: [NSAttributedString.Key: Any]) -> Bool {
-        if attributes[.backgroundColor] != nil,
-           attributes[.notionDIYMentionPageID] == nil
-        {
-            return true
-        }
-        return font.fontDescriptor.symbolicTraits.contains(.monoSpace)
-    }
-
     public static func typingAttributes(for marks: Set<TextMarkType>, baseFont: NSFont) -> [NSAttributedString.Key: Any] {
         var font = baseFont
         if marks.contains(.bold) {
@@ -323,7 +324,14 @@ public enum RichTextCodec {
             .font: font,
             .foregroundColor: NSColor.labelColor
         ]
+        if marks.contains(.bold) {
+            attributes[.notionDIYBold] = true
+        }
+        if marks.contains(.italic) {
+            attributes[.notionDIYItalic] = true
+        }
         if marks.contains(.code) {
+            attributes[.notionDIYCode] = true
             attributes[.backgroundColor] = codeBackgroundColor
         }
         return attributes
