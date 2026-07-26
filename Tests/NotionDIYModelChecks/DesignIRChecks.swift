@@ -67,16 +67,22 @@ func runDesignIRChecks() throws {
     try checkLegacyCornerRadiusArrayDisposition()
     // Task 4: review finding 1 — document metadata IDs don't pollute content pool
     try checkLegacyDocumentIDEqualsPageIDNotDuplicate()
-    // Task 4: review finding 2 — responsive + numberToken normalization
+    // Task 4: review finding 2 — responsive + numberToken normalization (strengthened)
     try checkIRResponsiveNumericStringNormalization()
     try checkIRNumberTokenNumericStringNormalization()
     try checkLegacyResponsiveNumericStringNormalization()
     try checkLegacyNumberTokenNumericStringNormalization()
-    // Task 4: review finding 3 — per-corner radii rejection
+    // Task 4: review finding 3 — per-corner radii rejection (strengthened)
     try checkLegacyPerCornerRadiiRejected()
-    // Task 4: review finding 4 — source-identifiable malformed JSON
+    // Task 4: review finding 4 — source-identifiable malformed JSON (strengthened + adversarial)
     try checkMalformedJSONSourceClassification()
     try checkMalformedJSONKeysInsideStringsNotClassified()
+    try checkAdversarialTopLevelValueNotClassified()
+    try checkAdversarialNestedDocumentNotClassified()
+    try checkAdversarialEscapedKeyNotClassified()
+    try checkAdversarialDamagedSuffixBracesNotClassified()
+    try checkMalformedLegacySourceRetained()
+    try checkMalformedIRSourceRetained()
     // Task 4: outcome policy checks
     try checkStrictOutcomeCanApply()
     try checkNormalizedOutcomeCanApply()
@@ -1249,21 +1255,22 @@ private func checkLegacyDocumentIDEqualsPageIDNotDuplicate() throws {
     )
 }
 
-// MARK: - Review finding 2: responsive + numberToken normalization
+// MARK: - Review finding 2: responsive + numberToken normalization (strengthened)
 
 private func checkIRResponsiveNumericStringNormalization() throws {
+    // IR responsive uses DesignIRLayout: only x/y/width/height — no fontSize.
     let json = """
     {
       "version": 1,
       "pageID": "00000000-0000-0000-0000-00000000D201",
       "name": "Responsive",
-      "viewport": {"width": 390, "height": 844},
+      "viewport": {"width": "390", "height": "844"},
       "root": "screen",
       "nodes": [
         {
           "key": "screen",
           "kind": "frame",
-          "layout": {"x": 0, "y": 0, "width": 390, "height": 844},
+          "layout": {"x": "0", "y": "0", "width": "390", "height": "844"},
           "children": ["card"],
           "responsive": {
             "compact": {"x": "0", "y": "0", "width": "320", "height": "100"},
@@ -1280,11 +1287,25 @@ private func checkIRResponsiveNumericStringNormalization() throws {
     }
     """
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
-    try check(outcome.disposition == .normalized, "Responsive numeric strings should normalize")
-    try check(
-        outcome.diagnostics.contains { $0.code == "normalize.numberString" && $0.path.contains("responsive") },
-        "Should have normalize.numberString at a responsive path"
-    )
+    try check(outcome.disposition == .normalized, "IR responsive numeric strings should normalize")
+    // viewport
+    let vpW = outcome.diagnostics.first { $0.path == "$.viewport.width" && $0.code == "normalize.numberString" }
+    try check(vpW != nil, "Should normalize $.viewport.width")
+    try check(vpW?.before == "390", "viewport.width before should be '390'")
+    try check(vpW?.after == "390.0", "viewport.width after should be '390.0'")
+    // layout
+    let layoutX = outcome.diagnostics.first { $0.path == "$.nodes[0].layout.x" && $0.code == "normalize.numberString" }
+    try check(layoutX != nil, "Should normalize $.nodes[0].layout.x")
+    // compact responsive
+    let compactW = outcome.diagnostics.first { $0.path == "$.nodes[0].responsive.compact.width" && $0.code == "normalize.numberString" }
+    try check(compactW != nil, "Should normalize compact.width")
+    try check(compactW?.before == "320", "compact.width before should be '320'")
+    try check(compactW?.after == "320.0", "compact.width after should be '320.0'")
+    // regular responsive
+    let regularW = outcome.diagnostics.first { $0.path == "$.nodes[0].responsive.regular.width" && $0.code == "normalize.numberString" }
+    try check(regularW != nil, "Should normalize regular.width")
+    // normalizationCount: viewport(2) + layout(4) + compact(4) + regular(4) = 14
+    try check(outcome.metrics.normalizationCount == 14, "normalizationCount should be 14, got \(outcome.metrics.normalizationCount)")
 }
 
 private func checkIRNumberTokenNumericStringNormalization() throws {
@@ -1308,11 +1329,12 @@ private func checkIRNumberTokenNumericStringNormalization() throws {
     }
     """
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
-    try check(outcome.disposition == .normalized, "numberToken value string should normalize")
-    try check(
-        outcome.diagnostics.contains { $0.code == "normalize.numberString" && $0.path.contains("numberTokens") },
-        "Should have normalize.numberString at a numberTokens path"
-    )
+    try check(outcome.disposition == .normalized, "IR numberToken value string should normalize")
+    let tokenDiag = outcome.diagnostics.first { $0.path == "$.numberTokens[0].value" && $0.code == "normalize.numberString" }
+    try check(tokenDiag != nil, "Should have diagnostic at $.numberTokens[0].value")
+    try check(tokenDiag?.before == "8", "before should be '8'")
+    try check(tokenDiag?.after == "8.0", "after should be '8.0'")
+    try check(outcome.metrics.normalizationCount == 1, "normalizationCount should be 1, got \(outcome.metrics.normalizationCount)")
 }
 
 private func checkLegacyResponsiveNumericStringNormalization() throws {
@@ -1327,10 +1349,11 @@ private func checkLegacyResponsiveNumericStringNormalization() throws {
         "root": {
           "id": "00000000-0000-0000-0000-00000000DB02",
           "type": "frame",
-          "x": 0, "y": 0, "width": 390, "height": 844,
+          "x": "0", "y": "0", "width": "390", "height": "844",
           "responsive": {
-            "phone": {"x": "0", "y": "0", "width": "320", "height": "100"},
-            "tablet": {"x": "10", "y": "10", "width": "768", "height": "200"}
+            "phone": {"x": "0", "y": "0", "width": "320", "height": "100", "fontSize": "12"},
+            "tablet": {"x": "10", "y": "10", "width": "768", "height": "200"},
+            "desktop": {"x": "20", "y": "20", "width": "1024", "height": "600"}
           },
           "children": []
         }
@@ -1339,10 +1362,19 @@ private func checkLegacyResponsiveNumericStringNormalization() throws {
     """
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .normalized, "Legacy responsive numeric strings should normalize")
-    try check(
-        outcome.diagnostics.contains { $0.code == "normalize.numberString" && $0.path.contains("responsive") },
-        "Should have normalize.numberString at a responsive path"
-    )
+    // phone
+    let phoneFS = outcome.diagnostics.first { $0.path == "$.root.responsive.phone.fontSize" && $0.code == "normalize.numberString" }
+    try check(phoneFS != nil, "Should normalize phone.fontSize")
+    try check(phoneFS?.before == "12", "phone.fontSize before should be '12'")
+    try check(phoneFS?.after == "12.0", "phone.fontSize after should be '12.0'")
+    // tablet
+    let tabletW = outcome.diagnostics.first { $0.path == "$.root.responsive.tablet.width" && $0.code == "normalize.numberString" }
+    try check(tabletW != nil, "Should normalize tablet.width")
+    // desktop
+    let desktopW = outcome.diagnostics.first { $0.path == "$.root.responsive.desktop.width" && $0.code == "normalize.numberString" }
+    try check(desktopW != nil, "Should normalize desktop.width")
+    // node numeric fields: x, y, width, height = 4; phone(5) + tablet(4) + desktop(4) = 13; total = 17
+    try check(outcome.metrics.normalizationCount == 17, "normalizationCount should be 17, got \(outcome.metrics.normalizationCount)")
 }
 
 private func checkLegacyNumberTokenNumericStringNormalization() throws {
@@ -1366,13 +1398,14 @@ private func checkLegacyNumberTokenNumericStringNormalization() throws {
     """
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .normalized, "Legacy numberToken value string should normalize")
-    try check(
-        outcome.diagnostics.contains { $0.code == "normalize.numberString" && $0.path.contains("numberTokens") },
-        "Should have normalize.numberString at a numberTokens path"
-    )
+    let tokenDiag = outcome.diagnostics.first { $0.path == "$.numberTokens[0].value" && $0.code == "normalize.numberString" }
+    try check(tokenDiag != nil, "Should have diagnostic at $.numberTokens[0].value")
+    try check(tokenDiag?.before == "8", "before should be '8'")
+    try check(tokenDiag?.after == "8.0", "after should be '8.0'")
+    try check(outcome.metrics.normalizationCount == 1, "normalizationCount should be 1, got \(outcome.metrics.normalizationCount)")
 }
 
-// MARK: - Review finding 3: per-corner radii rejection
+// MARK: - Review finding 3: per-corner radii rejection (strengthened)
 
 private func checkLegacyPerCornerRadiiRejected() throws {
     let json = """
@@ -1403,16 +1436,21 @@ private func checkLegacyPerCornerRadiiRejected() throws {
     """
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .rejected, "Per-corner radii should be rejected")
-    try check(
-        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
-        "Per-corner radii should trigger legacy.lossyCornerRadius"
-    )
+    try check(outcome.changeSet == nil, "Rejected must not contain change set")
+    // All four lossy diagnostics must be present
+    let lossyDiags = outcome.diagnostics.filter { $0.code == "legacy.lossyCornerRadius" }
+    try check(lossyDiags.count == 4, "Should have exactly 4 lossyCornerRadius diagnostics, got \(lossyDiags.count)")
+    let paths = Set(lossyDiags.map(\.path))
+    try check(paths.contains("$.root.children[0].radiusTopLeft"), "Must have radiusTopLeft path")
+    try check(paths.contains("$.root.children[0].radiusTopRight"), "Must have radiusTopRight path")
+    try check(paths.contains("$.root.children[0].radiusBottomLeft"), "Must have radiusBottomLeft path")
+    try check(paths.contains("$.root.children[0].radiusBottomRight"), "Must have radiusBottomRight path")
 }
 
-// MARK: - Review finding 4: source-identifiable malformed JSON
+// MARK: - Review finding 4: source-identifiable malformed JSON (strengthened + adversarial)
 
 private func checkMalformedJSONSourceClassification() throws {
-    // Balanced JSON with a damaged suffix — top-level "document" key → legacyDocument
+    // Damaged suffix with top-level "document" → legacyDocument + json.invalid
     let json = #"{"pageID":"00000000-0000-0000-0000-00000000D201","document":{"id":"00000000-0000-0000-0000-00000000DD01","name":"X"}}"#
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .rejected, "Damaged suffix should be rejected")
@@ -1422,17 +1460,78 @@ private func checkMalformedJSONSourceClassification() throws {
         "Damaged suffix should contain json.invalid"
     )
 
-    // Balanced JSON with damaged suffix — top-level version/root/nodes → designIR
+    // Damaged suffix with top-level version/root/nodes → designIR + json.invalid
     let json2 = #"{"version":1,"pageID":"00000000-0000-0000-0000-00000000D201","name":"X","viewport":{"width":390,"height":844},"root":"r","nodes":[{"key":"r","kind":"frame","layout":{"x":0,"y":0,"width":100,"height":100}}]}}"#
     let outcome2 = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json2)
     try check(outcome2.disposition == .rejected, "Damaged IR suffix should be rejected")
     try check(outcome2.source == .designIR, "Top-level version/root/nodes should classify as designIR")
+    try check(
+        outcome2.diagnostics.contains { $0.code == "json.invalid" },
+        "Damaged IR suffix should contain json.invalid"
+    )
 }
 
 private func checkMalformedJSONKeysInsideStringsNotClassified() throws {
-    // Keys "document" and "version" appear only inside string values — should be unknown
+    // Keys "document" and "version" appear only inside string values — unknown
     let json = #"{"data":"document version root nodes","items":[{"key":"value"}}"#
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .rejected, "Damaged JSON should be rejected")
     try check(outcome.source == .unknown, "Keys inside strings should not classify source")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "Keys-inside-strings case should contain json.invalid"
+    )
+}
+
+private func checkAdversarialTopLevelValueNotClassified() throws {
+    // Top-level value exactly "document" — not a key, should not classify as legacy
+    let json = #"{"key":"document","other":"version","more":"root","extra":"nodes"}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .unknown, "Top-level value 'document' should not classify as legacy")
+    // Top-level values version/root/nodes — not keys, should not classify as IR
+    let json2 = #"{"a":"version","b":"root","c":"nodes"}}"#
+    let outcome2 = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json2)
+    try check(outcome2.source == .unknown, "Top-level values version/root/nodes should not classify as IR")
+}
+
+private func checkAdversarialNestedDocumentNotClassified() throws {
+    // "document" appears only inside a nested object — should not classify as legacy
+    let json = #"{"wrapper":{"document":{"id":"00000000-0000-0000-0000-00000000DD02"}}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .unknown, "Nested 'document' key should not classify as legacy")
+}
+
+private func checkAdversarialEscapedKeyNotClassified() throws {
+    // "document" is spelled with an escape sequence — should not classify
+    let json = #"{\"pageID\":\"00000000-0000-0000-0000-00000000D201\",\"\u{64}ocument\":{\"name\":\"X\"}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .unknown, "Escaped key spelling should not falsely classify")
+}
+
+private func checkAdversarialDamagedSuffixBracesNotClassified() throws {
+    // First object closes at depth 0 — classifier must stop there and not expose
+    // the "document" key inside the second trailing object.  Two top-level objects
+    // separated by a comma is invalid JSON, so JSONSerialization will reject it.
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000D201","document":{"name":"X"}},{"wrapper":{"document":1}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    // The classifier sees the prefix keys and stops after the first `}` at depth 0.
+    try check(outcome.disposition == .rejected, "Two top-level objects should be rejected")
+    try check(outcome.source == .legacyDocument, "Prefix identifies legacyDocument; suffix keys must not leak")
+    try check(outcome.diagnostics.contains { $0.code == "json.invalid" }, "Two top-level objects → json.invalid")
+}
+
+private func checkMalformedLegacySourceRetained() throws {
+    // Terminal brace present, top-level document key, but value has unquoted key → json.invalid
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000D201","document":{"schemaVersion":12,bad:1}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .legacyDocument, "Identifiable legacy prefix should retain source")
+    try check(outcome.diagnostics.contains { $0.code == "json.invalid" }, "Syntactically invalid → json.invalid")
+}
+
+private func checkMalformedIRSourceRetained() throws {
+    // Terminal brace present, top-level IR keys identifiable, but unquoted key in value → json.invalid
+    let json = #"{"version":1,"pageID":"00000000-0000-0000-0000-00000000D201","name":"X","viewport":{"width":390,height:844},"root":"r","nodes":[]}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .designIR, "Identifiable IR prefix should retain source")
+    try check(outcome.diagnostics.contains { $0.code == "json.invalid" }, "Syntactically invalid IR → json.invalid")
 }

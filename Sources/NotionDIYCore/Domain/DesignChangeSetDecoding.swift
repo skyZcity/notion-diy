@@ -349,44 +349,110 @@ public enum DesignChangeSetDecoding {
 
     // MARK: - Source classification from top-level keys
 
-    /// Scans the JSON string for top-level key tokens (outside string literals)
-    /// and conservatively classifies the source. Only top-level keys immediately
-    /// after `{` or `,` at depth 1 are considered; keys inside nested objects or
-    /// string values are ignored.
+    /// Conservative lexical classifier that identifies only actual top-level object
+    /// keys: a closing key-quote must be followed by optional whitespace then `:`.
+    /// String values, nested keys, and keys after the outer object closes are never
+    /// treated as top-level keys. Arrays and nesting are tracked so depth never
+    /// underflows past the outer object. Escaped characters inside keys are skipped
+    /// conservatively — any key containing backslash is ignored entirely.
     private static func classifySourceFromTopLevelKeys(_ json: String) -> DesignInputSource {
         let scalars = Array(json.unicodeScalars)
+        var objectDepth = 0      // `{` / `}` nesting
+        var arrayDepth = 0       // `[` / `]` nesting
         var inString = false
         var escaped = false
-        var depth = 0
-        var topLevelKeys = Set<String>()
+        var topLevelKeys: [String] = []
+
         var i = 0
         while i < scalars.count {
             let s = scalars[i]
-            if escaped { escaped = false; i += 1; continue }
-            if s == "\\" { if inString { escaped = true }; i += 1; continue }
-            if s == "\"" {
-                if !inString && depth == 1 {
-                    // Capture a top-level key: read until closing quote
-                    var j = i + 1
-                    var keyChars: [Unicode.Scalar] = []
-                    while j < scalars.count {
-                        let c = scalars[j]
-                        if c == "\\" { j += 2; continue }
-                        if c == "\"" { break }
-                        keyChars.append(c)
-                        j += 1
-                    }
-                    topLevelKeys.insert(String(String.UnicodeScalarView(keyChars)))
-                    i = j + 1 // skip past closing quote
-                    continue
-                }
-                inString.toggle()
+
+            // Handle escape sequences inside strings
+            if escaped {
+                escaped = false
                 i += 1
                 continue
             }
-            if inString { i += 1; continue }
-            if s == "{" { depth += 1; i += 1; continue }
-            if s == "}" { depth -= 1; i += 1; continue }
+            if inString {
+                if s == "\\" { escaped = true; i += 1; continue }
+                if s == "\"" {
+                    inString = false
+                    i += 1
+                    continue
+                }
+                i += 1
+                continue
+            }
+
+            // Not inside a string
+            if s == "\"" {
+                // Start of a string — is this a top-level key candidate?
+                // Only at objectDepth == 1, arrayDepth == 0, and after `{` or `,`.
+                if objectDepth == 1 && arrayDepth == 0 {
+                    // Check: the previous non-whitespace must be `{` or `,`
+                    var k = i - 1
+                    while k >= 0 && CharacterSet.whitespacesAndNewlines.contains(scalars[k]) { k -= 1 }
+                    let prevIsStructural = k >= 0 && (scalars[k] == "{" || scalars[k] == ",")
+
+                    if prevIsStructural {
+                        // Read the key contents, tracking escapes
+                        var j = i + 1
+                        var keyChars: [Unicode.Scalar] = []
+                        var keyHasEscape = false
+                        while j < scalars.count {
+                            let c = scalars[j]
+                            if c == "\\" {
+                                keyHasEscape = true
+                                j += 2  // skip the escaped character
+                                continue
+                            }
+                            if c == "\"" { break }
+                            keyChars.append(c)
+                            j += 1
+                        }
+                        // j now points at closing quote
+                        // Verify: closing quote followed by optional whitespace then `:` only if no escapes
+                        if j < scalars.count && !keyHasEscape {
+                            var m = j + 1
+                            while m < scalars.count && CharacterSet.whitespacesAndNewlines.contains(scalars[m]) { m += 1 }
+                            if m < scalars.count && scalars[m] == ":" {
+                                let key = String(String.UnicodeScalarView(keyChars))
+                                topLevelKeys.append(key)
+                            }
+                        }
+                        // Advance past the closing quote
+                        inString = false
+                        i = j + 1
+                        continue
+                    }
+                }
+                // Not a top-level key — enter string mode
+                inString = true
+                i += 1
+                continue
+            }
+
+            // Structural characters
+            if s == "{" { objectDepth += 1; i += 1; continue }
+            if s == "}" {
+                objectDepth -= 1
+                if objectDepth == 0 {
+                    // Outer object closed — stop scanning
+                    break
+                }
+                // If objectDepth goes negative, the braces are malformed; stop
+                if objectDepth < 0 { break }
+                i += 1
+                continue
+            }
+            if s == "[" { arrayDepth += 1; i += 1; continue }
+            if s == "]" {
+                arrayDepth -= 1
+                if arrayDepth < 0 { break }  // malformed; stop
+                i += 1
+                continue
+            }
+
             i += 1
         }
 
