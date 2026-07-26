@@ -73,6 +73,12 @@ private struct OpenedProjectWorkspaceView: View {
         }
         .background(WorkspaceChrome.Surface.window)
         .id(languageStore.language)
+        .onChange(of: store.selectedPageID) { _, _ in
+            previewDeviceState.selectedDesignNodeID = nil
+            previewDeviceState.selectedDesignNodeIDs = []
+            store.setCanvasSelectedNodeID(nil)
+            layout.closePreviewUtility()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Text(store.projectTitle)
