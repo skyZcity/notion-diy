@@ -94,6 +94,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateSelection(_ range: NSRange, for blockID: UUID) {
+        guard selectionByBlockID[blockID] != range else { return }
         selectionByBlockID[blockID] = range
         if range.length == 0 {
             syncTypingMarksFromCursor(for: blockID)
@@ -102,6 +103,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        guard selectionAnchorByBlockID[blockID] != anchor else { return }
         if let anchor {
             selectionAnchorByBlockID[blockID] = anchor
         } else {
@@ -112,6 +114,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateRawSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        guard rawSelectionAnchorByBlockID[blockID] != anchor else { return }
         if let anchor {
             rawSelectionAnchorByBlockID[blockID] = anchor
         } else {
@@ -121,6 +124,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateTextFieldFrame(_ frame: CGRect, for blockID: UUID) {
+        guard textFieldFrameByBlockID[blockID] != frame else { return }
         textFieldFrameByBlockID[blockID] = frame
         reconcileSelectionAnchor(for: blockID)
     }
@@ -682,7 +686,9 @@ final class BlockEditorController: ObservableObject {
         guard let block = findBlock(id: blockID) else { return }
         let location = selectionRange(for: blockID).location
         let rich = richText(for: block)
-        typingMarks[blockID] = markTypesAtCursor(in: rich, location: location)
+        let resolvedMarks = markTypesAtCursor(in: rich, location: location)
+        guard typingMarks[blockID] != resolvedMarks else { return }
+        typingMarks[blockID] = resolvedMarks
     }
 
     private func activeMarks(in rich: RichText, start: Int, end: Int) -> Set<TextMarkType> {
