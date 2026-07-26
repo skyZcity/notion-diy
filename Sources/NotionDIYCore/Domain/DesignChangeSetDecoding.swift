@@ -6,14 +6,23 @@ public enum DesignChangeSetDecoding {
             throw DesignChangeSetDecodeError.invalidArgumentsUTF8
         }
 
-        guard let object = AIToolArgumentsJSONRepair.parseObject(json) else {
+        guard let parseResult = AIToolArgumentsJSONRepair.parse(json) else {
             AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
             throw DesignChangeSetDecodeError.invalidJSONObject(
                 AIToolArgumentsJSONRepair.failureHint(json)
             )
         }
+        if parseResult.disposition == .recovered {
+            let repairs = parseResult.appliedRepairs
+                .map(\.rawValue)
+                .joined(separator: ",")
+            AIExchangeConsoleLog.logToolDecodeFailure(
+                toolName: "propose_design_document",
+                detail: "recovered: \(repairs)"
+            )
+        }
 
-        guard let repaired = AIJSONUUIDRepair.repair(object) as? [String: Any] else {
+        guard let repaired = AIJSONUUIDRepair.repair(parseResult.object) as? [String: Any] else {
             AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
             throw DesignChangeSetDecodeError.invalidJSONObject(
                 AIToolArgumentsJSONRepair.failureHint(json)

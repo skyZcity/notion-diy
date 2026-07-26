@@ -645,42 +645,79 @@ private struct BlockTextInput: NSViewRepresentable {
         textView.onMentionClick = onMentionClick
 
         scrollView.documentView = textView
-        applyContent(to: textView)
-        applyBaseColors(to: textView)
         context.coordinator.textView = textView
+        context.coordinator.performModelUpdate {
+            applyContent(to: textView)
+        }
+        context.coordinator.recordRenderedPresentation(
+            isRichText: isRichText,
+            baseFont: preferredFont(),
+            mentionLiveTitles: mentionLiveTitles
+        )
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? BlockTextView else { return }
-        textView.font = preferredFont()
+        let baseFont = preferredFont()
+        textView.isRichText = isRichText
+        if !isRichText {
+            context.coordinator.performModelUpdate {
+                if textView.font != baseFont {
+                    textView.font = baseFont
+                }
+            }
+        }
         textView.onToggleMark = onToggleMark
         textView.onLinkShortcut = onLinkShortcut
         textView.onMentionClick = onMentionClick
-        applyBaseColors(to: textView)
+        context.coordinator.performModelUpdate {
+            applyBaseColors(to: textView)
+        }
 
         let isEditing = textView.window?.firstResponder === textView
         // While the user is typing, do not replace the whole storage — that hides IME/input.
         if !isEditing {
             if isRichText {
                 guard let richText else { return }
-                let current = RichTextCodec.richText(from: textView.attributedString(), preferSnapshots: true)
-                if current != richText {
+                let presentationChanged = context.coordinator.renderedPresentationDiffers(
+                    isRichText: true,
+                    baseFont: baseFont,
+                    mentionLiveTitles: mentionLiveTitles
+                )
+                if presentationChanged || !RichTextCodec.semanticallyMatches(
+                    textView.attributedString(),
+                    target: richText
+                ) {
                     let selected = textView.selectedRanges
-                    textView.textStorage?.setAttributedString(
-                        RichTextCodec.attributedString(
-                            from: richText,
-                            baseFont: preferredFont(),
-                            liveTitles: mentionLiveTitles
+                    context.coordinator.performModelUpdate {
+                        textView.textStorage?.setAttributedString(
+                            RichTextCodec.attributedString(
+                                from: richText,
+                                baseFont: baseFont,
+                                liveTitles: mentionLiveTitles
+                            )
                         )
+                        textView.selectedRanges = selected
+                    }
+                    context.coordinator.recordRenderedPresentation(
+                        isRichText: true,
+                        baseFont: baseFont,
+                        mentionLiveTitles: mentionLiveTitles
                     )
-                    textView.selectedRanges = selected
                 }
             } else if textView.string != text {
                 let selected = textView.selectedRanges
-                textView.string = text
-                textView.selectedRanges = selected
+                context.coordinator.performModelUpdate {
+                    textView.string = text
+                    textView.selectedRanges = selected
+                }
+                context.coordinator.recordRenderedPresentation(
+                    isRichText: false,
+                    baseFont: baseFont,
+                    mentionLiveTitles: [:]
+                )
             }
         }
 
@@ -793,13 +830,47 @@ private struct BlockTextInput: NSViewRepresentable {
         var parent: BlockTextInput
         weak var textView: NSTextView?
         var lastTextFocusRestoreGeneration = 0
+        private(set) var isApplyingModelUpdate = false
+        private var renderedIsRichText: Bool?
+        private var renderedBaseFont: NSFont?
+        private var renderedMentionLiveTitles: [UUID: String] = [:]
 
         init(parent: BlockTextInput) {
             self.parent = parent
         }
 
+        func performModelUpdate(_ update: () -> Void) {
+            guard !isApplyingModelUpdate else {
+                update()
+                return
+            }
+            isApplyingModelUpdate = true
+            defer { isApplyingModelUpdate = false }
+            update()
+        }
+
+        func renderedPresentationDiffers(
+            isRichText: Bool,
+            baseFont: NSFont,
+            mentionLiveTitles: [UUID: String]
+        ) -> Bool {
+            renderedIsRichText != isRichText
+                || renderedBaseFont != baseFont
+                || renderedMentionLiveTitles != mentionLiveTitles
+        }
+
+        func recordRenderedPresentation(
+            isRichText: Bool,
+            baseFont: NSFont,
+            mentionLiveTitles: [UUID: String]
+        ) {
+            renderedIsRichText = isRichText
+            renderedBaseFont = baseFont
+            renderedMentionLiveTitles = mentionLiveTitles
+        }
+
         func textDidChange(_ notification: Notification) {
-            guard let textView else { return }
+            guard !isApplyingModelUpdate, let textView else { return }
             parent.applyBaseColors(to: textView)
             parent.onSelectionChange?(textView.selectedRange())
             if parent.isRichText {
@@ -812,7 +883,7 @@ private struct BlockTextInput: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let textView else { return }
+            guard !isApplyingModelUpdate, let textView else { return }
             parent.onSelectionChange?(textView.selectedRange())
             parent.reportSelectionAnchor(from: textView)
             parent.applyTypingAttributes(to: textView)
