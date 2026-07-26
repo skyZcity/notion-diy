@@ -102,9 +102,10 @@ public enum DesignChangeSetDecoding {
         // 6. JSON parsing
         guard let data = parseTarget.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            // 7. json.invalid
+            // 7. json.invalid — conservatively classify source from top-level keys
+            let classifiedSource = classifySourceFromTopLevelKeys(parseTarget)
             return .rejected(
-                source: .unknown,
+                source: classifiedSource,
                 diagnostics: syntaxDiagnostics + [
                     DesignDecodeDiagnostic(
                         code: DiagnosticCode.invalid,
@@ -236,6 +237,25 @@ public enum DesignChangeSetDecoding {
             }
             object["nodes"] = nodes
         }
+
+        // Normalize numberTokens[].value
+        if var tokens = object["numberTokens"] as? [[String: Any]] {
+            for i in 0..<tokens.count {
+                if let str = tokens[i]["value"] as? String, let num = Double(str) {
+                    tokens[i]["value"] = num
+                    diagnostics.append(DesignDecodeDiagnostic(
+                        code: "normalize.numberString",
+                        severity: .info,
+                        path: "\(path).numberTokens[\(i)].value",
+                        message: "Converted numeric string to number.",
+                        before: str,
+                        after: String(num)
+                    ))
+                    count += 1
+                }
+            }
+            object["numberTokens"] = tokens
+        }
     }
 
     private static func normalizeIRNode(
@@ -278,6 +298,31 @@ public enum DesignChangeSetDecoding {
             normalizeNumericFields(&typography, path: "\(path).typography", diagnostics: &diagnostics, count: &count)
             node["typography"] = typography
         }
+
+        // Normalize responsive overrides (compact/regular for IR, phone/tablet/desktop for legacy)
+        if var responsive = node["responsive"] as? [String: Any] {
+            for key in responsive.keys.sorted() {
+                if var override = responsive[key] as? [String: Any] {
+                    let responsiveFields: Set<String> = ["x", "y", "width", "height", "fontSize"]
+                    for field in responsiveFields.sorted() {
+                        if let str = override[field] as? String, let num = Double(str) {
+                            override[field] = num
+                            diagnostics.append(DesignDecodeDiagnostic(
+                                code: "normalize.numberString",
+                                severity: .info,
+                                path: "\(path).responsive.\(key).\(field)",
+                                message: "Converted numeric string to number.",
+                                before: str,
+                                after: String(num)
+                            ))
+                            count += 1
+                        }
+                    }
+                    responsive[key] = override
+                }
+            }
+            node["responsive"] = responsive
+        }
     }
 
     private static func normalizeNumericFields(
@@ -300,6 +345,56 @@ public enum DesignChangeSetDecoding {
                 count += 1
             }
         }
+    }
+
+    // MARK: - Source classification from top-level keys
+
+    /// Scans the JSON string for top-level key tokens (outside string literals)
+    /// and conservatively classifies the source. Only top-level keys immediately
+    /// after `{` or `,` at depth 1 are considered; keys inside nested objects or
+    /// string values are ignored.
+    private static func classifySourceFromTopLevelKeys(_ json: String) -> DesignInputSource {
+        let scalars = Array(json.unicodeScalars)
+        var inString = false
+        var escaped = false
+        var depth = 0
+        var topLevelKeys = Set<String>()
+        var i = 0
+        while i < scalars.count {
+            let s = scalars[i]
+            if escaped { escaped = false; i += 1; continue }
+            if s == "\\" { if inString { escaped = true }; i += 1; continue }
+            if s == "\"" {
+                if !inString && depth == 1 {
+                    // Capture a top-level key: read until closing quote
+                    var j = i + 1
+                    var keyChars: [Unicode.Scalar] = []
+                    while j < scalars.count {
+                        let c = scalars[j]
+                        if c == "\\" { j += 2; continue }
+                        if c == "\"" { break }
+                        keyChars.append(c)
+                        j += 1
+                    }
+                    topLevelKeys.insert(String(String.UnicodeScalarView(keyChars)))
+                    i = j + 1 // skip past closing quote
+                    continue
+                }
+                inString.toggle()
+                i += 1
+                continue
+            }
+            if inString { i += 1; continue }
+            if s == "{" { depth += 1; i += 1; continue }
+            if s == "}" { depth -= 1; i += 1; continue }
+            i += 1
+        }
+
+        if topLevelKeys.contains("document") { return .legacyDocument }
+        if topLevelKeys.contains("version") && topLevelKeys.contains("root") && topLevelKeys.contains("nodes") {
+            return .designIR
+        }
+        return .unknown
     }
 
     // MARK: - Trailing comma detection and removal

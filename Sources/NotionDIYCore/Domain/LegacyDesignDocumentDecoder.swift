@@ -197,7 +197,7 @@ public enum LegacyDesignDocumentDecoder {
         var errors: [DesignDecodeDiagnostic] = []
         var seenIDs = Set<String>()
 
-        // Check top-level UUIDs
+        // Validate document metadata UUIDs — format only, NOT added to seenIDs.
         for field in ["id", "pageID"] {
             if let value = document[field] as? String {
                 if UUID(uuidString: value) == nil {
@@ -207,17 +207,6 @@ public enum LegacyDesignDocumentDecoder {
                         path: "$.\(field)",
                         message: "\(field) is not a valid UUID: \(value)"
                     ))
-                } else {
-                    let normalized = value.uppercased()
-                    if seenIDs.contains(normalized) {
-                        errors.append(DesignDecodeDiagnostic(
-                            code: "legacy.duplicateID",
-                            severity: .error,
-                            path: "$.\(field)",
-                            message: "Duplicate ID: \(value)"
-                        ))
-                    }
-                    seenIDs.insert(normalized)
                 }
             }
         }
@@ -331,6 +320,19 @@ public enum LegacyDesignDocumentDecoder {
                     severity: .error,
                     path: "\(path).cornerRadius",
                     message: "Corner radius is an array or object; converting to a single value would lose information."
+                ))
+            }
+        }
+
+        // Check per-corner radius keys — reject to avoid silent data loss
+        let perCornerKeys = ["radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight"]
+        for key in perCornerKeys {
+            if node[key] != nil {
+                errors.append(DesignDecodeDiagnostic(
+                    code: "legacy.lossyCornerRadius",
+                    severity: .error,
+                    path: "\(path).\(key)",
+                    message: "Per-corner radius key '\(key)' would lose information if collapsed to a single value."
                 ))
             }
         }
@@ -452,6 +454,25 @@ public enum LegacyDesignDocumentDecoder {
             dict["components"] = components
         }
 
+        // Normalize numberTokens[].value
+        if var tokens = dict["numberTokens"] as? [[String: Any]] {
+            for i in 0..<tokens.count {
+                if let str = tokens[i]["value"] as? String, let num = Double(str) {
+                    tokens[i]["value"] = num
+                    diagnostics.append(DesignDecodeDiagnostic(
+                        code: "normalize.numberString",
+                        severity: .info,
+                        path: "$.numberTokens[\(i)].value",
+                        message: "Converted numeric string to number.",
+                        before: str,
+                        after: String(num)
+                    ))
+                    count += 1
+                }
+            }
+            dict["numberTokens"] = tokens
+        }
+
         return NormalizeResult(diagnostics: diagnostics, normalizationCount: count)
     }
 
@@ -517,6 +538,31 @@ public enum LegacyDesignDocumentDecoder {
                 ))
                 count += 1
             }
+        }
+
+        // Normalize responsive overrides (phone/tablet/desktop for legacy)
+        if var responsive = node["responsive"] as? [String: Any] {
+            for key in responsive.keys.sorted() {
+                if var override = responsive[key] as? [String: Any] {
+                    let responsiveFields: Set<String> = ["x", "y", "width", "height", "fontSize"]
+                    for field in responsiveFields.sorted() {
+                        if let str = override[field] as? String, let num = Double(str) {
+                            override[field] = num
+                            diagnostics.append(DesignDecodeDiagnostic(
+                                code: "normalize.numberString",
+                                severity: .info,
+                                path: "\(path).responsive.\(key).\(field)",
+                                message: "Converted numeric string to number.",
+                                before: str,
+                                after: String(num)
+                            ))
+                            count += 1
+                        }
+                    }
+                    responsive[key] = override
+                }
+            }
+            node["responsive"] = responsive
         }
 
         // Recurse into children

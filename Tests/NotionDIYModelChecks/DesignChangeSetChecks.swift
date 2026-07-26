@@ -346,9 +346,7 @@ func checkDesignChangeSetDecodeRepairsStringifiedDocument() throws {
 }
 
 func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
-    // Per-corner radius keys (radiusTopLeft etc.) are not lossyCornerRadius since
-    // they aren't cornerRadius as array/object. JSONDecoder ignores unknown keys.
-    // cornerRadius will be nil since no repair merges them.
+    // Per-corner radius keys are now rejected to avoid silent data loss.
     let pageID = designChangeSetPageID
     let argumentsJSON = """
     {
@@ -372,7 +370,7 @@ func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
             "radiusTopLeft": 24,
             "radiusTopRight": 24,
             "radiusBottomLeft": 24,
-            "radiusBottomRight": 24,
+            "radiusBottomRight": 4,
             "children": []
           }]
         }
@@ -381,10 +379,12 @@ func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
     """
 
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
-    try check(outcome.disposition == .strict, "Per-corner keys without cornerRadius should be strict")
-    try check(outcome.changeSet != nil, "Should produce a change set")
-    let card = outcome.changeSet?.document.root.children.first
-    try check(card?.cornerRadius == nil, "Per-corner keys are ignored without repair")
+    try check(outcome.disposition == .rejected, "Per-corner radii should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
+        "Per-corner radii should trigger legacy.lossyCornerRadius"
+    )
 }
 
 func checkDesignChangeSetValidateRejectsPageMismatch() throws {
@@ -645,9 +645,11 @@ func checkDesignChangeSetDecodeFromDeepSeekFixture() throws {
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "DeepSeek fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected DeepSeek must not contain change set")
     try check(
-        outcome.disposition == .rejected,
-        "DeepSeek fixture should be rejected under strict policy"
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "DeepSeek fixture should contain json.invalid diagnostic"
     )
 }
 
@@ -675,6 +677,11 @@ func checkDesignChangeSetDecodeFromFailed6181Fixture() throws {
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .rejected, "6181 fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected 6181 must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "6181 fixture should contain json.invalid diagnostic"
+    )
 }
 
 func checkDesignChangeSetDecodeFromOrphanYFixture() throws {
@@ -686,6 +693,11 @@ func checkDesignChangeSetDecodeFromOrphanYFixture() throws {
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
     let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
     try check(outcome.disposition == .rejected, "orphan-y fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected orphan-y must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "orphan-y fixture should contain json.invalid diagnostic"
+    )
 }
 
 func checkDesignChangeSetDecodeFromCornerRadiusArrayFixture() throws {
