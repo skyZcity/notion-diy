@@ -7,12 +7,13 @@
 
 | Size | Appearance | Prototype mode | Content mode | Drawers | Result |
 |---|---|---|---|---|---|
-| 1405×768 | Light | File tree + AI + Preview | File tree + Editor | AI + Preview utility | Pass：修复版 AX 为 Page Tree 236、AI 372，Preview 占剩余空间 |
-| 1405×768 | Dark | File tree + AI + Preview | File tree + Editor | AI + Preview utility | Pass：深色 fallback 实际完成模式、抽屉和专注切换；修复后栏宽几何由 Light 行单独验证 |
+| 1440×900（目标） | Light | File tree + AI + Preview | File tree + Editor | AI + Preview utility | Partial：本次仅取得 1405×768 补充证据；修复版 AX 为 Page Tree 236、AI 372，仍待目标尺寸复验 |
+| 1440×900（目标） | Dark | File tree + AI + Preview | File tree + Editor | AI + Preview utility | Partial：本次深色 fallback 为 1404×768，已操作模式、抽屉和专注，仍待目标尺寸复验 |
 | 960×692 | Light | AI/Preview single-pane | Editor | File tree + AI + Preview utility | Pass |
 | 960×692 | Dark | AI/Preview single-pane | Editor | File tree + AI + Preview utility | Pass |
 
 每一行只有在模式切换、紧凑窗格、文件树、AI 抽屉、Preview 工具抽屉、专注模式均已实际操作，并确认工具栏无裁剪、窗格无横向挤压后，才可改为 `Pass`。
+当前矩阵结论为 **Partial**：两个紧凑行通过，两个桌面行缺少计划要求的 `1440×900` 实测。
 
 ## 桌面栏宽修复复验
 
@@ -41,10 +42,11 @@
 
 ## 证据与备注
 
-- 修复版桌面浅色：`.superpowers/sdd/2026-07-26-p1-workspace-unification/screenshots/desktop-light-prototype-fixed.jpg`。
-- 紧凑浅色：`.superpowers/sdd/2026-07-26-p1-workspace-unification/screenshots/compact-light-prototype-fallback.jpg`。
-- 桌面深色：`.superpowers/sdd/2026-07-26-p1-workspace-unification/screenshots/desktop-dark-prototype-fallback.jpg`。
-- 紧凑深色：`.superpowers/sdd/2026-07-26-p1-workspace-unification/screenshots/compact-dark-prototype.jpg`。
+- [桌面浅色 1405×768 补充证据](assets/p1-workspace-validation/desktop-light-1405x768-fixed.jpg)。
+- [桌面深色 1404×768 fallback 补充证据](assets/p1-workspace-validation/desktop-dark-1404x768-fallback.jpg)。
+- [紧凑浅色 960×692 证据](assets/p1-workspace-validation/compact-light-960x692.jpg)。
+- [紧凑深色 960×692 证据](assets/p1-workspace-validation/compact-dark-960x692.jpg)。
 - 深色 fallback 通过系统设置 UI 临时切换，验收后已恢复浅色；全局 `AppleInterfaceStyle` key 再次确认为不存在。
 - 最终启动门禁失败后，Computer Use 直接报告 Mac 已锁定；这是桌面环境阻塞，不记为产品通过，也不据此判断为代码回归。
-- 视觉矩阵已通过，但 AI proposal 运行时状态、实际导出触发和块拖放仍未验证，所以 P1 总体状态为 **Partial**，不得标记 Complete。
+- 偏好隔离事故：测试可能将真实 `city.skyz.NotionDIY` 域的 7 个 v1 布局键写为 `pageTreeVisible/editorVisible/previewVisible/aiVisible=1`、`pageTreeWidth=236`、`aiWidth=372`、`exclusivePane=preview`。写入前原值未捕获，因此没有猜测恢复或删除；发现后所有验证均改用唯一 bundle 域。
+- 视觉矩阵本身仍为 Partial，且 AI proposal 运行时状态、实际导出触发和块拖放未验证，所以 P1 总体状态为 **Partial**，不得标记 Complete。
