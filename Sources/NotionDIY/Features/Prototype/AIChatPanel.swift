@@ -937,10 +937,16 @@ final class AIChatStore: ObservableObject {
     }
 }
 
+@MainActor
+final class AIChatScrollState: ObservableObject {
+    @Published var contentOffset: CGPoint = .zero
+}
+
 struct AIChatPanel: View {
     @ObservedObject var store: AIChatStore
     var pageTitle: String?
     var selectedPageID: UUID?
+    @ObservedObject var scrollState: AIChatScrollState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -991,6 +997,9 @@ struct AIChatPanel: View {
                         }
                     }
                     .padding(WorkspaceChrome.spacingM)
+
+                    AIChatScrollOffsetTracker(state: scrollState)
+                        .frame(width: 0, height: 0)
                 }
                 .onChange(of: store.messages.count) { _, _ in
                     scrollToBottom(proxy: proxy)
@@ -1427,5 +1436,122 @@ private struct LogTextBlock: View {
     private func copyToPasteboard(_ value: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
+    }
+}
+
+private struct AIChatScrollOffsetTracker: NSViewRepresentable {
+    @ObservedObject var state: AIChatScrollState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(state: state)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let marker = NSView(frame: .zero)
+        context.coordinator.scheduleAttachment(from: marker)
+        return marker
+    }
+
+    func updateNSView(_ marker: NSView, context: Context) {
+        context.coordinator.update(state: state)
+        context.coordinator.scheduleAttachment(from: marker)
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var state: AIChatScrollState
+        private weak var scrollView: NSScrollView?
+        private var boundsObserver: NSObjectProtocol?
+        private var attachmentGeneration = 0
+        private var isActive = false
+
+        init(state: AIChatScrollState) {
+            self.state = state
+        }
+
+        func update(state: AIChatScrollState) {
+            self.state = state
+        }
+
+        func scheduleAttachment(from marker: NSView) {
+            attachmentGeneration &+= 1
+            let generation = attachmentGeneration
+            isActive = true
+            DispatchQueue.main.async { [weak self, weak marker] in
+                guard let self,
+                      self.isActive,
+                      self.attachmentGeneration == generation,
+                      let marker
+                else {
+                    return
+                }
+                self.attach(from: marker)
+            }
+        }
+
+        func detach() {
+            attachmentGeneration &+= 1
+            isActive = false
+            removeBoundsObserver()
+        }
+
+        private func removeBoundsObserver() {
+            if let boundsObserver {
+                NotificationCenter.default.removeObserver(boundsObserver)
+            }
+            boundsObserver = nil
+            scrollView = nil
+        }
+
+        private func attach(from marker: NSView) {
+            var ancestor: NSView? = marker
+            while let current = ancestor {
+                if let scrollView = current as? NSScrollView {
+                    attach(to: scrollView)
+                    return
+                }
+                ancestor = current.superview
+            }
+        }
+
+        private func attach(to nextScrollView: NSScrollView) {
+            guard scrollView !== nextScrollView else {
+                restoreOffset()
+                return
+            }
+
+            removeBoundsObserver()
+            scrollView = nextScrollView
+            nextScrollView.contentView.postsBoundsChangedNotifications = true
+            restoreOffset()
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: nextScrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.captureOffset()
+                }
+            }
+        }
+
+        private func captureOffset() {
+            guard let scrollView else { return }
+            let offset = scrollView.contentView.bounds.origin
+            guard state.contentOffset != offset else { return }
+            state.contentOffset = offset
+        }
+
+        private func restoreOffset() {
+            guard let scrollView, scrollView.contentView.bounds.origin != state.contentOffset else {
+                return
+            }
+            scrollView.contentView.scroll(to: state.contentOffset)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 }

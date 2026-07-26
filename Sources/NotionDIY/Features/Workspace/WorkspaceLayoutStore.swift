@@ -116,14 +116,9 @@ final class WorkspaceLayoutStore: ObservableObject {
         guard let value = defaults.object(forKey: keyPrefix + "layoutVersion") as? NSNumber else {
             return nil
         }
-        let doubleValue = value.doubleValue
-        guard doubleValue.isFinite,
-              doubleValue.rounded() == doubleValue,
-              doubleValue >= Double(Int.min),
-              doubleValue <= Double(Int.max) else {
-            return nil
-        }
-        return Int(doubleValue)
+        return value.doubleValue == Double(WorkspaceLayoutPreferences.currentVersion)
+            ? WorkspaceLayoutPreferences.currentVersion
+            : nil
     }
 
     private static func readV2Preferences(from defaults: UserDefaults) -> WorkspaceLayoutPreferences {

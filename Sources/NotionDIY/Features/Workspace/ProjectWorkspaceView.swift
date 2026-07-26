@@ -48,6 +48,9 @@ private struct OpenedProjectWorkspaceView: View {
     @StateObject private var layout = WorkspaceLayoutStore()
     @StateObject private var widthTracker = PaneWidthTracker()
     @StateObject private var compactLayoutState = WorkspaceCompactLayoutState()
+    @StateObject private var editorController = BlockEditorController()
+    @StateObject private var previewDeviceState = PreviewDeviceState()
+    @StateObject private var aiScrollState = AIChatScrollState()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -241,7 +244,8 @@ private struct OpenedProjectWorkspaceView: View {
             AIChatPanel(
                 store: chatStore,
                 pageTitle: store.selectedPageTitle,
-                selectedPageID: store.selectedPageID
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
             )
             .background(WorkspaceChrome.sidebarBackground)
         case .preview:
@@ -258,7 +262,8 @@ private struct OpenedProjectWorkspaceView: View {
             AIChatPanel(
                 store: chatStore,
                 pageTitle: store.selectedPageTitle,
-                selectedPageID: store.selectedPageID
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
             )
             .background(WorkspaceChrome.sidebarBackground)
         case .preview:
@@ -282,14 +287,18 @@ private struct OpenedProjectWorkspaceView: View {
     }
 
     private var editorPane: some View {
-        BlockEditorView(store: store)
+        BlockEditorView(store: store, controller: editorController)
             .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
             .padding(WorkspaceChrome.spacingS)
             .background(WorkspaceChrome.contentBackground)
     }
 
     private var previewPane: some View {
-        DesignPreviewPane(store: store, chatStore: chatStore)
+        DesignPreviewPane(
+            store: store,
+            chatStore: chatStore,
+            previewDeviceState: previewDeviceState
+        )
             .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
             .padding(WorkspaceChrome.spacingS)
             .background(WorkspaceChrome.canvasBackground)
@@ -299,7 +308,8 @@ private struct OpenedProjectWorkspaceView: View {
         AIChatPanel(
             store: chatStore,
             pageTitle: store.selectedPageTitle,
-            selectedPageID: store.selectedPageID
+            selectedPageID: store.selectedPageID,
+            scrollState: aiScrollState
         )
         .frame(minWidth: 180, idealWidth: layout.aiWidth, maxWidth: 480)
         .modifier(PaneWidthReporter { noteWidth(.ai, $0) })
@@ -310,7 +320,8 @@ private struct OpenedProjectWorkspaceView: View {
         AIChatPanel(
             store: chatStore,
             pageTitle: store.selectedPageTitle,
-            selectedPageID: store.selectedPageID
+            selectedPageID: store.selectedPageID,
+            scrollState: aiScrollState
         )
         .frame(width: WorkspaceChrome.aiDrawerWidth)
         .frame(maxHeight: .infinity)

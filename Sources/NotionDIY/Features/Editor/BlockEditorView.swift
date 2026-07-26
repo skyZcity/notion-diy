@@ -36,7 +36,7 @@ extension FocusedValues {
 /// Central editable block list for the selected page, with slash menu overlay.
 struct BlockEditorView: View {
     @ObservedObject var store: ProjectWorkspaceStore
-    @StateObject private var controller = BlockEditorController()
+    @ObservedObject var controller: BlockEditorController
 
     var body: some View {
         Group {

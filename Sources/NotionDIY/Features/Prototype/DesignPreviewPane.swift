@@ -3,7 +3,7 @@ import NotionDIYCore
 import SwiftUI
 
 @MainActor
-private final class PreviewDeviceState: ObservableObject {
+final class PreviewDeviceState: ObservableObject {
     @Published var previewDevice: DesignPreviewDevice = .phone
     @Published var isAddTokenPresented = false
     @Published var tokenNameDraft = ""
@@ -36,7 +36,7 @@ private final class PreviewDeviceState: ObservableObject {
 struct DesignPreviewPane: View {
     @ObservedObject var store: ProjectWorkspaceStore
     @ObservedObject var chatStore: AIChatStore
-    @StateObject private var previewDeviceState = PreviewDeviceState()
+    @ObservedObject var previewDeviceState: PreviewDeviceState
 
     private var previewDevice: DesignPreviewDevice {
         previewDeviceState.previewDevice
