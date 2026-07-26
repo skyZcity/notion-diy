@@ -78,7 +78,8 @@ private struct OpenedProjectWorkspaceView: View {
         }
         .background(WorkspaceChrome.Surface.window)
         .id(languageStore.language)
-        .onChange(of: store.selectedPageID) { _, _ in
+        .onChange(of: store.selectedPageID) { _, newPageID in
+            editorController.pageDidChange(to: newPageID)
             previewDeviceState.selectedDesignNodeID = nil
             previewDeviceState.selectedDesignNodeIDs = []
             store.setCanvasSelectedNodeID(nil)
@@ -143,13 +144,17 @@ private struct OpenedProjectWorkspaceView: View {
             }
         }
         .onAppear {
+            editorController.attach(to: store)
             let workspaceStore = store
-            appModel.flushHandler = { [weak workspaceStore] in
+            let stableEditorController = editorController
+            appModel.flushHandler = { [weak workspaceStore, weak stableEditorController] in
+                stableEditorController?.flushAllDrafts()
                 guard let workspaceStore else { return true }
                 return await workspaceStore.flush()
             }
         }
         .onDisappear {
+            editorController.editorDidDisappear()
             appModel.flushHandler = nil
         }
         .overlay {

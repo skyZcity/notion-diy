@@ -109,11 +109,10 @@ struct BlockEditorRow: View {
                         textStyle: editorTextStyle,
                         minHeight: textMinHeight,
                         isFocused: isFocused,
+                        selectionRange: controller.selectionRange(for: block.id),
                         textFocusRestoreGeneration: controller.textFocusRestoreGeneration,
                         onRichTextChange: supportsInlineRichText ? { handleRichTextEdit($0) } : nil,
-                        onSelectionChange: supportsInlineRichText
-                            ? { controller.updateSelection($0, for: block.id) }
-                            : nil,
+                        onSelectionChange: { controller.updateSelection($0, for: block.id) },
                         onSelectionAnchorChange: supportsInlineRichText
                             ? { controller.updateRawSelectionAnchor($0, for: block.id) }
                             : nil,
@@ -239,6 +238,9 @@ struct BlockEditorRow: View {
         .onTapGesture {
             controller.focusedBlockID = block.id
             isFocused = true
+        }
+        .onAppear {
+            isFocused = controller.focusedBlockID == block.id
         }
         .onChange(of: controller.focusedBlockID) { _, newValue in
             isFocused = (newValue == block.id)
@@ -585,6 +587,7 @@ private struct BlockTextInput: NSViewRepresentable {
     var textStyle: BlockEditorTextStyle = .body
     var minHeight: CGFloat
     var isFocused: Bool
+    var selectionRange: NSRange
     var textFocusRestoreGeneration: Int = 0
     var onRichTextChange: ((RichText) -> Void)?
     var onSelectionChange: ((NSRange) -> Void)?
@@ -648,7 +651,9 @@ private struct BlockTextInput: NSViewRepresentable {
         context.coordinator.textView = textView
         context.coordinator.performModelUpdate {
             applyContent(to: textView)
+            restoreSelection(in: textView)
         }
+        context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
         context.coordinator.recordRenderedPresentation(
             isRichText: isRichText,
             baseFont: preferredFont(),
@@ -731,6 +736,9 @@ private struct BlockTextInput: NSViewRepresentable {
 
         if textFocusRestoreGeneration != context.coordinator.lastTextFocusRestoreGeneration {
             context.coordinator.lastTextFocusRestoreGeneration = textFocusRestoreGeneration
+            context.coordinator.performModelUpdate {
+                restoreSelection(in: textView)
+            }
             if isFocused {
                 textView.window?.makeFirstResponder(textView)
             }
@@ -796,6 +804,16 @@ private struct BlockTextInput: NSViewRepresentable {
             for: typingMarks,
             baseFont: preferredFont()
         )
+    }
+
+    private func restoreSelection(in textView: NSTextView) {
+        let textLength = (textView.string as NSString).length
+        let location = min(max(0, selectionRange.location), textLength)
+        let availableLength = textLength - location
+        let length = min(max(0, selectionRange.length), availableLength)
+        let clamped = NSRange(location: location, length: length)
+        guard textView.selectedRange() != clamped else { return }
+        textView.setSelectedRange(clamped)
     }
 
     private func reportSelectionAnchor(from textView: NSTextView) {

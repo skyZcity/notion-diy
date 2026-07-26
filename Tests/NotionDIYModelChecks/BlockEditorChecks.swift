@@ -1,5 +1,6 @@
 import Foundation
 import NotionDIYCore
+import NotionDIYEditor
 
 func runBlockEditorChecks() throws {
     checkSlashCatalogContainsAllBlockKinds()
@@ -17,6 +18,105 @@ func runBlockEditorChecks() throws {
     checkConvertBetweenRichTypesPreservesRichText()
     checkConvertToCodeKeepsPlainOnly()
     checkFlushBeforeStructureKeepsDraftText()
+    checkDraftFlushTargetsOriginatingPageAfterUnmount()
+    checkFailedDraftWriteKeepsDraftBuffered()
+    checkEditorRestorationStateSurvivesReconstruction()
+}
+
+func checkDraftFlushTargetsOriginatingPageAfterUnmount() {
+    let oldPageID = UUID(uuidString: "00000000-0000-0000-0000-000000000561")!
+    let newPageID = UUID(uuidString: "00000000-0000-0000-0000-000000000562")!
+    let oldBlockID = UUID(uuidString: "00000000-0000-0000-0000-000000000563")!
+    let newBlockID = UUID(uuidString: "00000000-0000-0000-0000-000000000564")!
+    let now = Date(timeIntervalSince1970: 1_700_000_560)
+    var state = ProjectState.sample(pages: [
+        (oldPageID, nil, "Old"),
+        (newPageID, nil, "New")
+    ])
+    state.pageDocuments[oldPageID] = PageDocument(
+        pageID: oldPageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: oldBlockID,
+                content: .paragraph(text: .plain("Old stored")),
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+    state.pageDocuments[newPageID] = PageDocument(
+        pageID: newPageID,
+        contentVersion: 1,
+        blocks: [
+            Block(
+                id: newBlockID,
+                content: .paragraph(text: .plain("New stored")),
+                createdAt: now,
+                updatedAt: now
+            )
+        ]
+    )
+
+    var drafts = BlockEditorDraftBuffer()
+    drafts.setText("Old pending draft", pageID: oldPageID, blockID: oldBlockID)
+
+    // Simulate the editor unmounting and the selected page changing before the
+    // 300 ms debounce fires. The commit target must come from the draft key.
+    let selectedPageIDAfterUnmount = newPageID
+    drafts.flushAll { pageID, blockID, richText in
+        BlockCommands.updateBlockContent(
+            pageID: pageID,
+            blockID: blockID,
+            content: .paragraph(text: richText),
+            now: now,
+            in: &state
+        ).succeeded
+    }
+
+    precondition(selectedPageIDAfterUnmount == newPageID)
+    precondition(
+        state.pageDocuments[oldPageID]?.blocks.first?.content
+            == .paragraph(text: .plain("Old pending draft"))
+    )
+    precondition(
+        state.pageDocuments[newPageID]?.blocks.first?.content
+            == .paragraph(text: .plain("New stored"))
+    )
+    precondition(!drafts.hasDraft(pageID: oldPageID, blockID: oldBlockID))
+}
+
+func checkFailedDraftWriteKeepsDraftBuffered() {
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000571")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000572")!
+    var drafts = BlockEditorDraftBuffer()
+    drafts.setText("Retry me", pageID: pageID, blockID: blockID)
+
+    let succeeded = drafts.flush(pageID: pageID, blockID: blockID) { _, _, _ in false }
+
+    precondition(!succeeded)
+    precondition(drafts.text(pageID: pageID, blockID: blockID) == "Retry me")
+    precondition(drafts.hasDraft(pageID: pageID, blockID: blockID))
+}
+
+func checkEditorRestorationStateSurvivesReconstruction() {
+    let pageID = UUID(uuidString: "00000000-0000-0000-0000-000000000581")!
+    let otherPageID = UUID(uuidString: "00000000-0000-0000-0000-000000000582")!
+    let blockID = UUID(uuidString: "00000000-0000-0000-0000-000000000583")!
+    let selection = NSRange(location: 4, length: 3)
+    let offset = CGPoint(x: 0, y: 218)
+    var state = BlockEditorRestorationState()
+
+    state.setFocusedBlockID(blockID, pageID: pageID)
+    state.setSelection(selection, blockID: blockID, pageID: pageID)
+    state.setScrollOffset(offset, pageID: pageID)
+
+    precondition(state.focusedBlockID(pageID: pageID) == blockID)
+    precondition(state.selection(blockID: blockID, pageID: pageID) == selection)
+    precondition(state.scrollOffset(pageID: pageID) == offset)
+    precondition(state.focusedBlockID(pageID: otherPageID) == nil)
+    precondition(state.selection(blockID: blockID, pageID: otherPageID) == NSRange())
+    precondition(state.scrollOffset(pageID: otherPageID) == .zero)
 }
 
 func checkSlashCatalogContainsAllBlockKinds() {

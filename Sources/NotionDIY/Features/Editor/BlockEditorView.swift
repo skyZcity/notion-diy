@@ -1,3 +1,4 @@
+import AppKit
 import NotionDIYCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -66,21 +67,13 @@ struct BlockEditorView: View {
             )
         )
         .onAppear {
-            controller.store = store
+            controller.attach(to: store)
             applyPendingSearchFocus()
         }
+        .onDisappear {
+            controller.editorDidDisappear()
+        }
         .onChange(of: store.selectedPageID) { _, _ in
-            controller.flushDraft(for: controller.focusedBlockID)
-            controller.cancelSlash()
-            controller.cancelMention()
-            controller.cancelDrag()
-            controller.cancelLinkEditor()
-            controller.formatBar = nil
-            controller.focusedBlockID = nil
-            controller.draftText = [:]
-            controller.draftRichText = [:]
-            controller.typingMarks = [:]
-            controller.store = store
             applyPendingSearchFocus()
         }
         .onChange(of: store.pendingFocusBlockID) { _, _ in
@@ -285,6 +278,7 @@ struct BlockEditorView: View {
     }
 
     private func applyPendingSearchFocus() {
+        controller.attach(to: store)
         guard let id = store.pendingFocusBlockID else { return }
         guard let document = store.selectedPageDocument,
               Self.findBlock(id: id, in: document.blocks) != nil
@@ -317,7 +311,6 @@ struct BlockEditorView: View {
         }
         if result.succeeded {
             controller.focusedBlockID = newID
-            controller.draftText[newID] = ""
         }
     }
 
@@ -408,6 +401,9 @@ private struct BlockEditorBlockList: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.bottom, 80)
+
+                BlockEditorScrollOffsetTracker(controller: controller)
+                    .frame(width: 0, height: 0)
             }
             .background(WorkspaceChrome.contentBackground)
             .onAppear {
@@ -428,7 +424,131 @@ private struct BlockEditorBlockList: View {
             controller.searchScrollBlockID = nil
         }
     }
+}
 
+private struct BlockEditorScrollOffsetTracker: NSViewRepresentable {
+    let controller: BlockEditorController
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(controller: controller)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let marker = NSView(frame: .zero)
+        context.coordinator.scheduleAttachment(from: marker)
+        return marker
+    }
+
+    func updateNSView(_ marker: NSView, context: Context) {
+        context.coordinator.update(controller: controller)
+        context.coordinator.scheduleAttachment(from: marker)
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.captureAndDetach()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var controller: BlockEditorController
+        private weak var scrollView: NSScrollView?
+        private var boundsObserver: NSObjectProtocol?
+        private var attachmentGeneration = 0
+        private var isActive = false
+        private var isRestoringOffset = false
+
+        init(controller: BlockEditorController) {
+            self.controller = controller
+        }
+
+        func update(controller: BlockEditorController) {
+            self.controller = controller
+        }
+
+        func scheduleAttachment(from marker: NSView) {
+            attachmentGeneration &+= 1
+            let generation = attachmentGeneration
+            isActive = true
+            DispatchQueue.main.async { [weak self, weak marker] in
+                guard let self,
+                      self.isActive,
+                      self.attachmentGeneration == generation,
+                      let marker
+                else {
+                    return
+                }
+                self.attach(from: marker)
+            }
+        }
+
+        func captureAndDetach() {
+            captureOffset()
+            attachmentGeneration &+= 1
+            isActive = false
+            removeBoundsObserver()
+        }
+
+        private func removeBoundsObserver() {
+            if let boundsObserver {
+                NotificationCenter.default.removeObserver(boundsObserver)
+            }
+            boundsObserver = nil
+            scrollView = nil
+        }
+
+        private func attach(from marker: NSView) {
+            var ancestor: NSView? = marker
+            while let current = ancestor {
+                if let scrollView = current as? NSScrollView {
+                    attach(to: scrollView)
+                    return
+                }
+                ancestor = current.superview
+            }
+        }
+
+        private func attach(to nextScrollView: NSScrollView) {
+            guard scrollView !== nextScrollView else {
+                restoreOffset()
+                return
+            }
+
+            removeBoundsObserver()
+            scrollView = nextScrollView
+            nextScrollView.contentView.postsBoundsChangedNotifications = true
+            restoreOffset()
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: nextScrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.captureOffset()
+                }
+            }
+        }
+
+        private func captureOffset() {
+            guard !isRestoringOffset, let scrollView else { return }
+            let offset = scrollView.contentView.bounds.origin
+            guard controller.editorScrollOffset() != offset else { return }
+            controller.updateEditorScrollOffset(offset)
+        }
+
+        private func restoreOffset() {
+            guard controller.searchScrollBlockID == nil,
+                  let scrollView
+            else {
+                return
+            }
+            let offset = controller.editorScrollOffset()
+            guard scrollView.contentView.bounds.origin != offset else { return }
+            isRestoringOffset = true
+            scrollView.contentView.scroll(to: offset)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            isRestoringOffset = false
+        }
+    }
 }
 
 struct FlattenedEditorBlock: Identifiable {
