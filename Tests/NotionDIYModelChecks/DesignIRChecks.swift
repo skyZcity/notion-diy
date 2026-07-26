@@ -54,6 +54,22 @@ func runDesignIRChecks() throws {
     try checkCompilerRejectsPassedError()
     // Task 3: cross-root ownership check
     try checkCompilerRejectsCrossRootOwnership()
+    // Task 4: four-state disposition checks
+    try checkStrictIRFixtureDisposition()
+    try checkTrailingCommaDisposition()
+    try checkNormalizedIRFixtureDisposition()
+    try checkStrictLegacyObjectDisposition()
+    try checkNestedDocumentStringDisposition()
+    try checkTruncatedIRFixtureDisposition()
+    try checkInvalidJSONDisposition()
+    try checkLegacyNonUUIDDisposition()
+    try checkLegacyDuplicateIDDisposition()
+    try checkLegacyCornerRadiusArrayDisposition()
+    // Task 4: outcome policy checks
+    try checkStrictOutcomeCanApply()
+    try checkNormalizedOutcomeCanApply()
+    try checkRecoveredOutcomeCanApply()
+    try checkRejectedOutcomeCannotApply()
 }
 
 private func checkRejectedOutcomeHasNoChangeSet() throws {
@@ -941,4 +957,253 @@ private func checkCompilerRejectsCrossRootOwnership() throws {
         ]
     )
     try assertRejected(outcome, code: "graph.multipleParents", label: "Cross-root ownership")
+}
+
+// MARK: - Task 4: Four-state disposition checks
+
+private func loadFixture(_ name: String) throws -> String {
+    let fixtureURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/\(name)")
+    return try String(contentsOf: fixtureURL, encoding: .utf8)
+}
+
+private func checkStrictIRFixtureDisposition() throws {
+    let json = try loadFixture("design-ir-strict.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .designIR, "Strict IR fixture should report designIR source")
+    try check(outcome.disposition == .strict, "Strict IR fixture should be strict")
+    try check(outcome.changeSet != nil, "Strict IR should produce a change set")
+    try check(outcome.diagnostics.isEmpty, "Strict IR should have no diagnostics")
+}
+
+private func checkNormalizedIRFixtureDisposition() throws {
+    let json = try loadFixture("design-ir-normalized.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .designIR, "Normalized IR fixture should report designIR source")
+    try check(outcome.disposition == .normalized, "Normalized IR fixture should be normalized")
+    try check(outcome.changeSet != nil, "Normalized IR should produce a change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "normalize.numberString" },
+        "Normalized IR should have normalize.numberString diagnostic"
+    )
+    try check(
+        outcome.diagnostics.contains { $0.code == "normalize.kindAlias" },
+        "Normalized IR should have normalize.kindAlias diagnostic"
+    )
+}
+
+private func checkStrictLegacyObjectDisposition() throws {
+    let pageID = "00000000-0000-0000-0000-00000000D201"
+    let json = """
+    {
+      "pageID": "\(pageID)",
+      "document": {
+        "schemaVersion": 12,
+        "id": "00000000-0000-0000-0000-00000000D301",
+        "pageID": "\(pageID)",
+        "name": "Strict Legacy",
+        "root": {
+          "id": "00000000-0000-0000-0000-00000000D302",
+          "type": "frame",
+          "x": 0, "y": 0, "width": 390, "height": 844,
+          "children": []
+        }
+      }
+    }
+    """
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .legacyDocument, "Strict legacy should report legacyDocument source")
+    try check(outcome.disposition == .strict, "Valid legacy object should be strict")
+    try check(outcome.changeSet != nil, "Strict legacy should produce a change set")
+}
+
+private func checkNestedDocumentStringDisposition() throws {
+    let json = try loadFixture("design-legacy-nested-document.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .legacyDocument, "Nested document should report legacyDocument source")
+    try check(outcome.disposition == .recovered, "Nested document string should be recovered")
+    try check(outcome.changeSet != nil, "Recovered nested document should produce a change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.nestedDocumentString" },
+        "Nested document should have legacy.nestedDocumentString diagnostic"
+    )
+}
+
+private func checkTrailingCommaDisposition() throws {
+    let json = """
+    {
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "document": {
+        "schemaVersion": 12,
+        "id": "00000000-0000-0000-0000-00000000D401",
+        "pageID": "00000000-0000-0000-0000-00000000D201",
+        "name": "Trailing Comma",
+        "root": {
+          "id": "00000000-0000-0000-0000-00000000D402",
+          "type": "frame",
+          "x": 0, "y": 0, "width": 390, "height": 844,
+          "children": [],
+        },
+      },
+    }
+    """
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .normalized, "Trailing comma should produce normalized")
+    try check(outcome.changeSet != nil, "Trailing comma normalization should produce a change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "normalize.trailingComma" },
+        "Trailing comma should have normalize.trailingComma diagnostic"
+    )
+}
+
+private func checkTruncatedIRFixtureDisposition() throws {
+    let json = try loadFixture("design-ir-truncated.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Truncated IR fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected truncated IR must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.truncated" },
+        "Truncated IR should have json.truncated diagnostic"
+    )
+}
+
+private func checkInvalidJSONDisposition() throws {
+    let json = #"{"version":1,"pageID":"00000000-0000-0000-0000-00000000D201","name":"X","viewport":{"width":390,"height":844},"root":"r","nodes":[{"key":"r","kind":"frame","layout":{"x":0,"y":0,"width":100,"height":100}}]}}"#
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Invalid JSON with extra braces should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "Damaged JSON should have json.invalid diagnostic"
+    )
+}
+
+private func checkLegacyNonUUIDDisposition() throws {
+    let json = """
+    {
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "document": {
+        "schemaVersion": 12,
+        "id": "NOT_A_UUID",
+        "pageID": "00000000-0000-0000-0000-00000000D201",
+        "name": "Bad ID",
+        "root": {
+          "id": "00000000-0000-0000-0000-00000000D502",
+          "type": "frame",
+          "x": 0, "y": 0, "width": 390, "height": 844,
+          "children": []
+        }
+      }
+    }
+    """
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.source == .legacyDocument, "Non-UUID legacy should report legacyDocument source")
+    try check(outcome.disposition == .rejected, "Non-UUID ID should be rejected")
+    try check(outcome.changeSet == nil, "Rejected non-UUID must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "Non-UUID should have legacy.invalidUUID diagnostic"
+    )
+}
+
+private func checkLegacyDuplicateIDDisposition() throws {
+    let json = """
+    {
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "document": {
+        "schemaVersion": 12,
+        "id": "00000000-0000-0000-0000-00000000D601",
+        "pageID": "00000000-0000-0000-0000-00000000D201",
+        "name": "Dup ID",
+        "root": {
+          "id": "00000000-0000-0000-0000-00000000D602",
+          "type": "frame",
+          "x": 0, "y": 0, "width": 390, "height": 844,
+          "children": [
+            {
+              "id": "00000000-0000-0000-0000-00000000D602",
+              "type": "text",
+              "x": 0, "y": 0, "width": 100, "height": 20,
+              "text": "Dup",
+              "children": []
+            }
+          ]
+        }
+      }
+    }
+    """
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Duplicate ID should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.duplicateID" },
+        "Duplicate ID should have legacy.duplicateID diagnostic"
+    )
+}
+
+private func checkLegacyCornerRadiusArrayDisposition() throws {
+    let json = """
+    {
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "document": {
+        "schemaVersion": 12,
+        "id": "00000000-0000-0000-0000-00000000D701",
+        "pageID": "00000000-0000-0000-0000-00000000D201",
+        "name": "Corner Array",
+        "root": {
+          "id": "00000000-0000-0000-0000-00000000D702",
+          "type": "frame",
+          "x": 0, "y": 0, "width": 390, "height": 844,
+          "children": [
+            {
+              "id": "00000000-0000-0000-0000-00000000D703",
+              "type": "rect",
+              "x": 10, "y": 10, "width": 100, "height": 100,
+              "cornerRadius": [16, 16, 16, 4],
+              "children": []
+            }
+          ]
+        }
+      }
+    }
+    """
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Corner radius array should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
+        "Corner radius array should have legacy.lossyCornerRadius diagnostic"
+    )
+}
+
+// MARK: - Task 4: Outcome policy checks
+
+private func checkStrictOutcomeCanApply() throws {
+    let json = try loadFixture("design-ir-strict.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .strict, "Precondition: strict")
+    try check(outcome.canApply, "Strict outcome should be applicable")
+    try check(!outcome.requiresRepairConfirmation, "Strict should not require repair confirmation")
+}
+
+private func checkNormalizedOutcomeCanApply() throws {
+    let json = try loadFixture("design-ir-normalized.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .normalized, "Precondition: normalized")
+    try check(outcome.canApply, "Normalized outcome should be applicable")
+    try check(!outcome.requiresRepairConfirmation, "Normalized should not require repair confirmation")
+}
+
+private func checkRecoveredOutcomeCanApply() throws {
+    let json = try loadFixture("design-legacy-nested-document.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .recovered, "Precondition: recovered")
+    try check(outcome.canApply, "Recovered outcome should be applicable")
+    try check(outcome.requiresRepairConfirmation, "Recovered should require repair confirmation")
+}
+
+private func checkRejectedOutcomeCannotApply() throws {
+    let json = try loadFixture("design-ir-truncated.json")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Precondition: rejected")
+    try check(!outcome.canApply, "Rejected outcome must not be applicable")
+    try check(!outcome.requiresRepairConfirmation, "Rejected should not require repair confirmation")
 }

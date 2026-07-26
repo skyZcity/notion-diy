@@ -7,9 +7,35 @@ public enum DesignChangeSetDecoding {
         static let unsupported = "input.unsupported"
     }
 
-    public static func decodeOutcome(fromArgumentsJSON json: String) -> DesignDecodeOutcome {
-        let sanitized = sanitizeJSONInput(json)
+    // MARK: - Public API
 
+    public static func decodeOutcome(fromArgumentsJSON json: String) -> DesignDecodeOutcome {
+        // 1. Trim whitespace
+        var sanitized = json.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 2. BOM/NUL sanitation
+        var hadSanitization = false
+        if sanitized.unicodeScalars.first == "\u{FEFF}" {
+            sanitized = String(sanitized.unicodeScalars.dropFirst())
+            hadSanitization = true
+        }
+        if sanitized.contains("\u{0000}") {
+            sanitized = sanitized.replacingOccurrences(of: "\u{0000}", with: "")
+            hadSanitization = true
+        }
+        sanitized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var syntaxDiagnostics: [DesignDecodeDiagnostic] = []
+        if hadSanitization {
+            syntaxDiagnostics.append(DesignDecodeDiagnostic(
+                code: "normalize.sanitizedText",
+                severity: .info,
+                path: "$",
+                message: "Removed BOM or NUL characters from input."
+            ))
+        }
+
+        // 3. Empty rejection
         guard !sanitized.isEmpty else {
             return .rejected(
                 source: .unknown,
@@ -24,6 +50,7 @@ public enum DesignChangeSetDecoding {
             )
         }
 
+        // Must start with {
         guard let firstNonWhitespace = sanitized.unicodeScalars.first(where: {
             !CharacterSet.whitespacesAndNewlines.contains($0)
         }), firstNonWhitespace == "{" else {
@@ -40,11 +67,14 @@ public enum DesignChangeSetDecoding {
             )
         }
 
-        let balanced = isBalancedJSONObject(sanitized)
-        if !balanced {
+        // 4. Terminal-} truncation check — last non-whitespace must be }.
+        let lastNonWS = sanitized.unicodeScalars.last(where: {
+            !CharacterSet.whitespacesAndNewlines.contains($0)
+        })
+        guard lastNonWS == "}" else {
             return .rejected(
                 source: .unknown,
-                diagnostics: [
+                diagnostics: syntaxDiagnostics + [
                     DesignDecodeDiagnostic(
                         code: DiagnosticCode.truncated,
                         severity: .error,
@@ -55,24 +85,27 @@ public enum DesignChangeSetDecoding {
             )
         }
 
-        guard let data = sanitized.data(using: .utf8) else {
-            return .rejected(
-                source: .unknown,
-                diagnostics: [
-                    DesignDecodeDiagnostic(
-                        code: DiagnosticCode.invalid,
-                        severity: .error,
-                        path: "$",
-                        message: "Input could not be encoded as UTF-8."
-                    )
-                ]
-            )
+        // 5. Detect trailing commas outside strings before parsing.
+        //    This ensures the normalization path is always exercised when
+        //    trailing commas are present, regardless of JSONSerialization leniency.
+        var parseTarget = sanitized
+        if containsTrailingComma(sanitized) {
+            parseTarget = removeTrailingCommas(sanitized)
+            syntaxDiagnostics.append(DesignDecodeDiagnostic(
+                code: "normalize.trailingComma",
+                severity: .info,
+                path: "$",
+                message: "Removed trailing commas from JSON."
+            ))
         }
 
-        guard (try? JSONSerialization.jsonObject(with: data)) != nil else {
+        // 6. JSON parsing
+        guard let data = parseTarget.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            // 7. json.invalid
             return .rejected(
                 source: .unknown,
-                diagnostics: [
+                diagnostics: syntaxDiagnostics + [
                     DesignDecodeDiagnostic(
                         code: DiagnosticCode.invalid,
                         severity: .error,
@@ -83,115 +116,285 @@ public enum DesignChangeSetDecoding {
             )
         }
 
-        return DesignDecodeOutcome(
-            source: .unknown,
-            disposition: .strict,
-            changeSet: nil,
-            diagnostics: [],
-            metrics: DesignDecodeMetrics(
-                nodeCount: 0,
-                normalizationCount: 0,
-                recoveryCount: 0,
-                errorCount: 0
+        return routeObject(object, syntaxDiagnostics: syntaxDiagnostics)
+    }
+
+    /// Throwing compatibility wrapper.
+    public static func decode(fromArgumentsJSON json: String) throws -> DesignChangeSet {
+        let outcome = decodeOutcome(fromArgumentsJSON: json)
+        guard let changeSet = outcome.changeSet else {
+            let summary = outcome.diagnostics
+                .map { "\($0.path): \($0.message)" }
+                .joined(separator: " ")
+            throw DesignChangeSetDecodeError.rejected(summary)
+        }
+        return changeSet
+    }
+
+    // MARK: - Routing
+
+    private static func routeObject(
+        _ object: [String: Any],
+        syntaxDiagnostics: [DesignDecodeDiagnostic]
+    ) -> DesignDecodeOutcome {
+        if object["document"] != nil {
+            return LegacyDesignDocumentDecoder.decode(
+                object: object,
+                syntaxDiagnostics: syntaxDiagnostics
             )
+        }
+
+        if object["version"] != nil && object["root"] != nil && object["nodes"] != nil {
+            return decodeDesignIR(object: object, syntaxDiagnostics: syntaxDiagnostics)
+        }
+
+        return .rejected(
+            source: .unknown,
+            diagnostics: syntaxDiagnostics + [
+                DesignDecodeDiagnostic(
+                    code: DiagnosticCode.unsupported,
+                    severity: .error,
+                    path: "$",
+                    message: "Input does not match Design IR or legacy document format."
+                )
+            ]
         )
     }
 
-    private static func sanitizeJSONInput(_ json: String) -> String {
-        var result = json
-        // Strip BOM
-        if result.unicodeScalars.first == "\u{FEFF}" {
-            result = String(result.unicodeScalars.dropFirst())
+    // MARK: - Design IR path
+
+    private static func decodeDesignIR(
+        object: [String: Any],
+        syntaxDiagnostics: [DesignDecodeDiagnostic]
+    ) -> DesignDecodeOutcome {
+        // Try strict schema validation first
+        let strictSchemaDiagnostics = DesignIRSchema.validateJSONObject(object)
+        let hasSchemaErrors = strictSchemaDiagnostics.contains { $0.severity == .error }
+
+        if !hasSchemaErrors {
+            // Try strict typed decode
+            if let data = try? JSONSerialization.data(withJSONObject: object),
+               let ir = try? JSONDecoder().decode(DesignIR.self, from: data) {
+                return DesignIRCompiler.compile(ir, diagnostics: syntaxDiagnostics)
+            }
         }
-        // Strip NUL characters
-        result = result.replacingOccurrences(of: "\u{0000}", with: "")
-        // Strip outer whitespace
-        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
-        return result
+
+        // Try normalization
+        var normalized = object
+        var normalizations: [DesignDecodeDiagnostic] = []
+        var normCount = 0
+        normalizeIRObject(&normalized, path: "$", diagnostics: &normalizations, count: &normCount)
+
+        let normalizedSchemaDiagnostics = DesignIRSchema.validateJSONObject(normalized)
+        let hasNormalizedErrors = normalizedSchemaDiagnostics.contains { $0.severity == .error }
+
+        if !hasNormalizedErrors {
+            if let data = try? JSONSerialization.data(withJSONObject: normalized),
+               let ir = try? JSONDecoder().decode(DesignIR.self, from: data) {
+                return DesignIRCompiler.compile(ir, diagnostics: syntaxDiagnostics + normalizations)
+            }
+        }
+
+        // Reject with strict schema errors
+        let allDiagnostics = syntaxDiagnostics + strictSchemaDiagnostics
+        return .rejected(
+            source: .designIR,
+            diagnostics: allDiagnostics.sorted { ($0.path, $0.code) < ($1.path, $1.code) }
+        )
     }
 
-    private static func isBalancedJSONObject(_ json: String) -> Bool {
-        var depth = 0
+    // MARK: - IR Normalization
+
+    private static let irKindAliases: [String: String] = [
+        "container": "frame", "group": "frame", "stack": "frame", "screen": "frame",
+        "label": "text", "title": "text", "paragraph": "text", "caption": "text",
+        "rectangle": "rect", "box": "rect", "button": "rect", "shape": "rect",
+        "circle": "rect", "ellipse": "rect", "image": "rect", "icon": "rect"
+    ]
+
+    private static let numericFields: Set<String> = [
+        "x", "y", "width", "height", "fontSize", "opacity",
+        "strokeWidth", "cornerRadius", "transitionMs"
+    ]
+
+    private static func normalizeIRObject(
+        _ object: inout [String: Any],
+        path: String,
+        diagnostics: inout [DesignDecodeDiagnostic],
+        count: inout Int
+    ) {
+        // Normalize viewport numeric strings
+        if var viewport = object["viewport"] as? [String: Any] {
+            normalizeNumericFields(&viewport, path: "\(path).viewport", diagnostics: &diagnostics, count: &count)
+            object["viewport"] = viewport
+        }
+
+        // Normalize nodes
+        if var nodes = object["nodes"] as? [[String: Any]] {
+            for i in 0..<nodes.count {
+                normalizeIRNode(&nodes[i], path: "\(path).nodes[\(i)]", diagnostics: &diagnostics, count: &count)
+            }
+            object["nodes"] = nodes
+        }
+    }
+
+    private static func normalizeIRNode(
+        _ node: inout [String: Any],
+        path: String,
+        diagnostics: inout [DesignDecodeDiagnostic],
+        count: inout Int
+    ) {
+        // Normalize kind alias
+        if let kind = node["kind"] as? String {
+            let lowered = kind.lowercased()
+            if let canonical = irKindAliases[lowered] {
+                node["kind"] = canonical
+                diagnostics.append(DesignDecodeDiagnostic(
+                    code: "normalize.kindAlias",
+                    severity: .info,
+                    path: "\(path).kind",
+                    message: "Mapped kind alias to \(canonical).",
+                    before: kind,
+                    after: canonical
+                ))
+                count += 1
+            }
+        }
+
+        // Normalize layout numeric strings
+        if var layout = node["layout"] as? [String: Any] {
+            normalizeNumericFields(&layout, path: "\(path).layout", diagnostics: &diagnostics, count: &count)
+            node["layout"] = layout
+        }
+
+        // Normalize style numeric strings
+        if var style = node["style"] as? [String: Any] {
+            normalizeNumericFields(&style, path: "\(path).style", diagnostics: &diagnostics, count: &count)
+            node["style"] = style
+        }
+
+        // Normalize typography numeric strings
+        if var typography = node["typography"] as? [String: Any] {
+            normalizeNumericFields(&typography, path: "\(path).typography", diagnostics: &diagnostics, count: &count)
+            node["typography"] = typography
+        }
+    }
+
+    private static func normalizeNumericFields(
+        _ object: inout [String: Any],
+        path: String,
+        diagnostics: inout [DesignDecodeDiagnostic],
+        count: inout Int
+    ) {
+        for field in numericFields.sorted() {
+            if let str = object[field] as? String, let num = Double(str) {
+                object[field] = num
+                diagnostics.append(DesignDecodeDiagnostic(
+                    code: "normalize.numberString",
+                    severity: .info,
+                    path: "\(path).\(field)",
+                    message: "Converted numeric string to number.",
+                    before: str,
+                    after: String(num)
+                ))
+                count += 1
+            }
+        }
+    }
+
+    // MARK: - Trailing comma detection and removal
+
+    /// Returns true if the JSON string contains a comma whose IMMEDIATE next
+    /// non-whitespace character is `}` or `]` (outside of string literals).
+    private static func containsTrailingComma(_ json: String) -> Bool {
         var inString = false
         var escaped = false
-
-        for scalar in json.unicodeScalars {
+        let scalars = Array(json.unicodeScalars)
+        var i = 0
+        while i < scalars.count {
+            let s = scalars[i]
             if escaped {
                 escaped = false
+                i += 1
                 continue
             }
-            if scalar == "\\" {
-                if inString {
-                    escaped = true
-                }
+            if s == "\\" {
+                if inString { escaped = true }
+                i += 1
                 continue
             }
-            if scalar == "\"" {
+            if s == "\"" {
                 inString.toggle()
+                i += 1
                 continue
             }
             if inString {
+                i += 1
                 continue
             }
-            if scalar == "{" {
-                depth += 1
-            } else if scalar == "}" {
-                depth -= 1
-                if depth == 0 {
+            if s == "," {
+                var j = i + 1
+                while j < scalars.count
+                    && CharacterSet.whitespacesAndNewlines.contains(scalars[j]) {
+                    j += 1
+                }
+                if j < scalars.count && (scalars[j] == "}" || scalars[j] == "]") {
                     return true
                 }
             }
+            i += 1
         }
         return false
     }
 
-    public static func decode(fromArgumentsJSON json: String) throws -> DesignChangeSet {
-        guard json.data(using: .utf8) != nil else {
-            throw DesignChangeSetDecodeError.invalidArgumentsUTF8
+    private static func removeTrailingCommas(_ json: String) -> String {
+        let scalars = Array(json.unicodeScalars)
+        var keep = [Bool](repeating: true, count: scalars.count)
+        var inString = false
+        var escaped = false
+        var i = 0
+        while i < scalars.count {
+            let s = scalars[i]
+            if escaped {
+                escaped = false
+                i += 1
+                continue
+            }
+            if s == "\\" {
+                if inString { escaped = true }
+                i += 1
+                continue
+            }
+            if s == "\"" {
+                inString.toggle()
+                i += 1
+                continue
+            }
+            if inString {
+                i += 1
+                continue
+            }
+            if s == "," {
+                var j = i + 1
+                while j < scalars.count
+                    && CharacterSet.whitespacesAndNewlines.contains(scalars[j]) {
+                    j += 1
+                }
+                if j < scalars.count && (scalars[j] == "}" || scalars[j] == "]") {
+                    keep[i] = false
+                }
+            }
+            i += 1
         }
-
-        guard let parseResult = AIToolArgumentsJSONRepair.parse(json) else {
-            AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
-            throw DesignChangeSetDecodeError.invalidJSONObject(
-                AIToolArgumentsJSONRepair.failureHint(json)
-            )
+        var result = String.UnicodeScalarView()
+        result.reserveCapacity(scalars.count)
+        for (idx, s) in scalars.enumerated() {
+            if keep[idx] { result.append(s) }
         }
-        if parseResult.disposition == .recovered {
-            let repairs = parseResult.appliedRepairs
-                .map(\.rawValue)
-                .joined(separator: ",")
-            AIExchangeConsoleLog.logToolDecodeFailure(
-                toolName: "propose_design_document",
-                detail: "recovered: \(repairs)"
-            )
-        }
-
-        guard let repaired = AIJSONUUIDRepair.repair(parseResult.object) as? [String: Any] else {
-            AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
-            throw DesignChangeSetDecodeError.invalidJSONObject(
-                AIToolArgumentsJSONRepair.failureHint(json)
-            )
-        }
-
-        if repaired["document"] is String {
-            AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
-            throw DesignChangeSetDecodeError.documentStillStringAfterRepair
-        }
-
-        guard let repairedData = try? JSONSerialization.data(withJSONObject: repaired) else {
-            AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
-            throw DesignChangeSetDecodeError.invalidJSONObject(
-                AIToolArgumentsJSONRepair.failureHint(json)
-            )
-        }
-
-        do {
-            return try JSONDecoder().decode(DesignChangeSet.self, from: repairedData)
-        } catch {
-            AIToolArgumentsJSONRepair.dumpFailedArguments(json, label: "design")
-            throw DesignChangeSetDecodeError.decoding(formatDecodingError(error))
-        }
+        return String(result)
     }
+
+    // MARK: - Formatting helpers (kept for compatibility)
 
     static func formatDecodingError(_ error: Error) -> String {
         guard let decodingError = error as? DecodingError else {
