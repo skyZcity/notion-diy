@@ -171,12 +171,15 @@ public enum DesignChangeSetDecoding {
         // Try strict schema validation first
         let strictSchemaDiagnostics = DesignIRSchema.validateJSONObject(object)
         let hasSchemaErrors = strictSchemaDiagnostics.contains { $0.severity == .error }
+        var strictDecodeDiagnostic: DesignDecodeDiagnostic?
 
         if !hasSchemaErrors {
-            // Try strict typed decode
-            if let data = try? JSONSerialization.data(withJSONObject: object),
-               let ir = try? JSONDecoder().decode(DesignIR.self, from: data) {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: object)
+                let ir = try JSONDecoder().decode(DesignIR.self, from: data)
                 return DesignIRCompiler.compile(ir, diagnostics: syntaxDiagnostics)
+            } catch {
+                strictDecodeDiagnostic = typedDecodeDiagnostic(error)
             }
         }
 
@@ -188,20 +191,70 @@ public enum DesignChangeSetDecoding {
 
         let normalizedSchemaDiagnostics = DesignIRSchema.validateJSONObject(normalized)
         let hasNormalizedErrors = normalizedSchemaDiagnostics.contains { $0.severity == .error }
+        var normalizedDecodeDiagnostic: DesignDecodeDiagnostic?
 
         if !hasNormalizedErrors {
-            if let data = try? JSONSerialization.data(withJSONObject: normalized),
-               let ir = try? JSONDecoder().decode(DesignIR.self, from: data) {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: normalized)
+                let ir = try JSONDecoder().decode(DesignIR.self, from: data)
                 return DesignIRCompiler.compile(ir, diagnostics: syntaxDiagnostics + normalizations)
+            } catch {
+                normalizedDecodeDiagnostic = typedDecodeDiagnostic(error)
             }
         }
 
-        // Reject with strict schema errors
-        let allDiagnostics = syntaxDiagnostics + strictSchemaDiagnostics
+        let allDiagnostics: [DesignDecodeDiagnostic]
+        if let normalizedDecodeDiagnostic {
+            allDiagnostics = syntaxDiagnostics + normalizations + [normalizedDecodeDiagnostic]
+        } else if let strictDecodeDiagnostic, strictSchemaDiagnostics.isEmpty {
+            allDiagnostics = syntaxDiagnostics + [strictDecodeDiagnostic]
+        } else {
+            allDiagnostics = syntaxDiagnostics + strictSchemaDiagnostics
+        }
         return .rejected(
             source: .designIR,
             diagnostics: allDiagnostics.sorted { ($0.path, $0.code) < ($1.path, $1.code) }
         )
+    }
+
+    private static func typedDecodeDiagnostic(_ error: Error) -> DesignDecodeDiagnostic {
+        let path: String
+        let message: String
+
+        switch error {
+        case DecodingError.keyNotFound(let key, let context):
+            path = jsonPath(context.codingPath + [key])
+            message = "Required field could not be decoded."
+        case DecodingError.valueNotFound(_, let context):
+            path = jsonPath(context.codingPath)
+            message = "Required value could not be decoded."
+        case DecodingError.typeMismatch(_, let context):
+            path = jsonPath(context.codingPath)
+            message = "Value has an incompatible type."
+        case DecodingError.dataCorrupted(let context):
+            path = jsonPath(context.codingPath)
+            message = "Value could not be decoded."
+        default:
+            path = "$"
+            message = "Design IR could not be decoded."
+        }
+
+        return DesignDecodeDiagnostic(
+            code: "schema.decodeFailure",
+            severity: .error,
+            path: path,
+            message: message
+        )
+    }
+
+    private static func jsonPath(_ codingPath: [CodingKey]) -> String {
+        codingPath.reduce(into: "$") { path, key in
+            if let index = key.intValue {
+                path += "[\(index)]"
+            } else {
+                path += ".\(key.stringValue)"
+            }
+        }
     }
 
     // MARK: - IR Normalization

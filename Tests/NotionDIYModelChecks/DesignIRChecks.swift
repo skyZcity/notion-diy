@@ -22,6 +22,9 @@ func runDesignIRChecks() throws {
     try checkDesignIRRejectsMixedComponentArray()
     try checkDesignIRRejectsMixedVariantArray()
     try checkDesignIRRejectsNonIntegralVersion()
+    try checkDesignIRRejectsInvalidPageUUIDWithDiagnostic()
+    try checkDesignIRRejectsInvalidLinkPageUUIDWithDiagnostic()
+    try checkDesignIRRejectsResponsiveScalarWithDiagnostic()
     // Task 3: compiler checks
     try checkCompilerStrictOutcome()
     try checkCompilerDeterministicIDs()
@@ -576,6 +579,104 @@ private func checkDesignIRRejectsNonIntegralVersion() throws {
     try check(
         !diagnostics.contains { $0.code == "schema.unsupportedVersion" },
         "Non-integral version 1.5 should NOT get unsupportedVersion"
+    )
+}
+
+private func checkDesignIRRejectsInvalidPageUUIDWithDiagnostic() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "not-a-uuid",
+      "name": "Invalid page",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        {
+          "key": "screen",
+          "kind": "frame",
+          "layout": { "x": 0, "y": 0, "width": 390, "height": 844 }
+        }
+      ]
+    }
+    """
+
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Invalid IR pageID should be rejected")
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "schema.decodeFailure"
+                && $0.severity == .error
+                && $0.path == "$.pageID"
+        },
+        "Invalid IR pageID should produce a path-bearing decode diagnostic"
+    )
+    try check(outcome.metrics.errorCount >= 1, "Invalid IR pageID should increment errorCount")
+}
+
+private func checkDesignIRRejectsInvalidLinkPageUUIDWithDiagnostic() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Invalid link",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        {
+          "key": "screen",
+          "kind": "frame",
+          "layout": { "x": 0, "y": 0, "width": 390, "height": 844 },
+          "interaction": { "linkPageID": "not-a-uuid" }
+        }
+      ]
+    }
+    """
+
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Invalid IR linkPageID should be rejected")
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "schema.decodeFailure"
+                && $0.severity == .error
+                && $0.path == "$.nodes[0].interaction.linkPageID"
+        },
+        "Invalid IR linkPageID should produce a nested path-bearing diagnostic"
+    )
+    try check(outcome.metrics.errorCount >= 1, "Invalid IR linkPageID should increment errorCount")
+}
+
+private func checkDesignIRRejectsResponsiveScalarWithDiagnostic() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Invalid responsive",
+      "viewport": { "width": 390, "height": 844 },
+      "root": "screen",
+      "nodes": [
+        {
+          "key": "screen",
+          "kind": "frame",
+          "layout": { "x": 0, "y": 0, "width": 390, "height": 844 },
+          "responsive": { "compact": "bad" }
+        }
+      ]
+    }
+    """
+
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Scalar responsive override should be rejected")
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "schema.decodeFailure"
+                && $0.severity == .error
+                && $0.path == "$.nodes[0].responsive.compact"
+        },
+        "Scalar responsive override should produce a nested path-bearing diagnostic"
+    )
+    try check(
+        outcome.metrics.errorCount >= 1,
+        "Scalar responsive override should increment errorCount"
     )
 }
 
