@@ -644,10 +644,11 @@ P2 自动化、应用启动、桌面/窄窗视觉和键盘焦点验收均已通�
   避免 `JSONSerialization` 触发不可捕获异常；
 - system prompt 按同一请求策略生成，并加入包含/排除关键工具的回归检查。
 
-最终复核提交 `e89d31b` 进一步将 HTML 识别改为“否定范围优先、明确动作其次”，覆盖
-`Do not create HTML`、`不要切换到 HTML` 等同类表达；混合响应中的未声明工具不再在
-合法提案旁产生假失败。同时 rejected outcome 会完整保留 normalization/recovery/error
+最终复核提交 `e89d31b` 覆盖更多 HTML 否定表达；混合响应中的未声明工具不再在合法
+提案旁产生假失败。同时 rejected outcome 会完整保留 normalization/recovery/error
 diagnostics，使可见明细与三类计数一致；legacy 与旧 repair 入口也补有非有限数字检查。
+`0c4cd33` 随后将 HTML 意图收敛为逐分句、按最后一条明确指令决策，避免对文案/动画的
+否定误伤后续 HTML 请求，也支持 macOS 智能弯引号。
 
 Mimo CLI 的整分支复审没有执行：该操作会把仓库代码发送到外部服务，未获得安全授权；
 上述最终复审改由内部 Codex 子智能体只读完成。

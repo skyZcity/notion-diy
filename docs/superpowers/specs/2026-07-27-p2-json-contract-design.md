@@ -358,7 +358,9 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 - `c1ca995`：补齐 HTML 否定意图与入站工具白名单、token name 空白标准化，以及
   非有限数字字符串的防崩溃边界；
 - `e89d31b`：以否定范围收口 HTML 意图、修复混合 tool call 假失败，并统一 rejected
-  diagnostics 与 metrics，补齐 legacy/repair 非有限数字回归覆盖。
+  diagnostics 与 metrics，补齐 legacy/repair 非有限数字回归覆盖；
+- `0c4cd33`：按分句和最后一条明确指令解析 HTML 意图，避免跨分句否定误判并兼容
+  macOS 智能弯引号。
 
 自动化验证结果：
 
