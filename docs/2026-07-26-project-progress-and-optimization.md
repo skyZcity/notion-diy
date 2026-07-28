@@ -6,7 +6,7 @@
 
 ## 一、结论摘要
 
-NotionDIY 已经完成了相当广的本地功能闭环，但目前不适合继续横向增加功能。项目正处在“功能堆叠基本完成、需要进入稳定性与系统化收敛”的阶段。P0 稳定性问题已于 2026-07-26 完成修复和复验；P1 三段式工作区和共享表面已经落地，但仍保留桌面视觉矩阵、proposal 运行时状态、实际导出触发和块拖放验收债务，当前状态为 **Partial**。P2 JSON 契约、编译器、四态结果、语义快照、显式 HTML fallback，以及 1440×900 / 900×700 卡片视觉和键盘焦点验收均已完成，当前状态为 **Complete**。
+NotionDIY 已经完成了相当广的本地功能闭环，但目前不适合继续横向增加功能。项目正处在“功能堆叠基本完成、需要进入稳定性与系统化收敛”的阶段。P0 稳定性问题已于 2026-07-26 完成修复和复验；P1 三段式工作区和共享表面已经落地，但仍保留桌面视觉矩阵、proposal 运行时状态、实际导出触发和块拖放验收债务，当前状态为 **Partial**。P2 JSON 契约、编译器、四态结果、语义快照、受控 HTML 路由，以及 1440×900 / 900×700 卡片视觉和键盘焦点验收均已完成；独立复审发现的 token 引用、解码诊断和 HTML 工具边界问题也已修复，当前状态为 **Complete**。
 
 当前最重要的三件事：
 
@@ -520,9 +520,12 @@ AI 输出使用人类可读 key，不直接生成 UUID 和持久化 schema：
 - [x] 引入 strict / normalized / recovered / rejected 四态 outcome、diagnostics 和本地指标；
 - [x] 截断、平衡前缀、重复引用歧义、猜测层级/几何、节点类型改变和 instance 降级不再进入可应用结果；
 - [x] 为 `design-ir-strict.json` 与 `deepseek-design-args-repaired.json` 增加 golden semantic snapshot；
+- [x] token 绑定按 IR key 校验并编译为持久化 token name；重复 key 和未知 number/color 引用直接拒绝；
+- [x] typed Design IR 解码失败始终生成稳定的 `schema.decodeFailure` 路径诊断，不再出现 rejected 但错误数为 0；
 - [x] recovered 卡片显示修复计数、展开明细和“确认修复并应用”；
 - [x] rejected 卡片不显示应用按钮，只提供“重新生成结构化设计”“改用 HTML 预览”和忽略；
-- [x] 删除自动 HTML fallback 状态；HTML 仅能由 rejected 卡片的显式动作触发；
+- [x] 删除自动 HTML fallback 状态；普通结构化请求不再暴露 HTML 工具；
+- [x] HTML 仅在用户明确要求、当前页面已经是 HTML、双格式比较或 rejected 卡片显式回退时开放；
 - [x] `swift build` 与 `swift run NotionDIYModelChecks` 通过；
 - [x] 在 1440×900 与 900×700 下完成四态卡片、诊断展开、键盘焦点和旧 block/HTML 卡片布局的人工验收；
 - [x] 为共用卡片壳动作显式启用 macOS 键盘焦点，实际 Tab 链覆盖新旧卡片的全部披露和动作控件。
@@ -624,7 +627,16 @@ Scripts/check-app-launch.sh
 
 P1 仍为 Partial：桌面 1440×900 Light/Dark、AI proposal 三类运行时状态、实际导出触发和块拖放未验证。
 
-P2 自动化、应用启动、桌面/窄窗视觉和键盘焦点验收均已通过。Mimo 高强度只读复审未发现 Task 7 可执行问题；实际键盘检查发现共用卡片动作未显式进入全键盘焦点链，已由 `67fd016` 修复并复验。最终启动门禁还发现裸 SwiftPM 进程在 activation policy 已是 `.regular` 时会提前跳过置前动作，已由 `fe7fc20` 恢复为窗口挂载后异步激活，`Scripts/check-app-launch.sh` 从失败转为通过。
+P2 自动化、应用启动、桌面/窄窗视觉和键盘焦点验收均已通过。实际键盘检查发现共用卡片动作未显式进入全键盘焦点链，已由 `67fd016` 修复并复验。最终启动门禁还发现裸 SwiftPM 进程在 activation policy 已是 `.regular` 时会提前跳过置前动作，已由 `fe7fc20` 恢复为窗口挂载后异步激活，`Scripts/check-app-launch.sh` 从失败转为通过。
+
+最终独立代码复审另发现 3 个重要问题，均已按先失败、后修复的聚焦检查收口：
+
+- `b9ee8b6`：修复 IR token key 与持久化 token name 的绑定错位，并拒绝重复/未知 token 引用；
+- `947a1e5`：为顶层和嵌套 typed decode 失败补齐稳定 JSONPath diagnostics；
+- `5237b6f`：集中管理 AI 设计请求模式，普通结构化请求不再暴露或提示 HTML 工具。
+
+Mimo CLI 的整分支复审没有执行：该操作会把仓库代码发送到外部服务，未获得安全授权；
+上述最终复审改由内部 Codex 子智能体只读完成。
 
 ## 十一、建议的下一步决策
 

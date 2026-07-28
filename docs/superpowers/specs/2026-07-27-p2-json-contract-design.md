@@ -248,6 +248,14 @@ rejected 状态提供两个明确动作：
 系统不得在 JSON 失败后自动请求或应用 HTML。用户点击应用之前，任何解析结果都不得
 写入项目数据。
 
+普通结构化设计请求也不得把 HTML 作为“JSON 不实用时”的隐式出口。HTML 工具只在
+以下模式开放：
+
+- 用户明确要求 HTML 预览；
+- 当前页面已经使用 HTML；
+- 用户主动进入 JSON / HTML 双格式比较；
+- 用户在 rejected 卡片上主动选择“改用 HTML 预览”。
+
 ## 10. 本地指标
 
 模型检查基于 fixtures 汇总：
@@ -323,6 +331,7 @@ rejected 状态提供两个明确动作：
 - 旧完整 DesignDocument 样本按声明的兼容边界继续工作。
 - 关键 fixtures 的节点树、文字、几何、引用和渲染结果稳定。
 - HTML fallback 只能由用户主动选择。
+- 普通结构化请求不暴露 HTML 工具，也不提示模型在 JSON 困难时自行切换 HTML。
 
 ## 14. 实施证据
 
@@ -342,7 +351,10 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 - `10f0643`、`4b071ac`、`24b6a94`：四态卡片、诊断展开、拒绝态动作与布局修正；
 - `16f38de`：清理仍要求模型生成 `DesignDocument` 的旧产品文案；
 - `67fd016`：让新旧提案卡片的全部动作进入 macOS 全键盘焦点链；
-- `fe7fc20`：恢复裸 SwiftPM 应用在窗口挂载后的异步前台激活。
+- `fe7fc20`：恢复裸 SwiftPM 应用在窗口挂载后的异步前台激活；
+- `b9ee8b6`：按 IR token key 校验绑定并编译为持久化 token name，拒绝重复和未知引用；
+- `947a1e5`：为 typed Design IR 解码失败生成稳定的 `schema.decodeFailure` 路径诊断；
+- `5237b6f`：集中管理 AI 设计请求模式，阻止普通结构化请求隐式切换 HTML。
 
 自动化验证结果：
 
@@ -354,7 +366,11 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
   - `deepseek-design-args-repaired.semantic.json`；
 - 禁止行为检索确认：设计解码不调用截断/平衡前缀修复；
   `pendingHTMLFallbackPrompt` 不存在；`requestHTMLDesignFallback` 仅由 rejected 卡片显式
-  HTML 动作路径调用。
+  HTML 动作路径调用；普通结构化模式的工具清单不包含 `propose_design_html`。
+
+独立复审覆盖 token 引用、typed decode 错误路径和 AI 工具路由。复审发现的 3 个重要
+问题均增加聚焦模型检查并修复；Mimo CLI 整分支复审因外部代码传输未获授权而未执行，
+最终使用内部 Codex 子智能体完成只读审查。
 
 界面验收结果：
 
