@@ -9,6 +9,11 @@ public enum AIDesignRequestMode: Equatable, Sendable {
 }
 
 public enum AIDesignRequestPolicy {
+    private enum HTMLIntent {
+        case request
+        case reject
+    }
+
     public static func mode(
         userText: String,
         pageDesignKind: PageDesignKind,
@@ -17,11 +22,13 @@ public enum AIDesignRequestPolicy {
         if dualDesignCompare {
             return .dualComparison
         }
-        if explicitlyRejectsHTML(userText) {
+        switch htmlIntent(userText) {
+        case .reject:
             return .standard
-        }
-        if explicitlyRequestsHTML(userText) {
+        case .request:
             return .explicitHTML
+        case nil:
+            break
         }
         if pageDesignKind == .html {
             return .existingHTML
@@ -85,11 +92,10 @@ public enum AIDesignRequestPolicy {
     }
 
     public static func explicitlyRequestsHTML(_ userText: String) -> Bool {
-        let (spaced, compact) = normalizedText(userText)
-        guard !containsHTMLNegation(spaced: spaced, compact: compact) else {
-            return false
-        }
+        htmlIntent(userText) == .request
+    }
 
+    private static func containsHTMLRequest(spaced: String, compact: String) -> Bool {
         let englishPatterns = [
             #"\b(?:use|using|generate|create|build|make|want|need|prefer|choose)\s+(?:an?\s+)?html(?:/css)?\b"#,
             #"\b(?:switch|convert)\s+to\s+(?:an?\s+)?html(?:/css)?\b"#,
@@ -118,18 +124,31 @@ public enum AIDesignRequestPolicy {
         return chineseActions.contains(where: compact.contains)
     }
 
-    private static func explicitlyRejectsHTML(_ userText: String) -> Bool {
-        let (spaced, compact) = normalizedText(userText)
-        return containsHTMLNegation(spaced: spaced, compact: compact)
-    }
-
     private static func normalizedText(_ userText: String) -> (spaced: String, compact: String) {
         let spaced = userText
+            .replacingOccurrences(of: "’", with: "'")
             .lowercased()
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         return (spaced, spaced.filter { !$0.isWhitespace })
+    }
+
+    private static func htmlIntent(_ userText: String) -> HTMLIntent? {
+        let separators = CharacterSet(charactersIn: ",，。;；!?！？\n")
+        let clauses = userText.components(separatedBy: separators)
+        var resolvedIntent: HTMLIntent?
+
+        for clause in clauses {
+            let (spaced, compact) = normalizedText(clause)
+            guard spaced.contains("html") else { continue }
+            if containsHTMLNegation(spaced: spaced, compact: compact) {
+                resolvedIntent = .reject
+            } else if containsHTMLRequest(spaced: spaced, compact: compact) {
+                resolvedIntent = .request
+            }
+        }
+        return resolvedIntent
     }
 
     private static func containsHTMLNegation(spaced: String, compact: String) -> Bool {
@@ -141,13 +160,26 @@ public enum AIDesignRequestPolicy {
             return true
         }
 
-        guard let htmlRange = compact.range(of: "html") else { return false }
-        let prefix = compact[..<htmlRange.lowerBound]
-        let nearbyPrefix = String(prefix.suffix(12))
-        return nearbyPrefix.contains("不")
-            || nearbyPrefix.contains("别")
-            || nearbyPrefix.contains("无需")
-            || nearbyPrefix.contains("避免")
+        if compact.contains("无需html")
+            || compact.contains("避免html")
+            || compact.contains("不要html")
+        {
+            return true
+        }
+
+        let prefixes = ["不要", "别", "不"]
+        let modifiers = ["", "再", "继续", "再继续"]
+        let actions = [
+            "用", "使用", "生成", "创建", "制作",
+            "切换到", "转换为", "转成", "做", "要", "需要",
+        ]
+        return prefixes.contains { prefix in
+            modifiers.contains { modifier in
+                actions.contains { action in
+                    compact.contains("\(prefix)\(modifier)\(action)html")
+                }
+            }
+        }
     }
 
     private static func matches(_ pattern: String, in text: String) -> Bool {

@@ -127,6 +127,7 @@ private func checkAIDesignRequestToolPolicy() throws {
         "Do not use HTML",
         "Do not create HTML",
         "Don't build HTML",
+        "Don’t build HTML",
         "Don't create an HTML preview",
         "不要用 HTML",
         "请不要生成 HTML",
@@ -142,6 +143,29 @@ private func checkAIDesignRequestToolPolicy() throws {
             "Negated HTML request must not be reversed: \(text)"
         )
     }
+
+    for text in [
+        "不要改文案，请用 HTML 重做",
+        "不需要动画，请用 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .explicitHTML,
+            "Negation in another clause must not suppress an HTML request: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.mode(
+            userText: "HTML 当前已使用，但不要再用 HTML",
+            pageDesignKind: .html,
+            dualDesignCompare: false
+        ) == .standard,
+        "The last explicit HTML instruction should control conflicting clauses"
+    )
 
     try check(
         AIDesignRequestPolicy.allows(
