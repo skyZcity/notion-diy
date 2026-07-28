@@ -28,12 +28,13 @@ private final class AppActivationNSView: NSView {
 
         Self.hasActivated = true
 
-        guard NSApp.activationPolicy() != .regular else {
-            return
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
         }
 
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        hostWindow.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak hostWindow] in
+            NSApp.activate(ignoringOtherApps: true)
+            hostWindow?.makeKeyAndOrderFront(nil)
+        }
     }
 }
