@@ -25,6 +25,11 @@ func runDesignIRChecks() throws {
     // Task 3: compiler checks
     try checkCompilerStrictOutcome()
     try checkCompilerDeterministicIDs()
+    try checkCompilerResolvesNumberTokenBindingByKey()
+    try checkCompilerResolvesColorTokenReferenceByKey()
+    try checkCompilerRejectsDuplicateNumberTokenKey()
+    try checkCompilerRejectsUnknownNumberTokenBinding()
+    try checkCompilerRejectsUnknownColorTokenReference()
     // Task 3: graph validation checks
     try checkCompilerRejectsDuplicateKey()
     try checkCompilerRejectsUnknownRoot()
@@ -613,6 +618,149 @@ private func checkCompilerDeterministicIDs() throws {
     try check(
         cs1.document.root.children.first?.id == cs2.document.root.children.first?.id,
         "Child node IDs must be deterministic"
+    )
+}
+
+private func checkCompilerResolvesNumberTokenBindingByKey() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Token binding",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                numberBindings: DesignIRNumberBindings(width: "space-sm")
+            )
+        ],
+        numberTokens: [
+            DesignIRNumberToken(key: "space-sm", name: "space.sm", value: 8)
+        ]
+    )
+
+    let outcome = DesignIRCompiler.compile(ir)
+    guard let document = outcome.changeSet?.document else {
+        throw CheckFailure(description: "Number token binding by key should compile")
+    }
+    try check(
+        document.root.widthToken == "$space.sm",
+        "Compiled number binding should persist the resolver token name"
+    )
+    try check(
+        DesignTokenResolver.resolvedDocument(document).root.width == 8,
+        "Number token key should resolve to the token value when key and name differ"
+    )
+}
+
+private func checkCompilerResolvesColorTokenReferenceByKey() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Color token",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                style: DesignIRStyle(fill: "$surface")
+            )
+        ],
+        colorTokens: [
+            DesignIRColorToken(key: "surface", name: "color.surface", color: "#112233")
+        ]
+    )
+
+    let outcome = DesignIRCompiler.compile(ir)
+    guard let document = outcome.changeSet?.document else {
+        throw CheckFailure(description: "Color token reference by key should compile")
+    }
+    try check(
+        document.root.fill == "$color.surface",
+        "Compiled color reference should persist the resolver token name"
+    )
+    try check(
+        DesignTokenResolver.resolvedDocument(document).root.fill == "#112233",
+        "Color token key should resolve to the token color when key and name differ"
+    )
+}
+
+private func checkCompilerRejectsDuplicateNumberTokenKey() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Duplicate tokens",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844)
+            )
+        ],
+        numberTokens: [
+            DesignIRNumberToken(key: "space", name: "space.sm", value: 8),
+            DesignIRNumberToken(key: "space", name: "space.lg", value: 24)
+        ]
+    )
+
+    try assertRejected(
+        DesignIRCompiler.compile(ir),
+        code: "graph.duplicateKey",
+        label: "Duplicate number token key"
+    )
+}
+
+private func checkCompilerRejectsUnknownNumberTokenBinding() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Unknown number token",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                numberBindings: DesignIRNumberBindings(width: "missing")
+            )
+        ]
+    )
+
+    try assertRejected(
+        DesignIRCompiler.compile(ir),
+        code: "graph.unknownNumberToken",
+        label: "Unknown number token binding"
+    )
+}
+
+private func checkCompilerRejectsUnknownColorTokenReference() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Unknown color token",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                style: DesignIRStyle(fill: "$missing")
+            )
+        ]
+    )
+
+    try assertRejected(
+        DesignIRCompiler.compile(ir),
+        code: "graph.unknownColorToken",
+        label: "Unknown color token reference"
     )
 }
 

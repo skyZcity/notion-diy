@@ -135,6 +135,79 @@ public enum DesignIRCompiler {
             }
         }
 
+        // Build token indexes and reject ambiguous references before assigning IDs.
+        var colorTokenIndex: [String: Int] = [:]
+        for (i, token) in ir.colorTokens.enumerated() {
+            let key = token.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if key.isEmpty || colorTokenIndex[key] != nil {
+                errors.append(diagnostic(
+                    "graph.duplicateKey",
+                    "$.colorTokens[\(i)].key",
+                    key.isEmpty ? "Color token key is empty." : "Duplicate color token key: \(key)."
+                ))
+            } else {
+                colorTokenIndex[key] = i
+            }
+        }
+
+        var numberTokenIndex: [String: Int] = [:]
+        for (i, token) in ir.numberTokens.enumerated() {
+            let key = token.key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if key.isEmpty || numberTokenIndex[key] != nil {
+                errors.append(diagnostic(
+                    "graph.duplicateKey",
+                    "$.numberTokens[\(i)].key",
+                    key.isEmpty ? "Number token key is empty." : "Duplicate number token key: \(key)."
+                ))
+            } else {
+                numberTokenIndex[key] = i
+            }
+        }
+
+        guard errors.isEmpty else { return errors }
+
+        for (nodeIndex, node) in ir.nodes.enumerated() {
+            if let bindings = node.numberBindings {
+                let references: [(String, String?)] = [
+                    ("x", bindings.x),
+                    ("y", bindings.y),
+                    ("width", bindings.width),
+                    ("height", bindings.height),
+                    ("fontSize", bindings.fontSize),
+                    ("cornerRadius", bindings.cornerRadius),
+                ]
+                for (field, reference) in references {
+                    guard let key = tokenReferenceKey(reference) else { continue }
+                    if numberTokenIndex[key] == nil {
+                        errors.append(diagnostic(
+                            "graph.unknownNumberToken",
+                            "$.nodes[\(nodeIndex)].numberBindings.\(field)",
+                            "Number token key '\(key)' was not found."
+                        ))
+                    }
+                }
+            }
+
+            if let style = node.style {
+                let references: [(String, String?)] = [
+                    ("fill", style.fill),
+                    ("hoverFill", style.hoverFill),
+                    ("pressFill", style.pressFill),
+                    ("stroke", style.stroke),
+                ]
+                for (field, reference) in references {
+                    guard let key = colorTokenReferenceKey(reference) else { continue }
+                    if colorTokenIndex[key] == nil {
+                        errors.append(diagnostic(
+                            "graph.unknownColorToken",
+                            "$.nodes[\(nodeIndex)].style.\(field)",
+                            "Color token key '\(key)' was not found."
+                        ))
+                    }
+                }
+            }
+        }
+
         guard errors.isEmpty else { return errors }
 
         // Check root exists and is a frame
@@ -448,20 +521,44 @@ public enum DesignIRCompiler {
         // Compile color tokens
         let compiledColorTokens = ir.colorTokens.map { token in
             DesignToken(
-                id: identifier(pageID: ir.pageID, category: "color-token", key: token.key),
+                id: identifier(
+                    pageID: ir.pageID,
+                    category: "color-token",
+                    key: token.key.trimmingCharacters(in: .whitespacesAndNewlines)
+                ),
                 name: token.name,
                 color: token.color
             )
         }
+        let colorTokenNamesByKey = Dictionary(
+            uniqueKeysWithValues: ir.colorTokens.map {
+                (
+                    $0.key.trimmingCharacters(in: .whitespacesAndNewlines),
+                    $0.name
+                )
+            }
+        )
 
         // Compile number tokens
         let compiledNumberTokens = ir.numberTokens.map { token in
             DesignNumberToken(
-                id: identifier(pageID: ir.pageID, category: "number-token", key: token.key),
+                id: identifier(
+                    pageID: ir.pageID,
+                    category: "number-token",
+                    key: token.key.trimmingCharacters(in: .whitespacesAndNewlines)
+                ),
                 name: token.name,
                 value: token.value
             )
         }
+        let numberTokenNamesByKey = Dictionary(
+            uniqueKeysWithValues: ir.numberTokens.map {
+                (
+                    $0.key.trimmingCharacters(in: .whitespacesAndNewlines),
+                    $0.name
+                )
+            }
+        )
 
         // Compile components
         var compiledComponents: [DesignComponent] = []
@@ -477,6 +574,8 @@ public enum DesignIRCompiler {
                 nodeIndex: nodeIndex,
                 componentDict: componentDict,
                 pageID: ir.pageID,
+                colorTokenNamesByKey: colorTokenNamesByKey,
+                numberTokenNamesByKey: numberTokenNamesByKey,
                 nodeCount: &nodeCount
             )
             valueErrors.append(contentsOf: rootErrors)
@@ -494,6 +593,8 @@ public enum DesignIRCompiler {
                     nodeIndex: nodeIndex,
                     componentDict: componentDict,
                     pageID: ir.pageID,
+                    colorTokenNamesByKey: colorTokenNamesByKey,
+                    numberTokenNamesByKey: numberTokenNamesByKey,
                     nodeCount: &nodeCount
                 )
                 valueErrors.append(contentsOf: variantErrors)
@@ -523,6 +624,8 @@ public enum DesignIRCompiler {
             nodeIndex: nodeIndex,
             componentDict: componentDict,
             pageID: ir.pageID,
+            colorTokenNamesByKey: colorTokenNamesByKey,
+            numberTokenNamesByKey: numberTokenNamesByKey,
             nodeCount: &nodeCount
         )
         valueErrors.append(contentsOf: rootErrors)
@@ -561,6 +664,8 @@ public enum DesignIRCompiler {
         nodeIndex: [String: DesignIRNode],
         componentDict: [String: DesignIRComponent],
         pageID: UUID,
+        colorTokenNamesByKey: [String: String],
+        numberTokenNamesByKey: [String: String],
         nodeCount: inout Int,
         visitingKeys: Set<String> = []
     ) -> (DesignNode, [DesignDecodeDiagnostic]) {
@@ -598,13 +703,31 @@ public enum DesignIRCompiler {
             errors.append(diagnostic("value.invalidInstancePayload", "$.nodes[\(key)]", "Non-instance node '\(key)' must not carry an instance reference."))
         }
 
-        // Number bindings: prefix bare token keys with $
-        let xToken = prefixTokenReference(irNode.numberBindings?.x)
-        let yToken = prefixTokenReference(irNode.numberBindings?.y)
-        let widthToken = prefixTokenReference(irNode.numberBindings?.width)
-        let heightToken = prefixTokenReference(irNode.numberBindings?.height)
-        let fontSizeToken = prefixTokenReference(irNode.numberBindings?.fontSize)
-        let cornerRadiusToken = prefixTokenReference(irNode.numberBindings?.cornerRadius)
+        // IR references use keys; persisted DesignDocument references use token names.
+        let xToken = persistedTokenReference(
+            irNode.numberBindings?.x,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
+        let yToken = persistedTokenReference(
+            irNode.numberBindings?.y,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
+        let widthToken = persistedTokenReference(
+            irNode.numberBindings?.width,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
+        let heightToken = persistedTokenReference(
+            irNode.numberBindings?.height,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
+        let fontSizeToken = persistedTokenReference(
+            irNode.numberBindings?.fontSize,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
+        let cornerRadiusToken = persistedTokenReference(
+            irNode.numberBindings?.cornerRadius,
+            tokenNamesByKey: numberTokenNamesByKey
+        )
 
         // Map kind
         let nodeType: DesignNodeType
@@ -650,6 +773,8 @@ public enum DesignIRCompiler {
                     nodeIndex: nodeIndex,
                     componentDict: componentDict,
                     pageID: pageID,
+                    colorTokenNamesByKey: colorTokenNamesByKey,
+                    numberTokenNamesByKey: numberTokenNamesByKey,
                     nodeCount: &nodeCount,
                     visitingKeys: nextVisiting
                 )
@@ -671,12 +796,24 @@ public enum DesignIRCompiler {
             fontWeight: irNode.typography?.fontWeight,
             textAlign: irNode.typography?.textAlign,
             fontFamily: irNode.typography?.fontFamily,
-            fill: irNode.style?.fill,
-            hoverFill: irNode.style?.hoverFill,
-            pressFill: irNode.style?.pressFill,
+            fill: persistedColorReference(
+                irNode.style?.fill,
+                tokenNamesByKey: colorTokenNamesByKey
+            ),
+            hoverFill: persistedColorReference(
+                irNode.style?.hoverFill,
+                tokenNamesByKey: colorTokenNamesByKey
+            ),
+            pressFill: persistedColorReference(
+                irNode.style?.pressFill,
+                tokenNamesByKey: colorTokenNamesByKey
+            ),
             transitionMs: irNode.style?.transitionMs,
             opacity: irNode.style?.opacity,
-            stroke: irNode.style?.stroke,
+            stroke: persistedColorReference(
+                irNode.style?.stroke,
+                tokenNamesByKey: colorTokenNamesByKey
+            ),
             strokeWidth: irNode.style?.strokeWidth,
             cornerRadius: irNode.style?.cornerRadius,
             linkURL: irNode.interaction?.linkURL,
@@ -696,13 +833,41 @@ public enum DesignIRCompiler {
         return (node, errors)
     }
 
-    private static func prefixTokenReference(_ value: String?) -> String? {
+    private static func tokenReferenceKey(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
             return nil
         }
-        if value.hasPrefix("$") {
-            return value
-        }
-        return "$\(value)"
+        return value.hasPrefix("$") ? String(value.dropFirst()) : value
+    }
+
+    private static func colorTokenReferenceKey(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.hasPrefix("$"),
+              value.count > 1
+        else { return nil }
+        return String(value.dropFirst())
+    }
+
+    private static func persistedTokenReference(
+        _ value: String?,
+        tokenNamesByKey: [String: String]
+    ) -> String? {
+        guard let key = tokenReferenceKey(value),
+              let name = tokenNamesByKey[key]
+        else { return nil }
+        return "$\(name)"
+    }
+
+    private static func persistedColorReference(
+        _ value: String?,
+        tokenNamesByKey: [String: String]
+    ) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !value.isEmpty
+        else { return nil }
+        guard let key = colorTokenReferenceKey(value),
+              let name = tokenNamesByKey[key]
+        else { return value }
+        return "$\(name)"
     }
 }
