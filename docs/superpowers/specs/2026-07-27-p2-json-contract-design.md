@@ -356,7 +356,9 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 - `947a1e5`：为 typed Design IR 解码失败生成稳定的 `schema.decodeFailure` 路径诊断；
 - `5237b6f`：集中管理 AI 设计请求模式，阻止普通结构化请求隐式切换 HTML；
 - `c1ca995`：补齐 HTML 否定意图与入站工具白名单、token name 空白标准化，以及
-  非有限数字字符串的防崩溃边界。
+  非有限数字字符串的防崩溃边界；
+- `e89d31b`：以否定范围收口 HTML 意图、修复混合 tool call 假失败，并统一 rejected
+  diagnostics 与 metrics，补齐 legacy/repair 非有限数字回归覆盖。
 
 自动化验证结果：
 
