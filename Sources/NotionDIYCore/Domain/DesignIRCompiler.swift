@@ -19,17 +19,18 @@ public enum DesignIRCompiler {
 
         let graphErrors = validateGraph(ir)
         if !errors.isEmpty || !graphErrors.isEmpty {
-            let allErrors = (errors + graphErrors).sorted { ($0.path, $0.code) < ($1.path, $1.code) }
+            let allDiagnostics = (errors + graphErrors + warnings + infos)
+                .sorted { ($0.path, $0.code) < ($1.path, $1.code) }
             return DesignDecodeOutcome(
                 source: .designIR,
                 disposition: .rejected,
                 changeSet: nil,
-                diagnostics: allErrors,
+                diagnostics: allDiagnostics,
                 metrics: DesignDecodeMetrics(
                     nodeCount: 0,
-                    normalizationCount: infos.count,
-                    recoveryCount: warnings.count,
-                    errorCount: allErrors.count
+                    normalizationCount: allDiagnostics.filter { $0.severity == .info }.count,
+                    recoveryCount: allDiagnostics.filter { $0.severity == .warning }.count,
+                    errorCount: allDiagnostics.filter { $0.severity == .error }.count
                 )
             )
         }
@@ -54,17 +55,18 @@ public enum DesignIRCompiler {
                 )
             )
         case .failure(let compileErrors):
-            let allErrors = (errors + compileErrors).sorted { ($0.path, $0.code) < ($1.path, $1.code) }
+            let allDiagnostics = (errors + compileErrors + warnings + infos)
+                .sorted { ($0.path, $0.code) < ($1.path, $1.code) }
             return DesignDecodeOutcome(
                 source: .designIR,
                 disposition: .rejected,
                 changeSet: nil,
-                diagnostics: allErrors,
+                diagnostics: allDiagnostics,
                 metrics: DesignDecodeMetrics(
                     nodeCount: 0,
-                    normalizationCount: infos.count,
-                    recoveryCount: warnings.count,
-                    errorCount: allErrors.count
+                    normalizationCount: allDiagnostics.filter { $0.severity == .info }.count,
+                    recoveryCount: allDiagnostics.filter { $0.severity == .warning }.count,
+                    errorCount: allDiagnostics.filter { $0.severity == .error }.count
                 )
             )
         }

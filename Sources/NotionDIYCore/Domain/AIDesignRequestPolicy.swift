@@ -90,48 +90,32 @@ public enum AIDesignRequestPolicy {
             return false
         }
 
-        let englishInstructions = [
-            "use html",
-            "using html",
-            "switch to html",
-            "convert to html",
-            "generate html",
-            "generate an html",
-            "create html",
-            "create an html",
-            "build html",
-            "build an html",
-            "make html",
-            "make an html",
-            "want html",
-            "want an html",
-            "give me html",
-            "give me an html",
-            "html preview please",
-            "html version please",
-            "html mockup please",
-            "html/css",
-            "html css",
+        let englishPatterns = [
+            #"\b(?:use|using|generate|create|build|make|want|need|prefer|choose)\s+(?:an?\s+)?html(?:/css)?\b"#,
+            #"\b(?:switch|convert)\s+to\s+(?:an?\s+)?html(?:/css)?\b"#,
+            #"\b(?:give|show)\s+me\s+(?:an?\s+)?html(?:/css)?\b"#,
+            #"\bhtml(?:/css|\s+css)?\s+(?:preview|version|mockup)\s+please\b"#,
         ]
-        if englishInstructions.contains(where: spaced.contains) {
+        if englishPatterns.contains(where: { matches($0, in: spaced) }) {
             return true
         }
 
-        let chineseInstructions = [
+        guard compact.contains("html") else { return false }
+        let chineseActions = [
             "用html",
+            "改用html",
             "切换到html",
             "转换为html",
             "转成html",
+            "改成html",
             "生成html",
             "创建html",
             "制作html",
             "给我一个html",
             "给我html",
             "要html",
-            "html预览",
-            "html版本",
         ]
-        return chineseInstructions.contains(where: compact.contains)
+        return chineseActions.contains(where: compact.contains)
     }
 
     private static func explicitlyRejectsHTML(_ userText: String) -> Bool {
@@ -149,32 +133,25 @@ public enum AIDesignRequestPolicy {
     }
 
     private static func containsHTMLNegation(spaced: String, compact: String) -> Bool {
-        let englishNegations = [
-            "do not use html",
-            "don't use html",
-            "dont use html",
-            "do not generate html",
-            "don't generate html",
-            "do not create an html",
-            "don't create an html",
-            "without html",
-            "avoid html",
-            "no html",
-            "not html",
+        let englishPatterns = [
+            #"\b(?:do\s+not|don't|dont|never)\s+(?:[a-z]+\s+){0,3}html(?:/css)?\b"#,
+            #"\b(?:avoid|without|no|not)\s+(?:[a-z]+\s+){0,2}html(?:/css)?\b"#,
         ]
-        let chineseNegations = [
-            "不要html",
-            "不要用html",
-            "别用html",
-            "不用html",
-            "不使用html",
-            "不要生成html",
-            "别生成html",
-            "不要创建html",
-            "无需html",
-        ]
-        return englishNegations.contains(where: spaced.contains)
-            || chineseNegations.contains(where: compact.contains)
+        if englishPatterns.contains(where: { matches($0, in: spaced) }) {
+            return true
+        }
+
+        guard let htmlRange = compact.range(of: "html") else { return false }
+        let prefix = compact[..<htmlRange.lowerBound]
+        let nearbyPrefix = String(prefix.suffix(12))
+        return nearbyPrefix.contains("不")
+            || nearbyPrefix.contains("别")
+            || nearbyPrefix.contains("无需")
+            || nearbyPrefix.contains("避免")
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func structuredDesignIRGuidance(pageID: String) -> String {

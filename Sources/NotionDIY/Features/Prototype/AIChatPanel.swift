@@ -544,7 +544,6 @@ final class AIChatStore: ObservableObject {
                     toolName: call.name,
                     detail: "Ignored tool call that was not declared for this request mode."
                 )
-                lastErrorMessage = L10n.tr("ai.changeset.error.noTool")
                 continue
             }
             if call.name == AIToolDefinition.proposeBlockChangeSet.name {

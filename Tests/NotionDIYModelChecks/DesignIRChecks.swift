@@ -26,6 +26,7 @@ func runDesignIRChecks() throws {
     try checkDesignIRRejectsInvalidLinkPageUUIDWithDiagnostic()
     try checkDesignIRRejectsResponsiveScalarWithDiagnostic()
     try checkDesignIRRejectsNonFiniteNumericString()
+    try checkLegacyDesignRejectsNonFiniteNumericString()
     try checkDesignIRPreservesNormalizationWithTypedFailure()
     // Task 3: compiler checks
     try checkCompilerStrictOutcome()
@@ -37,6 +38,7 @@ func runDesignIRChecks() throws {
     try checkCompilerRejectsDuplicateColorTokenKeyAfterTrimming()
     try checkCompilerRejectsUnknownNumberTokenBinding()
     try checkCompilerRejectsUnknownColorTokenReference()
+    try checkCompilerRejectedOutcomePreservesNormalizationDiagnostics()
     // Task 3: graph validation checks
     try checkCompilerRejectsDuplicateKey()
     try checkCompilerRejectsUnknownRoot()
@@ -715,6 +717,25 @@ private func checkDesignIRRejectsNonFiniteNumericString() throws {
     }
 }
 
+private func checkLegacyDesignRejectsNonFiniteNumericString() throws {
+    let fixture = try loadFixture("design-legacy-nested-document.json")
+    let json = fixture.replacingOccurrences(
+        of: "\\\"width\\\":390",
+        with: "\\\"width\\\":\\\"1e309\\\""
+    )
+    try check(json != fixture, "Legacy non-finite fixture mutation should apply")
+
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(
+        outcome.disposition == .rejected,
+        "Legacy non-finite numeric string should reject without crashing"
+    )
+    try check(
+        outcome.metrics.errorCount >= 1,
+        "Legacy non-finite numeric string should produce an error diagnostic"
+    )
+}
+
 private func checkDesignIRPreservesNormalizationWithTypedFailure() throws {
     let json = """
     {
@@ -1005,6 +1026,47 @@ private func checkCompilerRejectsUnknownColorTokenReference() throws {
         DesignIRCompiler.compile(ir),
         code: "graph.unknownColorToken",
         label: "Unknown color token reference"
+    )
+}
+
+private func checkCompilerRejectedOutcomePreservesNormalizationDiagnostics() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Rejected normalization",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                numberBindings: DesignIRNumberBindings(width: "missing")
+            )
+        ],
+        numberTokens: [
+            DesignIRNumberToken(key: "space", name: " space.md ", value: 16)
+        ]
+    )
+
+    let outcome = DesignIRCompiler.compile(ir)
+    try check(outcome.disposition == .rejected, "Unknown token binding should reject")
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "normalize.trimmedWhitespace"
+                && $0.path == "$.numberTokens[0].name"
+        },
+        "Rejected outcome should retain token-name normalization details"
+    )
+    try check(
+        outcome.metrics.normalizationCount
+            == outcome.diagnostics.filter { $0.severity == .info }.count,
+        "Rejected normalization count should match visible info diagnostics"
+    )
+    try check(
+        outcome.metrics.errorCount
+            == outcome.diagnostics.filter { $0.severity == .error }.count,
+        "Rejected error count should match visible error diagnostics"
     )
 }
 

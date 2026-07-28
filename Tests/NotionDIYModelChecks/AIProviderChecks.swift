@@ -19,6 +19,7 @@ func runAIProviderChecks() async throws {
     checkAIJSONUUIDRepairStableMapping()
     checkAIJSONUUIDRepairAvoidsStableUUIDCollisions()
     checkAIJSONUUIDRepairNormalizesCornerRadiusObject()
+    checkAIJSONUUIDRepairRejectsNonFiniteNumbers()
     checkAIExchangeConsoleLogHonorsExplicitDisable()
     checkMockProviderStreamsFullText()
     checkMockProviderRejectsEmptyAPIKey()
@@ -98,6 +99,7 @@ private func checkAIDesignRequestToolPolicy() throws {
 
     for text in [
         "Create an HTML preview",
+        "Use an HTML preview",
         "I want an HTML preview",
         "HTML preview please",
         "请给我一个 HTML 版本",
@@ -123,9 +125,13 @@ private func checkAIDesignRequestToolPolicy() throws {
 
     for text in [
         "Do not use HTML",
+        "Do not create HTML",
+        "Don't build HTML",
         "Don't create an HTML preview",
         "不要用 HTML",
         "请不要生成 HTML",
+        "不要制作 HTML",
+        "不要切换到 HTML",
     ] {
         try check(
             AIDesignRequestPolicy.mode(
@@ -419,6 +425,26 @@ func checkAIJSONUUIDRepairNormalizesCornerRadiusObject() {
     ]
     let repaired = AIJSONUUIDRepair.repair(cornerRadiusObject) as? [String: Any]
     precondition(repaired?["cornerRadius"] as? Double == 12)
+}
+
+func checkAIJSONUUIDRepairRejectsNonFiniteNumbers() {
+    let payload: [String: Any] = [
+        "width": "nan",
+        "cornerRadius": ["topLeft": "1e309"] as [String: Any],
+    ]
+    guard let repaired = AIJSONUUIDRepair.repair(payload) as? [String: Any] else {
+        preconditionFailure("Repair should preserve a dictionary payload")
+    }
+    if let width = repaired["width"] as? Double {
+        precondition(width.isFinite, "Repair must not emit non-finite width")
+    }
+    if let cornerRadius = repaired["cornerRadius"] as? Double {
+        precondition(cornerRadius.isFinite, "Repair must not emit non-finite corner radius")
+    }
+    precondition(
+        JSONSerialization.isValidJSONObject(repaired),
+        "Repair output with non-finite numeric strings must remain valid JSON"
+    )
 }
 
 func checkAIExchangeConsoleLogHonorsExplicitDisable() {
