@@ -95,6 +95,87 @@ private func checkAIDesignRequestToolPolicy() throws {
             == ["propose_design_html"],
         "Rejected-card HTML fallback should expose only the HTML tool"
     )
+
+    for text in [
+        "Create an HTML preview",
+        "I want an HTML preview",
+        "HTML preview please",
+        "请给我一个 HTML 版本",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .explicitHTML,
+            "Explicit HTML request should be recognized: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.mode(
+            userText: "Do not use HTML; keep it editable",
+            pageDesignKind: .html,
+            dualDesignCompare: false
+        ) == .standard,
+        "Explicit HTML rejection should override the existing-page HTML preference"
+    )
+
+    for text in [
+        "Do not use HTML",
+        "Don't create an HTML preview",
+        "不要用 HTML",
+        "请不要生成 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .standard,
+            "Negated HTML request must not be reversed: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeDesignDocument.name,
+            in: .standard
+        ),
+        "Standard mode should accept its declared Design IR tool"
+    )
+    try check(
+        !AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeDesignHTML.name,
+            in: .standard
+        ),
+        "Standard mode must reject an undeclared HTML tool call"
+    )
+    try check(
+        !AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeBlockChangeSet.name,
+            in: .dualComparison
+        ),
+        "Dual mode must reject an undeclared block tool call"
+    )
+
+    let pageID = "00000000-0000-0000-0000-00000000D201"
+    let standardGuidance = AIDesignRequestPolicy.systemGuidance(
+        for: .standard,
+        pageID: pageID
+    )
+    try check(
+        !standardGuidance.contains(AIToolDefinition.proposeDesignHTML.name),
+        "Standard prompt must not advertise the HTML tool"
+    )
+    let explicitHTMLGuidance = AIDesignRequestPolicy.systemGuidance(
+        for: .explicitHTML,
+        pageID: pageID
+    )
+    try check(
+        explicitHTMLGuidance.contains("MUST call \(AIToolDefinition.proposeDesignHTML.name)"),
+        "Explicit HTML prompt should require the HTML tool"
+    )
 }
 
 func checkAIToolArgumentsDumpIsOptIn() {

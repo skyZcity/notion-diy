@@ -294,7 +294,10 @@ public enum DesignChangeSetDecoding {
         // Normalize numberTokens[].value
         if var tokens = object["numberTokens"] as? [[String: Any]] {
             for i in 0..<tokens.count {
-                if let str = tokens[i]["value"] as? String, let num = Double(str) {
+                if let str = tokens[i]["value"] as? String,
+                   let num = Double(str),
+                   num.isFinite
+                {
                     tokens[i]["value"] = num
                     diagnostics.append(DesignDecodeDiagnostic(
                         code: "normalize.numberString",
@@ -358,7 +361,10 @@ public enum DesignChangeSetDecoding {
                 if var override = responsive[key] as? [String: Any] {
                     let responsiveFields: Set<String> = ["x", "y", "width", "height", "fontSize"]
                     for field in responsiveFields.sorted() {
-                        if let str = override[field] as? String, let num = Double(str) {
+                        if let str = override[field] as? String,
+                           let num = Double(str),
+                           num.isFinite
+                        {
                             override[field] = num
                             diagnostics.append(DesignDecodeDiagnostic(
                                 code: "normalize.numberString",
@@ -385,7 +391,10 @@ public enum DesignChangeSetDecoding {
         count: inout Int
     ) {
         for field in numericFields.sorted() {
-            if let str = object[field] as? String, let num = Double(str) {
+            if let str = object[field] as? String,
+               let num = Double(str),
+               num.isFinite
+            {
                 object[field] = num
                 diagnostics.append(DesignDecodeDiagnostic(
                     code: "normalize.numberString",

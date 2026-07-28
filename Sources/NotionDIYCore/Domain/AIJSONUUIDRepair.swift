@@ -136,28 +136,31 @@ public enum AIJSONUUIDRepair {
     }
 
     private static func coercedDouble(_ value: Any?) -> Double? {
+        let candidate: Double?
         switch value {
         case let number as Double:
-            return number
+            candidate = number
         case let number as Int:
-            return Double(number)
+            candidate = Double(number)
         case let number as Float:
-            return Double(number)
+            candidate = Double(number)
         case let number as NSNumber:
             // Avoid turning bools into 0/1 unintentionally when possible — NSNumber bridges Bool too.
             let objCType = String(cString: number.objCType)
             if objCType == "B" || objCType == "c" {
                 return nil
             }
-            return number.doubleValue
+            candidate = number.doubleValue
         case let text as String:
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { return nil }
             if trimmed.hasPrefix("$") { return nil }
-            return Double(trimmed)
+            candidate = Double(trimmed)
         default:
             return nil
         }
+        guard let candidate, candidate.isFinite else { return nil }
+        return candidate
     }
 
     private static func normalizedPerCornerRadius(from dictionary: [String: Any]) -> Double? {

@@ -311,22 +311,25 @@ final class AIChatStore: ObservableObject {
         let payload: [AIChatMessage]
         let mode: AIExchangeLog.Mode
         let tools: [AIToolDefinition]?
+        let requestMode: AIDesignRequestMode?
 
         if let pageContext {
-            let requestMode = AIDesignRequestPolicy.mode(
+            let resolvedRequestMode = AIDesignRequestPolicy.mode(
                 userText: userText,
                 pageDesignKind: workspace?.selectedPageDesignKind() ?? .none,
                 dualDesignCompare: dualDesignCompare
             )
+            requestMode = resolvedRequestMode
             payload = buildToolsPayload(
                 pageContext: pageContext,
                 history: history,
                 userText: userText,
-                requestMode: requestMode
+                requestMode: resolvedRequestMode
             )
             mode = .toolsStream
-            tools = AIDesignRequestPolicy.tools(for: requestMode)
+            tools = AIDesignRequestPolicy.tools(for: resolvedRequestMode)
         } else {
+            requestMode = nil
             payload = AIChatMessageBuilder.build(
                 pageTitle: pageTitle,
                 history: history,
@@ -380,11 +383,12 @@ final class AIChatStore: ObservableObject {
                 }
 
                 let toolCalls = toolAccumulator.buildToolCalls()
-                if let pageContext, !toolCalls.isEmpty {
+                if let pageContext, let requestMode, !toolCalls.isEmpty {
                     handleToolCalls(
                         toolCalls,
                         assistantID: assistantID,
-                        pageContext: pageContext
+                        pageContext: pageContext,
+                        requestMode: requestMode
                     )
                 }
 
@@ -515,7 +519,8 @@ final class AIChatStore: ObservableObject {
     private func handleToolCalls(
         _ calls: [AIToolCall],
         assistantID: UUID,
-        pageContext: (pageID: UUID, title: String, blocks: [Block])
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        requestMode: AIDesignRequestMode
     ) {
         var blockSuccess = false
         var designSuccess = false
@@ -534,6 +539,14 @@ final class AIChatStore: ObservableObject {
         }
 
         for call in calls {
+            guard AIDesignRequestPolicy.allows(toolName: call.name, in: requestMode) else {
+                AIExchangeConsoleLog.logToolDecodeFailure(
+                    toolName: call.name,
+                    detail: "Ignored tool call that was not declared for this request mode."
+                )
+                lastErrorMessage = L10n.tr("ai.changeset.error.noTool")
+                continue
+            }
             if call.name == AIToolDefinition.proposeBlockChangeSet.name {
                 switch processBlockToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
                 case .success:
@@ -671,7 +684,8 @@ final class AIChatStore: ObservableObject {
                     handleToolCalls(
                         toolCalls,
                         assistantID: assistantID,
-                        pageContext: pageContext
+                        pageContext: pageContext,
+                        requestMode: .rejectedHTMLFallback
                     )
                 } else {
                     setAssistantError(assistantID, L10n.tr("ai.changeset.error.noTool"))
@@ -825,14 +839,6 @@ final class AIChatStore: ObservableObject {
         }
     }
 
-    private static func structuredDesignIRGuidance(pageID: String) -> String {
-        " Call propose_design_document with editable Design IR v1 for pageID \(pageID)." +
-        " node.kind must be frame, text, rect, or instance; approximate arcs/circles/pies as rect with cornerRadius." +
-        " Every node needs kind; any node with visible copy must use kind text with a text string and typography.* (fontSize, fontWeight, textAlign, fontFamily)." +
-        " Use kind instance only with instance.component matching a components[].key; optional instance.variant matches a variant key from that component's variants[].key; otherwise use frame or rect." +
-        " Use readable unique keys, flat nodes. Do not generate UUIDs or schemaVersion."
-    }
-
     private func buildToolsPayload(
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
         history: [AIChatMessage],
@@ -848,37 +854,10 @@ final class AIChatStore: ObservableObject {
         let pageIDString = pageContext.pageID.uuidString
         var system = AIChatMessageBuilder.defaultSystemPrompt
         system += " Current page title: \(pageContext.title)."
-        switch requestMode {
-        case .dualComparison:
-            system += " The user wants a side-by-side JSON vs HTML design comparison."
-            system += " You MUST call BOTH tools in this turn:"
-            system += " 1)\(Self.structuredDesignIRGuidance(pageID: pageIDString));"
-            system += " 2) propose_design_html with standalone HTML/CSS for pageID \(pageIDString) and the same visual intent."
-            system += " Keep layout, copy, and colors aligned so the previews can be compared."
-            system += " Do not call propose_block_changeset."
-            system += " Do not reply with text only — emit both tool calls."
-        case .standard:
-            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
-            system += " When the user asks to edit the design canvas,\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
-            system += " Prefer propose_design_document so the design stays editable in the inspector."
-            system += " Do not generate HTML unless the user explicitly requests an HTML preview."
-            system += " For general questions, reply with text only."
-        case .explicitHTML:
-            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
-            system += " The user explicitly requested an HTML preview."
-            system += " For design work, you MUST call propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
-            system += " Do not call propose_design_document."
-            system += " For general questions, reply with text only."
-        case .existingHTML:
-            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
-            system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
-            system += " Only if the user explicitly asks to convert back to structured JSON:\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
-            system += " For general questions, reply with text only."
-        case .rejectedHTMLFallback:
-            system += " The previous structured design was rejected."
-            system += " You MUST call propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
-            system += " Do not call propose_design_document or propose_block_changeset."
-        }
+        system += AIDesignRequestPolicy.systemGuidance(
+            for: requestMode,
+            pageID: pageIDString
+        )
         system += "\n\nPage context:\n" + built.text
         if built.truncated {
             system += "\n\n(Additional context omitted — truncated.)"

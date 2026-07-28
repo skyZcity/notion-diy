@@ -457,7 +457,10 @@ public enum LegacyDesignDocumentDecoder {
         // Normalize numberTokens[].value
         if var tokens = dict["numberTokens"] as? [[String: Any]] {
             for i in 0..<tokens.count {
-                if let str = tokens[i]["value"] as? String, let num = Double(str) {
+                if let str = tokens[i]["value"] as? String,
+                   let num = Double(str),
+                   num.isFinite
+                {
                     tokens[i]["value"] = num
                     diagnostics.append(DesignDecodeDiagnostic(
                         code: "normalize.numberString",
@@ -486,7 +489,10 @@ public enum LegacyDesignDocumentDecoder {
         let numericFields = ["x", "y", "width", "height", "fontSize", "opacity",
                              "strokeWidth", "cornerRadius", "transitionMs"]
         for field in numericFields {
-            if let str = node[field] as? String, let num = Double(str) {
+            if let str = node[field] as? String,
+               let num = Double(str),
+               num.isFinite
+            {
                 let before = str
                 node[field] = num
                 diagnostics.append(DesignDecodeDiagnostic(
@@ -546,7 +552,10 @@ public enum LegacyDesignDocumentDecoder {
                 if var override = responsive[key] as? [String: Any] {
                     let responsiveFields: Set<String> = ["x", "y", "width", "height", "fontSize"]
                     for field in responsiveFields.sorted() {
-                        if let str = override[field] as? String, let num = Double(str) {
+                        if let str = override[field] as? String,
+                           let num = Double(str),
+                           num.isFinite
+                        {
                             override[field] = num
                             diagnostics.append(DesignDecodeDiagnostic(
                                 code: "normalize.numberString",

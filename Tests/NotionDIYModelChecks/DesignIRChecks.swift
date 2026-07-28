@@ -25,12 +25,16 @@ func runDesignIRChecks() throws {
     try checkDesignIRRejectsInvalidPageUUIDWithDiagnostic()
     try checkDesignIRRejectsInvalidLinkPageUUIDWithDiagnostic()
     try checkDesignIRRejectsResponsiveScalarWithDiagnostic()
+    try checkDesignIRRejectsNonFiniteNumericString()
+    try checkDesignIRPreservesNormalizationWithTypedFailure()
     // Task 3: compiler checks
     try checkCompilerStrictOutcome()
     try checkCompilerDeterministicIDs()
     try checkCompilerResolvesNumberTokenBindingByKey()
     try checkCompilerResolvesColorTokenReferenceByKey()
+    try checkCompilerNormalizesTokenNameWhitespace()
     try checkCompilerRejectsDuplicateNumberTokenKey()
+    try checkCompilerRejectsDuplicateColorTokenKeyAfterTrimming()
     try checkCompilerRejectsUnknownNumberTokenBinding()
     try checkCompilerRejectsUnknownColorTokenReference()
     // Task 3: graph validation checks
@@ -680,6 +684,75 @@ private func checkDesignIRRejectsResponsiveScalarWithDiagnostic() throws {
     )
 }
 
+private func checkDesignIRRejectsNonFiniteNumericString() throws {
+    for value in ["nan", "inf", "-inf", "1e309"] {
+        let json = """
+        {
+          "version": 1,
+          "pageID": "00000000-0000-0000-0000-00000000D201",
+          "name": "Invalid number",
+          "viewport": { "width": 390, "height": 844 },
+          "root": "screen",
+          "nodes": [
+            {
+              "key": "screen",
+              "kind": "frame",
+              "layout": { "x": 0, "y": 0, "width": "\(value)", "height": 844 }
+            }
+          ]
+        }
+        """
+
+        let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+        try check(
+            outcome.disposition == .rejected,
+            "Non-finite numeric string \(value) should be rejected without crashing"
+        )
+        try check(
+            outcome.metrics.errorCount >= 1,
+            "Non-finite numeric string \(value) should produce an error diagnostic"
+        )
+    }
+}
+
+private func checkDesignIRPreservesNormalizationWithTypedFailure() throws {
+    let json = """
+    {
+      "version": 1,
+      "pageID": "00000000-0000-0000-0000-00000000D201",
+      "name": "Normalized then rejected",
+      "viewport": { "width": "390", "height": 844 },
+      "root": "screen",
+      "nodes": [
+        {
+          "key": "screen",
+          "kind": "frame",
+          "layout": { "x": 0, "y": 0, "width": 390, "height": 844 },
+          "interaction": { "linkPageID": "not-a-uuid" }
+        }
+      ]
+    }
+    """
+
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Typed failure after normalization should reject")
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "normalize.numberString" && $0.path == "$.viewport.width"
+        },
+        "Normalization diagnostic should be preserved before typed failure"
+    )
+    try check(
+        outcome.diagnostics.contains {
+            $0.code == "schema.decodeFailure"
+                && $0.path == "$.nodes[0].interaction.linkPageID"
+        },
+        "Typed failure path should survive the normalized decode branch"
+    )
+    try check(outcome.metrics.normalizationCount == 1, "Normalization count should be preserved")
+    try check(outcome.metrics.errorCount == 1, "Typed failure should count as one error")
+}
+
 // MARK: - Task 3: Compiler checks
 
 private func loadStrictIR() throws -> DesignIR {
@@ -790,6 +863,49 @@ private func checkCompilerResolvesColorTokenReferenceByKey() throws {
     )
 }
 
+private func checkCompilerNormalizesTokenNameWhitespace() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Trimmed token names",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844),
+                style: DesignIRStyle(fill: "$surface"),
+                numberBindings: DesignIRNumberBindings(width: "space")
+            )
+        ],
+        colorTokens: [
+            DesignIRColorToken(key: "surface", name: "color.surface ", color: "#112233")
+        ],
+        numberTokens: [
+            DesignIRNumberToken(key: "space", name: " space.md", value: 16)
+        ]
+    )
+
+    let outcome = DesignIRCompiler.compile(ir)
+    try check(
+        outcome.disposition == .normalized,
+        "Token-name whitespace should be reported as normalization"
+    )
+    try check(
+        outcome.diagnostics.filter { $0.code == "normalize.trimmedWhitespace" }.count == 2,
+        "Both token names should report whitespace normalization"
+    )
+    guard let document = outcome.changeSet?.document else {
+        throw CheckFailure(description: "Trimmed token names should compile")
+    }
+    try check(document.root.fill == "$color.surface", "Color reference should use trimmed name")
+    try check(document.root.widthToken == "$space.md", "Number reference should use trimmed name")
+    let resolved = DesignTokenResolver.resolvedDocument(document)
+    try check(resolved.root.fill == "#112233", "Trimmed color token should resolve")
+    try check(resolved.root.width == 16, "Trimmed number token should resolve")
+}
+
 private func checkCompilerRejectsDuplicateNumberTokenKey() throws {
     let ir = DesignIR(
         version: 1,
@@ -814,6 +930,33 @@ private func checkCompilerRejectsDuplicateNumberTokenKey() throws {
         DesignIRCompiler.compile(ir),
         code: "graph.duplicateKey",
         label: "Duplicate number token key"
+    )
+}
+
+private func checkCompilerRejectsDuplicateColorTokenKeyAfterTrimming() throws {
+    let ir = DesignIR(
+        version: 1,
+        pageID: UUID(uuidString: "00000000-0000-0000-0000-00000000D201")!,
+        name: "Duplicate color tokens",
+        viewport: DesignIRViewport(width: 390, height: 844),
+        root: "screen",
+        nodes: [
+            DesignIRNode(
+                key: "screen",
+                kind: .frame,
+                layout: DesignIRLayout(x: 0, y: 0, width: 390, height: 844)
+            )
+        ],
+        colorTokens: [
+            DesignIRColorToken(key: "surface", name: "color.surface", color: "#112233"),
+            DesignIRColorToken(key: " surface ", name: "color.surface.alt", color: "#445566"),
+        ]
+    )
+
+    try assertRejected(
+        DesignIRCompiler.compile(ir),
+        code: "graph.duplicateKey",
+        label: "Duplicate trimmed color token key"
     )
 }
 

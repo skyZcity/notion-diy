@@ -15,6 +15,7 @@ public enum DesignIRCompiler {
             case .info: infos.append(d)
             }
         }
+        infos.append(contentsOf: tokenNameNormalizationDiagnostics(for: ir))
 
         let graphErrors = validateGraph(ir)
         if !errors.isEmpty || !graphErrors.isEmpty {
@@ -520,13 +521,14 @@ public enum DesignIRCompiler {
 
         // Compile color tokens
         let compiledColorTokens = ir.colorTokens.map { token in
-            DesignToken(
+            let normalizedName = token.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return DesignToken(
                 id: identifier(
                     pageID: ir.pageID,
                     category: "color-token",
                     key: token.key.trimmingCharacters(in: .whitespacesAndNewlines)
                 ),
-                name: token.name,
+                name: normalizedName,
                 color: token.color
             )
         }
@@ -534,20 +536,21 @@ public enum DesignIRCompiler {
             uniqueKeysWithValues: ir.colorTokens.map {
                 (
                     $0.key.trimmingCharacters(in: .whitespacesAndNewlines),
-                    $0.name
+                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
             }
         )
 
         // Compile number tokens
         let compiledNumberTokens = ir.numberTokens.map { token in
-            DesignNumberToken(
+            let normalizedName = token.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return DesignNumberToken(
                 id: identifier(
                     pageID: ir.pageID,
                     category: "number-token",
                     key: token.key.trimmingCharacters(in: .whitespacesAndNewlines)
                 ),
-                name: token.name,
+                name: normalizedName,
                 value: token.value
             )
         }
@@ -555,7 +558,7 @@ public enum DesignIRCompiler {
             uniqueKeysWithValues: ir.numberTokens.map {
                 (
                     $0.key.trimmingCharacters(in: .whitespacesAndNewlines),
-                    $0.name
+                    $0.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
             }
         )
@@ -838,6 +841,45 @@ public enum DesignIRCompiler {
             return nil
         }
         return value.hasPrefix("$") ? String(value.dropFirst()) : value
+    }
+
+    private static func tokenNameNormalizationDiagnostics(
+        for ir: DesignIR
+    ) -> [DesignDecodeDiagnostic] {
+        var diagnostics: [DesignDecodeDiagnostic] = []
+
+        for (index, token) in ir.colorTokens.enumerated() {
+            appendTokenNameNormalization(
+                token.name,
+                path: "$.colorTokens[\(index)].name",
+                to: &diagnostics
+            )
+        }
+        for (index, token) in ir.numberTokens.enumerated() {
+            appendTokenNameNormalization(
+                token.name,
+                path: "$.numberTokens[\(index)].name",
+                to: &diagnostics
+            )
+        }
+        return diagnostics
+    }
+
+    private static func appendTokenNameNormalization(
+        _ name: String,
+        path: String,
+        to diagnostics: inout [DesignDecodeDiagnostic]
+    ) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != name else { return }
+        diagnostics.append(DesignDecodeDiagnostic(
+            code: "normalize.trimmedWhitespace",
+            severity: .info,
+            path: path,
+            message: "Removed surrounding whitespace.",
+            before: name,
+            after: trimmed
+        ))
     }
 
     private static func colorTokenReferenceKey(_ value: String?) -> String? {
