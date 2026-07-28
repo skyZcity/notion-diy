@@ -360,7 +360,9 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 - `e89d31b`：以否定范围收口 HTML 意图、修复混合 tool call 假失败，并统一 rejected
   diagnostics 与 metrics，补齐 legacy/repair 非有限数字回归覆盖；
 - `0c4cd33`：按分句和最后一条明确指令解析 HTML 意图，避免跨分句否定误判并兼容
-  macOS 智能弯引号。
+  macOS 智能弯引号；
+- `0a01472`：补齐 ASCII 句号分句和“避免使用 / 无需使用 / 不想用 HTML”等中文
+  否定动作。
 
 自动化验证结果：
 
