@@ -113,10 +113,12 @@ struct ChangeSetCardShell<Details: View>: View {
             HStack(spacing: WorkspaceChrome.Spacing.xs) {
                 Button(applyTitle, action: onApply)
                     .buttonStyle(.borderedProminent)
+                    .focusable()
                     .disabled(!canApply)
 
                 Button(dismissTitle, action: onDismiss)
                     .buttonStyle(.bordered)
+                    .focusable()
             }
         }
         if !secondaryActions.isEmpty {
@@ -124,6 +126,7 @@ struct ChangeSetCardShell<Details: View>: View {
                 ForEach(secondaryActions) { action in
                     Button(action.title, role: action.role, action: action.action)
                         .buttonStyle(.bordered)
+                        .focusable()
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,6 +134,7 @@ struct ChangeSetCardShell<Details: View>: View {
 
                 Button(dismissTitle, action: onDismiss)
                     .buttonStyle(.bordered)
+                    .focusable()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
