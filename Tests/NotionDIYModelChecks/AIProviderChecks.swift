@@ -168,6 +168,30 @@ private func checkAIDesignRequestToolPolicy() throws {
     )
 
     try check(
+        AIDesignRequestPolicy.mode(
+            userText: "Do not use HTML. Actually use HTML.",
+            pageDesignKind: .structured,
+            dualDesignCompare: false
+        ) == .explicitHTML,
+        "ASCII sentence boundaries should preserve the last explicit HTML instruction"
+    )
+
+    for text in [
+        "避免使用 HTML",
+        "无需使用 HTML",
+        "不想用 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .html,
+                dualDesignCompare: false
+            ) == .standard,
+            "Chinese HTML rejection must not be reversed: \(text)"
+        )
+    }
+
+    try check(
         AIDesignRequestPolicy.allows(
             toolName: AIToolDefinition.proposeDesignDocument.name,
             in: .standard

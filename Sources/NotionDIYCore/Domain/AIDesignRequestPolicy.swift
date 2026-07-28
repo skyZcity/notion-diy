@@ -135,7 +135,7 @@ public enum AIDesignRequestPolicy {
     }
 
     private static func htmlIntent(_ userText: String) -> HTMLIntent? {
-        let separators = CharacterSet(charactersIn: ",，。;；!?！？\n")
+        let separators = CharacterSet(charactersIn: ".,，。:：;；!?！？\n")
         let clauses = userText.components(separatedBy: separators)
         var resolvedIntent: HTMLIntent?
 
@@ -162,16 +162,19 @@ public enum AIDesignRequestPolicy {
 
         if compact.contains("无需html")
             || compact.contains("避免html")
+            || compact.contains("禁止html")
+            || compact.contains("拒绝html")
             || compact.contains("不要html")
         {
             return true
         }
 
-        let prefixes = ["不要", "别", "不"]
+        let prefixes = ["不要", "别", "不", "无需", "避免", "禁止", "拒绝"]
         let modifiers = ["", "再", "继续", "再继续"]
         let actions = [
             "用", "使用", "生成", "创建", "制作",
             "切换到", "转换为", "转成", "做", "要", "需要",
+            "想用", "想使用",
         ]
         return prefixes.contains { prefix in
             modifiers.contains { modifier in
