@@ -354,7 +354,9 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 - `fe7fc20`：恢复裸 SwiftPM 应用在窗口挂载后的异步前台激活；
 - `b9ee8b6`：按 IR token key 校验绑定并编译为持久化 token name，拒绝重复和未知引用；
 - `947a1e5`：为 typed Design IR 解码失败生成稳定的 `schema.decodeFailure` 路径诊断；
-- `5237b6f`：集中管理 AI 设计请求模式，阻止普通结构化请求隐式切换 HTML。
+- `5237b6f`：集中管理 AI 设计请求模式，阻止普通结构化请求隐式切换 HTML；
+- `c1ca995`：补齐 HTML 否定意图与入站工具白名单、token name 空白标准化，以及
+  非有限数字字符串的防崩溃边界。
 
 自动化验证结果：
 
@@ -370,7 +372,9 @@ outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
 
 独立复审覆盖 token 引用、typed decode 错误路径和 AI 工具路由。复审发现的 3 个重要
 问题均增加聚焦模型检查并修复；Mimo CLI 整分支复审因外部代码传输未获授权而未执行，
-最终使用内部 Codex 子智能体完成只读审查。
+最终使用内部 Codex 子智能体完成只读审查。二次复审进一步覆盖否定 HTML 意图、未声明
+tool call、token name 空白、normalized decode failure 和 `nan` / `inf` / `1e309`
+非有限数字字符串；这些边界均已纳入 ModelChecks。
 
 界面验收结果：
 
