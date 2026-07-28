@@ -1,7 +1,8 @@
 # P2 JSON 契约与编译管线设计
 
 日期：2026-07-27  
-状态：待实施  
+状态：已实施
+
 对应进度文档：`docs/2026-07-26-project-progress-and-optimization.md`
 
 ## 1. 背景
@@ -322,3 +323,44 @@ rejected 状态提供两个明确动作：
 - 旧完整 DesignDocument 样本按声明的兼容边界继续工作。
 - 关键 fixtures 的节点树、文字、几何、引用和渲染结果稳定。
 - HTML fallback 只能由用户主动选择。
+
+## 14. 实施证据
+
+截至 2026-07-28，Design IR v1 契约、确定性编译器、安全旧文档兼容边界、四态
+outcome、diagnostics、提案卡片和显式 HTML fallback 已完成实现。
+
+主要提交：
+
+- `6cb79a5`：Design decode outcome 基础模型；
+- `805838c`：Design IR v1 工具契约；
+- `cada840`：确定性 Design IR 编译器；
+- `5fac1ef`：可解释的四态解码与安全旧文档边界；
+- `a88c937`：fixture 四态矩阵与 golden semantic snapshot；
+- `900b783`：聊天提案流程消费统一 outcome；
+- `d24f867`：rejected 重试与 HTML fallback 上下文保护；
+- `54a8600`、`c55e0a3`：所有结构化提示统一到 Design IR v1；
+- `10f0643`、`4b071ac`、`24b6a94`：四态卡片、诊断展开、拒绝态动作与布局修正；
+- `16f38de`：清理仍要求模型生成 `DesignDocument` 的旧产品文案；
+- `67fd016`：让新旧提案卡片的全部动作进入 macOS 全键盘焦点链；
+- `fe7fc20`：恢复裸 SwiftPM 应用在窗口挂载后的异步前台激活。
+
+自动化验证结果：
+
+- `swift build`：通过；
+- `swift run NotionDIYModelChecks`：通过；
+- fixture 四态统计：`strict=2 normalized=1 recovered=1 rejected=11 total=15`；
+- golden snapshot：
+  - `design-ir-strict.semantic.json`；
+  - `deepseek-design-args-repaired.semantic.json`；
+- 禁止行为检索确认：设计解码不调用截断/平衡前缀修复；
+  `pendingHTMLFallbackPrompt` 不存在；`requestHTMLDesignFallback` 仅由 rejected 卡片显式
+  HTML 动作路径调用。
+
+界面验收结果：
+
+- `Scripts/check-app-launch.sh` 通过，应用窗口可见且处于前台；
+- 1440×900 与 900×700 下，四态卡片折叠/展开、长 diagnostics 换行、recovered
+  确认式应用文案、rejected 三动作，以及旧 block/HTML 卡片布局均通过；
+- macOS 全键盘 Tab 焦点实测覆盖两个 diagnostics disclosure、新四态卡片全部动作，
+  以及旧 block/HTML 卡片动作；
+- 截图保存在未提交的 `.tmp/p2-visual-checks/`，包括桌面/窄窗折叠、展开和键盘焦点证据。

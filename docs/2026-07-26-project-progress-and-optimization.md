@@ -6,12 +6,12 @@
 
 ## 一、结论摘要
 
-NotionDIY 已经完成了相当广的本地功能闭环，但目前不适合继续横向增加功能。项目正处在“功能堆叠基本完成、需要进入稳定性与系统化收敛”的阶段。P0 稳定性问题已于 2026-07-26 完成修复和复验；P1 三段式工作区和共享表面已经落地，紧凑 Light/Dark 两行通过，但桌面 Light/Dark 仅取得 1405×768 / 1404×768 补充证据，尚未完成计划要求的 1440×900 复验。加上 AI proposal 运行时状态、实际导出触发和块拖放仍未验收，P1 当前状态为 **Partial**。下一主优先级转向 P2 JSON 契约收敛，同时保留上述 P1 验收债务。
+NotionDIY 已经完成了相当广的本地功能闭环，但目前不适合继续横向增加功能。项目正处在“功能堆叠基本完成、需要进入稳定性与系统化收敛”的阶段。P0 稳定性问题已于 2026-07-26 完成修复和复验；P1 三段式工作区和共享表面已经落地，但仍保留桌面视觉矩阵、proposal 运行时状态、实际导出触发和块拖放验收债务，当前状态为 **Partial**。P2 JSON 契约、编译器、四态结果、语义快照、显式 HTML fallback，以及 1440×900 / 900×700 卡片视觉和键盘焦点验收均已完成，当前状态为 **Complete**。
 
 当前最重要的三件事：
 
-1. **进入 P2，停止用更多启发式规则掩盖 JSON 上游契约问题。** P0 已让恢复路径可追踪，但当前 Design 工具 Schema 仍然过松，下游修复器仍无法保证语义准确。
-2. **收尾 P1 验收债务。** 三段式第一屏已落地；在 1440×900 补齐桌面 Light/Dark 两行，并验证 AI proposal 三类运行时状态、五类导出实际触发和块拖放，避免把补充截图或“入口存在”误写成完整交付。
+1. **收尾 P1 验收债务。** 三段式第一屏已落地；在 1440×900 补齐桌面 Light/Dark 两行，并验证 AI proposal 三类运行时状态、五类导出实际触发和块拖放，避免把补充截图或“入口存在”误写成完整交付。
+2. **守住 P2 契约边界。** 后续解析能力通过 IR 版本、编译器校验、fixture 和 diagnostics 演进，不再回到截断补全或语义猜测。
 3. **补齐 P3 发布质量。** 当前已有构建、模型检查、启动检查和人工 smoke 基线，后续仍需要 UI 自动化、性能长期基线、签名与公证。
 
 建议立即冻结新功能 1 个收敛周期，按“P0 稳定性 → P1 工作区统一 → P2 JSON 契约重构 → P3 发布质量”推进。
@@ -26,12 +26,12 @@ NotionDIY 已经完成了相当广的本地功能闭环，但目前不适合继�
 | 主路径清晰度 | 中 | 第一屏已收敛为文件树辅助、AI 对话与 Preview 主舞台；Content Editor 通过模式进入 |
 | 运行稳定性 | P0 已解除 | P0 历史复验为 0.2%；最新 P1 参考项目空闲 CPU 为 0.0% |
 | 视觉成熟度 | 中 | 三段式布局和共享表面已落地；紧凑矩阵通过，桌面 1440×900 仍待复验 |
-| JSON 语法兼容性 | 中 | 已覆盖多种真实失败样本；严格/恢复状态和修复来源已可追踪 |
-| JSON 语义准确性 | 偏低 | 修复后“可解码/可 validate”不等于保留原始设计意图 |
-| 自动化验证 | 中 | `swift build`、ModelChecks 和启动检查可运行；已有桌面/窄窗人工 smoke，仍缺 UI 自动化和语义快照 |
+| JSON 语法兼容性 | 中高 | 新生成路径使用 Design IR v1；旧完整文档仅在安全兼容边界内读取 |
+| JSON 语义准确性 | 中高 | 四态结果可解释；高风险截断/歧义输入拒绝；关键 fixture 使用 golden semantic snapshot |
+| 自动化验证 | 中高 | `swift build`、ModelChecks 与启动检查通过；15 个 fixture 有固定四态统计；P2 桌面/窄窗视觉和键盘验收通过 |
 | 发布就绪度 | 未就绪 | 本地 `.app` 可打包，但稳定性、视觉、签名/公证仍未达到交付标准 |
 
-**当前阶段判断：** 功能原型后期，产品化收敛进行中；P1 Partial，P2 为下一主优先级。
+**当前阶段判断：** 功能原型后期，产品化收敛进行中；P1 Partial，P2 Complete。
 
 ### 2.2 已提交基线
 
@@ -511,22 +511,58 @@ AI 输出使用人类可读 key，不直接生成 UUID 和持久化 schema：
 
 目标：从“尽量修到能解码”升级为“可解释、可度量、可拒绝”。
 
-- 补全短期 DesignDocument Schema；
-- 移除 `document` string 作为推荐输入；
-- 设计并实现紧凑 Design IR；
-- 将 UUID 和引用解析移入客户端编译器；
-- 引入 strict/normalized/recovered/rejected 状态；
-- 为真实 fixtures 增加 golden semantic snapshot；
-- 对 recovered 结果显示修复报告；
-- 将 HTML fallback 改为用户可见选择。
+状态：**Complete（2026-07-28）**
+
+- [x] 将 `propose_design_document` 新工具契约切换为 Design IR v1，不再要求模型生成节点 UUID 或持久化 `schemaVersion`；
+- [x] 由客户端编译器完成 key 引用解析、范围/图校验和 `DesignDocument schemaVersion 12` 输出；
+- [x] 使用 `pageID + 对象类型 + key` 作为稳定命名输入生成确定性 UUID；
+- [x] 将旧 `{pageID, document}` 和完整嵌套 `document` 字符串限制在安全兼容边界；
+- [x] 引入 strict / normalized / recovered / rejected 四态 outcome、diagnostics 和本地指标；
+- [x] 截断、平衡前缀、重复引用歧义、猜测层级/几何、节点类型改变和 instance 降级不再进入可应用结果；
+- [x] 为 `design-ir-strict.json` 与 `deepseek-design-args-repaired.json` 增加 golden semantic snapshot；
+- [x] recovered 卡片显示修复计数、展开明细和“确认修复并应用”；
+- [x] rejected 卡片不显示应用按钮，只提供“重新生成结构化设计”“改用 HTML 预览”和忽略；
+- [x] 删除自动 HTML fallback 状态；HTML 仅能由 rejected 卡片的显式动作触发；
+- [x] `swift build` 与 `swift run NotionDIYModelChecks` 通过；
+- [x] 在 1440×900 与 900×700 下完成四态卡片、诊断展开、键盘焦点和旧 block/HTML 卡片布局的人工验收；
+- [x] 为共用卡片壳动作显式启用 macOS 键盘焦点，实际 Tab 链覆盖新旧卡片的全部披露和动作控件。
+
+本轮 fixture 实测结果：
+
+| 状态 | 数量 | 比例 |
+|---|---:|---:|
+| strict | 2 | 13.3% |
+| normalized | 1 | 6.7% |
+| recovered | 1 | 6.7% |
+| rejected | 11 | 73.3% |
+| 合计 | 15 | 100% |
+
+Golden semantic snapshot：
+
+- `Tests/NotionDIYModelChecks/Fixtures/Snapshots/design-ir-strict.semantic.json`
+- `Tests/NotionDIYModelChecks/Fixtures/Snapshots/deepseek-design-args-repaired.semantic.json`
+
+视觉验收证据保存在未提交的 `.tmp/p2-visual-checks/`：
+
+- `desktop-1440x900-collapsed.png`
+- `desktop-1440x900-expanded.png`
+- `narrow-900x700-collapsed.png`
+- `narrow-900x700-expanded.png`
+- `narrow-900x700-keyboard-focus.png`
+
+桌面与窄窗均确认 diagnostics 不发生横向裁切；recovered 使用“确认修复并应用”；
+rejected 只显示重试、HTML 和忽略；旧 block/HTML 卡片保留应用与忽略布局。键盘焦点
+实测覆盖控件编号 `9/10、16/17/18、24/25/26、30/31/32/33、39/40、43/44`。
 
 完成标准：
 
-- 严格样本直接通过，不进入 repair；
-- 真实样本有明确的成功率、标准化率、恢复率和拒绝率；
-- recovered 提案可查看修改明细；
-- 截断 JSON 不再静默补全后直接可应用；
-- 关键 fixture 的节点树、文字、几何和渲染快照稳定。
+- [x] 严格样本直接通过，不进入 repair；
+- [x] 真实样本有明确的成功率、标准化率、恢复率和拒绝率；
+- [x] recovered 提案可查看修改明细，并要求明确确认；
+- [x] 截断 JSON 不再静默补全后直接可应用；
+- [x] 关键 fixture 的节点树、文字、几何、样式和引用语义快照稳定；
+- [x] HTML fallback 只能由用户主动选择；
+- [x] 桌面与窄窗四态提案卡片人工验收通过。
 
 ### P3：发布质量
 
@@ -553,7 +589,7 @@ AI 输出使用人类可读 key，不直接生成 UUID 和持久化 schema：
 
 ## 十、验证记录
 
-最新一轮 P0/P1 验证已执行：
+最新一轮 P0/P1/P2 验证已执行：
 
 ```text
 swift build
@@ -563,10 +599,10 @@ swift build
 
 swift run NotionDIYModelChecks
 结果：Model checks passed
+P2 fixture 统计：strict=2 normalized=1 recovered=1 rejected=11 total=15
 
 Scripts/check-app-launch.sh
-结果：本轮较早时通过；P1 最终回归时 macOS 已锁定，
-      脚本无法满足 visible/frontmost 条件，记为环境阻塞而非通过
+结果：通过，NotionDIY 窗口可见且处于前台
 ```
 
 视觉/运行检查：
@@ -580,19 +616,22 @@ Scripts/check-app-launch.sh
 - 鼠标、键盘和 AX 三种分隔线调整均落盘，系统窗口缩放不再污染栏宽；
 - 临时项目副本已验证输入、选区、粗体/斜体/代码、页面提及、撤销和重做；
 - 未设置 `NOTIONDIY_DUMP_TOOL_ARGS=1` 时，不会落盘失败的 AI 参数。
+- P2 四态卡片在 1440×900 与 900×700 下通过折叠/展开检查，长诊断可换行；
+- P2 rejected 仅有重试、HTML 和忽略，recovered 使用确认式应用文案；
+- P2 新旧提案卡片的 disclosure 与全部动作均进入 macOS 全键盘 Tab 焦点链。
 
 偏好隔离事故：测试可能将真实 `city.skyz.NotionDIY` 域的 7 个 v1 布局键写为 `pageTreeVisible/editorVisible/previewVisible/aiVisible=1`、`pageTreeWidth=236`、`aiWidth=372`、`exclusivePane=preview`。写入前原值未捕获，因此没有猜测恢复或删除；发现后所有验证均改用唯一 bundle 域。
 
 P1 仍为 Partial：桌面 1440×900 Light/Dark、AI proposal 三类运行时状态、实际导出触发和块拖放未验证。
 
+P2 自动化、应用启动、桌面/窄窗视觉和键盘焦点验收均已通过。Mimo 高强度只读复审未发现 Task 7 可执行问题；实际键盘检查发现共用卡片动作未显式进入全键盘焦点链，已由 `67fd016` 修复并复验。最终启动门禁还发现裸 SwiftPM 进程在 activation policy 已是 `.regular` 时会提前跳过置前动作，已由 `fe7fc20` 恢复为窗口挂载后异步激活，`Scripts/check-app-launch.sh` 从失败转为通过。
+
 ## 十一、建议的下一步决策
 
-P0 已完成，P1 工作区统一主体已落地但验收状态为 Partial。建议继续采用方案 B：
+P0 与 P2 已完成，P1 工作区统一主体已落地但验收状态为 Partial。建议下一步：
 
-1. 将 P2 设为下一主优先级，设计 Design IR 和完整解析状态模型；
-2. 补全短期严格 Schema，先降低上游无效 JSON，再扩展修复器；
-3. 为 recovered 结果增加用户可见的修复报告和语义快照；
-4. 并行收尾 P1 的 proposal、导出触发和块拖放三项验收债务；
-5. P1/P2 通过后进入 P3 发布质量。
+1. 完成 P2 最终分支审查并集成；
+2. 收尾 P1 的 proposal、导出触发和块拖放三项验收债务；
+3. P1 验收完成后进入 P3 发布质量。
 
-这条路线比继续补样式或补 parser case 更慢一小步，但可以阻止项目继续积累无法验证的局部修复。
+继续增加局部 parser 修复不再是推荐路线；后续解析能力应以 IR 版本、编译器校验和可解释 diagnostics 演进。
