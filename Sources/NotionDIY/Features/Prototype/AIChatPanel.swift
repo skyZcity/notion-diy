@@ -313,18 +313,19 @@ final class AIChatStore: ObservableObject {
         let tools: [AIToolDefinition]?
 
         if let pageContext {
+            let requestMode = AIDesignRequestPolicy.mode(
+                userText: userText,
+                pageDesignKind: workspace?.selectedPageDesignKind() ?? .none,
+                dualDesignCompare: dualDesignCompare
+            )
             payload = buildToolsPayload(
                 pageContext: pageContext,
                 history: history,
                 userText: userText,
-                dualDesignCompare: dualDesignCompare
+                requestMode: requestMode
             )
             mode = .toolsStream
-            if dualDesignCompare {
-                tools = [.proposeDesignDocument, .proposeDesignHTML]
-            } else {
-                tools = [.proposeBlockChangeSet, .proposeDesignDocument, .proposeDesignHTML]
-            }
+            tools = AIDesignRequestPolicy.tools(for: requestMode)
         } else {
             payload = AIChatMessageBuilder.build(
                 pageTitle: pageTitle,
@@ -622,7 +623,7 @@ final class AIChatStore: ObservableObject {
             AIChatMessage(role: .system, content: system),
             AIChatMessage(role: .user, content: userText)
         ]
-        let tools: [AIToolDefinition] = [.proposeDesignHTML]
+        let tools = AIDesignRequestPolicy.tools(for: .rejectedHTMLFallback)
         let requestBodyJSON = Self.serializeRequestBody(
             messages: payload,
             configuration: configuration,
@@ -836,7 +837,7 @@ final class AIChatStore: ObservableObject {
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
         history: [AIChatMessage],
         userText: String,
-        dualDesignCompare: Bool = false
+        requestMode: AIDesignRequestMode
     ) -> [AIChatMessage] {
         let built = DesignContextBuilder.build(
             pageID: pageContext.pageID,
@@ -847,7 +848,8 @@ final class AIChatStore: ObservableObject {
         let pageIDString = pageContext.pageID.uuidString
         var system = AIChatMessageBuilder.defaultSystemPrompt
         system += " Current page title: \(pageContext.title)."
-        if dualDesignCompare {
+        switch requestMode {
+        case .dualComparison:
             system += " The user wants a side-by-side JSON vs HTML design comparison."
             system += " You MUST call BOTH tools in this turn:"
             system += " 1)\(Self.structuredDesignIRGuidance(pageID: pageIDString));"
@@ -855,18 +857,27 @@ final class AIChatStore: ObservableObject {
             system += " Keep layout, copy, and colors aligned so the previews can be compared."
             system += " Do not call propose_block_changeset."
             system += " Do not reply with text only — emit both tool calls."
-        } else {
+        case .standard:
             system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
-            let designKind = workspace?.selectedPageDesignKind() ?? .none
-            if designKind == .html {
-                system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
-                system += " Only if the user explicitly asks to convert back to structured JSON:\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
-            } else {
-                system += " When the user asks to edit the design canvas,\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
-                system += " Prefer propose_design_document so the design stays editable in the inspector."
-            }
-            system += " If structured JSON is impractical, call propose_design_html with standalone HTML/CSS that can be applied and saved."
+            system += " When the user asks to edit the design canvas,\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
+            system += " Prefer propose_design_document so the design stays editable in the inspector."
+            system += " Do not generate HTML unless the user explicitly requests an HTML preview."
             system += " For general questions, reply with text only."
+        case .explicitHTML:
+            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
+            system += " The user explicitly requested an HTML preview."
+            system += " For design work, you MUST call propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
+            system += " Do not call propose_design_document."
+            system += " For general questions, reply with text only."
+        case .existingHTML:
+            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageIDString)."
+            system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
+            system += " Only if the user explicitly asks to convert back to structured JSON:\(Self.structuredDesignIRGuidance(pageID: pageIDString))"
+            system += " For general questions, reply with text only."
+        case .rejectedHTMLFallback:
+            system += " The previous structured design was rejected."
+            system += " You MUST call propose_design_html with standalone HTML/CSS for pageID \(pageIDString)."
+            system += " Do not call propose_design_document or propose_block_changeset."
         }
         system += "\n\nPage context:\n" + built.text
         if built.truncated {

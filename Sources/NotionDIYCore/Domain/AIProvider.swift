@@ -125,7 +125,7 @@ public struct AIToolDefinition: Equatable, Sendable {
 
     public static let proposeDesignHTML = AIToolDefinition(
         name: "propose_design_html",
-        description: "Propose a visual HTML/CSS mockup for preview only. Use when a structured Design IR is not practical. The HTML is not editable in the inspector.",
+        description: "Propose a visual HTML/CSS mockup for preview only. Use only when the request explicitly selects HTML, the current page already uses HTML, or a comparison/fallback flow enables this tool. The HTML is not editable in the inspector.",
         parametersJSONSchema: """
         {
           "type": "object",
