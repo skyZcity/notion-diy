@@ -37,6 +37,7 @@ private final class PageTreePaneModel: ObservableObject {
 
 struct PageTreePane: View {
     @ObservedObject var store: ProjectWorkspaceStore
+    @Environment(\.workspaceDrawerProvidesSurface) private var workspaceDrawerProvidesSurface
     @StateObject private var ui = PageTreePaneModel()
 
     private var activeRoots: [PageTreeNode] {
@@ -102,7 +103,11 @@ struct PageTreePane: View {
             Divider()
             pageList
         }
-        .background(WorkspaceChrome.sidebarBackground)
+        .background(
+            workspaceDrawerProvidesSurface
+                ? Color.clear
+                : WorkspaceChrome.Surface.sidebar
+        )
         .focusedSceneValue(
             \.pageTreeCommands,
             PageTreeCommandActions(
@@ -300,6 +305,7 @@ struct PageTreePane: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
         .listStyle(.sidebar)
         .workspaceScrollbarsStyled()
     }

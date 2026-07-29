@@ -59,7 +59,7 @@ public enum DesignTreeEditing {
         let maxY = selected.map { $0.y + $0.height }.max() ?? minY
 
         let groupID = UUID()
-        var groupedChildren = selected.map { child -> DesignNode in
+        let groupedChildren = selected.map { child -> DesignNode in
             var copy = child
             copy.x -= minX
             copy.y -= minY

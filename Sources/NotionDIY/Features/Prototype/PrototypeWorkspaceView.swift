@@ -4,10 +4,15 @@ import SwiftUI
 struct PrototypeWorkspaceView: View {
     private let workspace = PrototypeWorkspace.sample
     @StateObject private var chatStore = AIChatStore()
+    @StateObject private var aiScrollState = AIChatScrollState()
 
     var body: some View {
         HStack(spacing: 0) {
-            AIChatPanel(store: chatStore, pageTitle: workspace.title)
+            AIChatPanel(
+                store: chatStore,
+                pageTitle: workspace.title,
+                scrollState: aiScrollState
+            )
                 .frame(width: 340)
                 .background(.bar)
 

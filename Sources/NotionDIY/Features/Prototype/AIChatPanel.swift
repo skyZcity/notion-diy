@@ -20,7 +20,6 @@ final class AIChatStore: ObservableObject {
     private weak var workspace: ProjectWorkspaceStore?
     private var streamTask: Task<Void, Never>?
     private var lastUserDesignPrompt: String = ""
-    private var pendingHTMLFallbackPrompt: String?
 
     init(
         welcomeMessage: String = L10n.tr("ai.welcome"),
@@ -49,8 +48,13 @@ final class AIChatStore: ObservableObject {
 
     func syncPendingDesignChangeSetStatuses(selectedPageID: UUID?) {
         for (messageID, pending) in pendingDesignChangeSets {
-            guard pending.status == .pending else { continue }
-            if pending.changeSet.pageID != selectedPageID {
+            guard pending.status == .pending || pending.status == .blockedPageMismatch else { continue }
+            let cardPageID = pending.changeSet?.pageID ?? pending.requestedPageID
+            if cardPageID == selectedPageID {
+                if pending.status == .blockedPageMismatch {
+                    pendingDesignChangeSets[messageID]?.status = .pending
+                }
+            } else if pending.status == .pending {
                 pendingDesignChangeSets[messageID]?.status = .blockedPageMismatch
             }
         }
@@ -70,9 +74,10 @@ final class AIChatStore: ObservableObject {
         for message in messages.reversed() {
             guard let pending = pendingDesignChangeSets[message.id],
                   pending.status == .pending,
-                  pending.changeSet.pageID == selectedPageID
+                  let changeSet = pending.changeSet,
+                  changeSet.pageID == selectedPageID
             else { continue }
-            return pending.changeSet
+            return changeSet
         }
         return nil
     }
@@ -195,16 +200,17 @@ final class AIChatStore: ObservableObject {
     func applyPendingDesignChangeSet(messageID: UUID) {
         guard var pending = pendingDesignChangeSets[messageID],
               pending.status == .pending,
+              let changeSet = pending.changeSet,
               let workspace
         else {
             return
         }
-        guard workspace.selectedPageID == pending.changeSet.pageID else {
+        guard workspace.selectedPageID == changeSet.pageID else {
             pending.status = .blockedPageMismatch
             pendingDesignChangeSets[messageID] = pending
             return
         }
-        guard workspace.applyDesignChangeSet(pending.changeSet) else { return }
+        guard workspace.applyDesignChangeSet(changeSet) else { return }
         pending.status = .applied
         pendingDesignChangeSets[messageID] = pending
     }
@@ -240,6 +246,52 @@ final class AIChatStore: ObservableObject {
         pendingDesignHTMLChangeSets[messageID] = pending
     }
 
+    func retryRejectedDesign(messageID: UUID) {
+        guard let pending = pendingDesignChangeSets[messageID],
+              pending.status == .pending,
+              pending.outcome.disposition == .rejected,
+              !pending.originalPrompt.isEmpty,
+              let workspace
+        else { return }
+        guard !isSending else { return }
+        guard workspace.selectedPageID == pending.requestedPageID else { return }
+        guard let pageContext = workspace.selectedPageContext() else { return }
+        guard let apiKey = settings.loadAPIKey(), !apiKey.isEmpty else {
+            needsSettings = true
+            return
+        }
+        guard settings.configuration != nil else {
+            needsSettings = true
+            return
+        }
+        pendingDesignChangeSets[messageID]?.status = .dismissed
+        beginSend(
+            pageTitle: pageContext.title,
+            userText: pending.originalPrompt,
+            dualDesignCompare: false
+        )
+    }
+
+    func requestHTMLForRejectedDesign(messageID: UUID) {
+        guard let pending = pendingDesignChangeSets[messageID],
+              pending.status == .pending,
+              pending.outcome.disposition == .rejected,
+              !pending.originalPrompt.isEmpty,
+              let workspace
+        else { return }
+        guard !isSending else { return }
+        guard workspace.selectedPageID == pending.requestedPageID else { return }
+        guard let pageContext = workspace.selectedPageContext() else { return }
+        guard settings.configuration != nil,
+              settings.loadAPIKey()?.isEmpty == false
+        else {
+            needsSettings = true
+            return
+        }
+        pendingDesignChangeSets[messageID]?.status = .dismissed
+        requestHTMLDesignFallback(userText: pending.originalPrompt, pageContext: pageContext)
+    }
+
     private func sendExchange(
         pageTitle: String?,
         pageContext: (pageID: UUID, title: String, blocks: [Block])?,
@@ -259,21 +311,25 @@ final class AIChatStore: ObservableObject {
         let payload: [AIChatMessage]
         let mode: AIExchangeLog.Mode
         let tools: [AIToolDefinition]?
+        let requestMode: AIDesignRequestMode?
 
         if let pageContext {
+            let resolvedRequestMode = AIDesignRequestPolicy.mode(
+                userText: userText,
+                pageDesignKind: workspace?.selectedPageDesignKind() ?? .none,
+                dualDesignCompare: dualDesignCompare
+            )
+            requestMode = resolvedRequestMode
             payload = buildToolsPayload(
                 pageContext: pageContext,
                 history: history,
                 userText: userText,
-                dualDesignCompare: dualDesignCompare
+                requestMode: resolvedRequestMode
             )
             mode = .toolsStream
-            if dualDesignCompare {
-                tools = [.proposeDesignDocument, .proposeDesignHTML]
-            } else {
-                tools = [.proposeBlockChangeSet, .proposeDesignDocument, .proposeDesignHTML]
-            }
+            tools = AIDesignRequestPolicy.tools(for: resolvedRequestMode)
         } else {
+            requestMode = nil
             payload = AIChatMessageBuilder.build(
                 pageTitle: pageTitle,
                 history: history,
@@ -327,11 +383,12 @@ final class AIChatStore: ObservableObject {
                 }
 
                 let toolCalls = toolAccumulator.buildToolCalls()
-                if let pageContext, !toolCalls.isEmpty {
+                if let pageContext, let requestMode, !toolCalls.isEmpty {
                     handleToolCalls(
                         toolCalls,
                         assistantID: assistantID,
-                        pageContext: pageContext
+                        pageContext: pageContext,
+                        requestMode: requestMode
                     )
                 }
 
@@ -462,7 +519,8 @@ final class AIChatStore: ObservableObject {
     private func handleToolCalls(
         _ calls: [AIToolCall],
         assistantID: UUID,
-        pageContext: (pageID: UUID, title: String, blocks: [Block])
+        pageContext: (pageID: UUID, title: String, blocks: [Block]),
+        requestMode: AIDesignRequestMode
     ) {
         var blockSuccess = false
         var designSuccess = false
@@ -481,6 +539,13 @@ final class AIChatStore: ObservableObject {
         }
 
         for call in calls {
+            guard AIDesignRequestPolicy.allows(toolName: call.name, in: requestMode) else {
+                AIExchangeConsoleLog.logToolDecodeFailure(
+                    toolName: call.name,
+                    detail: "Ignored tool call that was not declared for this request mode."
+                )
+                continue
+            }
             if call.name == AIToolDefinition.proposeBlockChangeSet.name {
                 switch processBlockToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
                 case .success:
@@ -494,7 +559,6 @@ final class AIChatStore: ObservableObject {
                     designSuccess = true
                 case .failure(let message):
                     lastErrorMessage = message
-                    pendingHTMLFallbackPrompt = lastUserDesignPrompt
                 }
             } else if call.name == AIToolDefinition.proposeDesignHTML.name {
                 switch processDesignHTMLToolCall(call, pageContext: pageContext, allocateMessageID: allocateCardMessageID) {
@@ -542,19 +606,7 @@ final class AIChatStore: ObservableObject {
             messages.append(ChatMessage(id: UUID(), role: .assistant, body: errorMessage))
         }
 
-        if !designSuccess && !htmlSuccess, let prompt = pendingHTMLFallbackPrompt {
-            pendingHTMLFallbackPrompt = nil
-            messages.append(
-                ChatMessage(
-                    id: UUID(),
-                    role: .assistant,
-                    body: L10n.tr("ai.designHTML.fallbackStarted")
-                )
-            )
-            requestHTMLDesignFallback(userText: prompt, pageContext: pageContext)
-        } else {
-            pendingHTMLFallbackPrompt = nil
-        }
+
     }
 
     private func requestHTMLDesignFallback(
@@ -583,7 +635,7 @@ final class AIChatStore: ObservableObject {
             AIChatMessage(role: .system, content: system),
             AIChatMessage(role: .user, content: userText)
         ]
-        let tools: [AIToolDefinition] = [.proposeDesignHTML]
+        let tools = AIDesignRequestPolicy.tools(for: .rejectedHTMLFallback)
         let requestBodyJSON = Self.serializeRequestBody(
             messages: payload,
             configuration: configuration,
@@ -631,7 +683,8 @@ final class AIChatStore: ObservableObject {
                     handleToolCalls(
                         toolCalls,
                         assistantID: assistantID,
-                        pageContext: pageContext
+                        pageContext: pageContext,
+                        requestMode: .rejectedHTMLFallback
                     )
                 } else {
                     setAssistantError(assistantID, L10n.tr("ai.changeset.error.noTool"))
@@ -699,43 +752,56 @@ final class AIChatStore: ObservableObject {
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
         allocateMessageID: () -> UUID
     ) -> ToolCallProcessResult {
-        do {
-            let changeSet = try DesignChangeSetDecoding.decode(fromArgumentsJSON: call.argumentsJSON)
-            switch DesignChangeSetValidator.validate(
-                changeSet,
-                selectedPageID: pageContext.pageID
-            ) {
-            case .success:
-                let messageID = allocateMessageID()
-                let wasEmpty = workspace?.designForSelectedPage() == nil
-                pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
-                    id: messageID,
-                    changeSet: changeSet,
-                    status: .pending,
-                    wasEmpty: wasEmpty
-                )
-                return .success
-            case .failure(let error):
-                let message = Self.designValidationErrorMessage(error)
-                AIExchangeConsoleLog.logToolDecodeFailure(
-                    toolName: AIToolDefinition.proposeDesignDocument.name,
-                    detail: message
-                )
-                return .failure(message)
-            }
-        } catch let error as DesignChangeSetDecodeError {
-            let detail = error.localizedDescription
-            AIExchangeConsoleLog.logToolDecodeFailure(
-                toolName: AIToolDefinition.proposeDesignDocument.name,
-                detail: "\(detail) (arguments \(call.argumentsJSON.utf8.count) bytes)"
+        let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: call.argumentsJSON)
+
+        if outcome.disposition == .rejected {
+            let messageID = allocateMessageID()
+            let wasEmpty = workspace?.designForSelectedPage() == nil
+            pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
+                id: messageID,
+                outcome: outcome,
+                status: .pending,
+                wasEmpty: wasEmpty,
+                originalPrompt: lastUserDesignPrompt,
+                requestedPageID: pageContext.pageID
             )
-            return .failure(L10n.tr("ai.designChangeset.error.decodeDetail", detail))
-        } catch {
+            return .success
+        }
+
+        guard let changeSet = outcome.changeSet else {
+            let summary = outcome.diagnostics
+                .map { "\($0.path): \($0.message)" }
+                .joined(separator: " ")
             AIExchangeConsoleLog.logToolDecodeFailure(
                 toolName: AIToolDefinition.proposeDesignDocument.name,
-                detail: error.localizedDescription
+                detail: summary
             )
             return .failure(L10n.tr("ai.designChangeset.error.decode"))
+        }
+
+        switch DesignChangeSetValidator.validate(
+            changeSet,
+            selectedPageID: pageContext.pageID
+        ) {
+        case .success:
+            let messageID = allocateMessageID()
+            let wasEmpty = workspace?.designForSelectedPage() == nil
+            pendingDesignChangeSets[messageID] = PendingDesignChangeSet(
+                id: messageID,
+                outcome: outcome,
+                status: .pending,
+                wasEmpty: wasEmpty,
+                originalPrompt: lastUserDesignPrompt,
+                requestedPageID: pageContext.pageID
+            )
+            return .success
+        case .failure(let error):
+            let message = Self.designValidationErrorMessage(error)
+            AIExchangeConsoleLog.logToolDecodeFailure(
+                toolName: AIToolDefinition.proposeDesignDocument.name,
+                detail: message
+            )
+            return .failure(message)
         }
     }
 
@@ -776,7 +842,7 @@ final class AIChatStore: ObservableObject {
         pageContext: (pageID: UUID, title: String, blocks: [Block]),
         history: [AIChatMessage],
         userText: String,
-        dualDesignCompare: Bool = false
+        requestMode: AIDesignRequestMode
     ) -> [AIChatMessage] {
         let built = DesignContextBuilder.build(
             pageID: pageContext.pageID,
@@ -784,34 +850,13 @@ final class AIChatStore: ObservableObject {
             blocks: pageContext.blocks,
             design: workspace?.designForSelectedPage()
         )
+        let pageIDString = pageContext.pageID.uuidString
         var system = AIChatMessageBuilder.defaultSystemPrompt
         system += " Current page title: \(pageContext.title)."
-        if dualDesignCompare {
-            system += " The user wants a side-by-side JSON vs HTML design comparison."
-            system += " You MUST call BOTH tools in this turn:"
-            system += " 1) propose_design_document with a full DesignDocument for pageID \(pageContext.pageID.uuidString);"
-            system += " 2) propose_design_html with standalone HTML/CSS for the same pageID and the same visual intent."
-            system += " Keep layout, copy, and colors aligned so the previews can be compared."
-            system += " DesignNode.type must be frame, text, rect, or instance only."
-            system += " Do not call propose_block_changeset."
-            system += " Do not reply with text only — emit both tool calls."
-        } else {
-            system += " When the user asks to edit page blocks, call propose_block_changeset with a ChangeSet for pageID \(pageContext.pageID.uuidString)."
-            let designKind = workspace?.selectedPageDesignKind() ?? .none
-            if designKind == .html {
-                system += " The current page already uses an HTML design. Prefer propose_design_html with standalone HTML/CSS for pageID \(pageContext.pageID.uuidString)."
-                system += " Only call propose_design_document if the user explicitly asks to convert back to structured JSON."
-            } else {
-                system += " When the user asks to edit the design canvas, call propose_design_document with a full DesignDocument for the same pageID \(pageContext.pageID.uuidString)."
-                system += " Prefer propose_design_document so the design stays editable in the inspector."
-            system += " DesignNode.type must be frame, text, rect, or instance only; approximate arcs/circles/pies as rect with cornerRadius."
-            system += " Use type instance only with a componentID that exists in document.components; otherwise use frame or rect (node.id is not a componentID)."
-            system += " Every node needs type; any node with copy must be type text with a text string (omitting type on labels makes them render as solid blocks)."
-            system += " For text, set fontSize plus fontWeight/textAlign/fontFamily when the visual needs bold or centered copy."
-            system += " If structured JSON is impractical, call propose_design_html with standalone HTML/CSS that can be applied and saved."
-            }
-            system += " For general questions, reply with text only."
-        }
+        system += AIDesignRequestPolicy.systemGuidance(
+            for: requestMode,
+            pageID: pageIDString
+        )
         system += "\n\nPage context:\n" + built.text
         if built.truncated {
             system += "\n\n(Additional context omitted — truncated.)"
@@ -937,10 +982,16 @@ final class AIChatStore: ObservableObject {
     }
 }
 
+@MainActor
+final class AIChatScrollState: ObservableObject {
+    @Published var contentOffset: CGPoint = .zero
+}
+
 struct AIChatPanel: View {
     @ObservedObject var store: AIChatStore
     var pageTitle: String?
     var selectedPageID: UUID?
+    @ObservedObject var scrollState: AIChatScrollState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -975,7 +1026,13 @@ struct AIChatPanel: View {
                                         pending: pendingDesign,
                                         selectedPageID: selectedPageID,
                                         onApply: { store.applyPendingDesignChangeSet(messageID: message.id) },
-                                        onDismiss: { store.dismissPendingDesignChangeSet(messageID: message.id) }
+                                        onDismiss: { store.dismissPendingDesignChangeSet(messageID: message.id) },
+                                        onRetry: pendingDesign.outcome.disposition == .rejected
+                                            ? { store.retryRejectedDesign(messageID: message.id) }
+                                            : nil,
+                                        onUseHTML: pendingDesign.outcome.disposition == .rejected
+                                            ? { store.requestHTMLForRejectedDesign(messageID: message.id) }
+                                            : nil
                                     )
                                 }
                                 if let pendingHTML = store.pendingDesignHTMLChangeSets[message.id] {
@@ -991,6 +1048,9 @@ struct AIChatPanel: View {
                         }
                     }
                     .padding(WorkspaceChrome.spacingM)
+
+                    AIChatScrollOffsetTracker(state: scrollState)
+                        .frame(width: 0, height: 0)
                 }
                 .onChange(of: store.messages.count) { _, _ in
                     scrollToBottom(proxy: proxy)
@@ -1038,16 +1098,12 @@ struct AIChatPanel: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(L10n.tr("ai.title"), systemImage: "sparkles")
-                .font(.title3.weight(.semibold))
-            Text(contextHint)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        PaneHeader(
+            title: L10n.tr("ai.title"),
+            subtitle: contextHint
+        ) {
+            EmptyView()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
     }
 
     private var contextHint: String {
@@ -1060,10 +1116,7 @@ struct AIChatPanel: View {
     @ViewBuilder
     private func errorBanner(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
+            StatusBanner(message: message, tone: .destructive)
 
             if store.needsSettings {
                 Button(L10n.tr("ai.openSettings")) {
@@ -1076,7 +1129,6 @@ struct AIChatPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.red.opacity(0.08))
     }
 }
 
@@ -1095,41 +1147,36 @@ private struct AIComposerBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 10) {
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $store.draft)
-                        .font(.body)
-                        .scrollContentBackground(.hidden)
-                        .focused($isFocused)
-                        .frame(minHeight: 44, maxHeight: 132)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 6)
-
-                    if trimmedDraft.isEmpty {
-                        Text(L10n.tr("ai.placeholder"))
+            ComposerSurface(isFocused: isFocused) {
+                HStack(alignment: .bottom, spacing: 10) {
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $store.draft)
                             .font(.body)
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 12)
-                            .allowsHitTesting(false)
-                    }
-                }
+                            .scrollContentBackground(.hidden)
+                            .focused($isFocused)
+                            .frame(minHeight: 44, maxHeight: 132)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 6)
 
-                if store.isSending {
-                    stopButton
-                } else {
-                    HStack(spacing: 8) {
-                        dualDesignButton
-                        sendButton
+                        if trimmedDraft.isEmpty {
+                            Text(L10n.tr("ai.placeholder"))
+                                .font(.body)
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 12)
+                                .allowsHitTesting(false)
+                        }
+                    }
+
+                    if store.isSending {
+                        stopButton
+                    } else {
+                        HStack(spacing: 8) {
+                            dualDesignButton
+                            sendButton
+                        }
                     }
                 }
-            }
-            .padding(12)
-            .background(composerBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: isFocused ? 1.5 : 1)
             }
             .animation(.easeOut(duration: 0.15), value: isFocused)
 
@@ -1141,22 +1188,6 @@ private struct AIComposerBar: View {
         .padding(.horizontal, WorkspaceChrome.spacingM)
         .padding(.vertical, WorkspaceChrome.spacingS)
         .background(WorkspaceChrome.sidebarBackground)
-    }
-
-    private var borderColor: Color {
-        if isFocused {
-            return Color.accentColor.opacity(0.5)
-        }
-        return WorkspaceChrome.separator.opacity(0.9)
-    }
-
-    @ViewBuilder
-    private var composerBackground: some View {
-        if #available(macOS 15.0, *) {
-            Rectangle().fill(.regularMaterial)
-        } else {
-            Rectangle().fill(WorkspaceChrome.contentBackground)
-        }
     }
 
     private var sendButton: some View {
@@ -1427,5 +1458,122 @@ private struct LogTextBlock: View {
     private func copyToPasteboard(_ value: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
+    }
+}
+
+private struct AIChatScrollOffsetTracker: NSViewRepresentable {
+    @ObservedObject var state: AIChatScrollState
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(state: state)
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let marker = NSView(frame: .zero)
+        context.coordinator.scheduleAttachment(from: marker)
+        return marker
+    }
+
+    func updateNSView(_ marker: NSView, context: Context) {
+        context.coordinator.update(state: state)
+        context.coordinator.scheduleAttachment(from: marker)
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    @MainActor
+    final class Coordinator {
+        private var state: AIChatScrollState
+        private weak var scrollView: NSScrollView?
+        private var boundsObserver: NSObjectProtocol?
+        private var attachmentGeneration = 0
+        private var isActive = false
+
+        init(state: AIChatScrollState) {
+            self.state = state
+        }
+
+        func update(state: AIChatScrollState) {
+            self.state = state
+        }
+
+        func scheduleAttachment(from marker: NSView) {
+            attachmentGeneration &+= 1
+            let generation = attachmentGeneration
+            isActive = true
+            DispatchQueue.main.async { [weak self, weak marker] in
+                guard let self,
+                      self.isActive,
+                      self.attachmentGeneration == generation,
+                      let marker
+                else {
+                    return
+                }
+                self.attach(from: marker)
+            }
+        }
+
+        func detach() {
+            attachmentGeneration &+= 1
+            isActive = false
+            removeBoundsObserver()
+        }
+
+        private func removeBoundsObserver() {
+            if let boundsObserver {
+                NotificationCenter.default.removeObserver(boundsObserver)
+            }
+            boundsObserver = nil
+            scrollView = nil
+        }
+
+        private func attach(from marker: NSView) {
+            var ancestor: NSView? = marker
+            while let current = ancestor {
+                if let scrollView = current as? NSScrollView {
+                    attach(to: scrollView)
+                    return
+                }
+                ancestor = current.superview
+            }
+        }
+
+        private func attach(to nextScrollView: NSScrollView) {
+            guard scrollView !== nextScrollView else {
+                restoreOffset()
+                return
+            }
+
+            removeBoundsObserver()
+            scrollView = nextScrollView
+            nextScrollView.contentView.postsBoundsChangedNotifications = true
+            restoreOffset()
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: nextScrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.captureOffset()
+                }
+            }
+        }
+
+        private func captureOffset() {
+            guard let scrollView else { return }
+            let offset = scrollView.contentView.bounds.origin
+            guard state.contentOffset != offset else { return }
+            state.contentOffset = offset
+        }
+
+        private func restoreOffset() {
+            guard let scrollView, scrollView.contentView.bounds.origin != state.contentOffset else {
+                return
+            }
+            scrollView.contentView.scroll(to: state.contentOffset)
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 }

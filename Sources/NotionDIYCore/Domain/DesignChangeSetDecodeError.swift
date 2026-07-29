@@ -5,6 +5,7 @@ public enum DesignChangeSetDecodeError: Error, Equatable, Sendable, LocalizedErr
     case invalidJSONObject(String)
     case documentStillStringAfterRepair
     case decoding(String)
+    case rejected(String)
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +16,8 @@ public enum DesignChangeSetDecodeError: Error, Equatable, Sendable, LocalizedErr
         case .documentStillStringAfterRepair:
             return "The design document field was a string but could not be parsed as JSON."
         case .decoding(let detail):
+            return detail
+        case .rejected(let detail):
             return detail
         }
     }

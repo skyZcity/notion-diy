@@ -25,57 +25,39 @@ struct ChangeSetCardView: View {
     }
 
     var body: some View {
-        ChromeCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(L10n.tr("ai.changeset.title"))
-                    .font(.subheadline.weight(.semibold))
-
+        ChangeSetCardShell(
+            title: L10n.tr("ai.changeset.title"),
+            state: visualState,
+            canApply: canApply,
+            applyTitle: L10n.tr("ai.changeset.apply"),
+            dismissTitle: L10n.tr("ai.changeset.dismiss"),
+            appliedTitle: L10n.tr("ai.changeset.applied"),
+            dismissedTitle: L10n.tr("ai.changeset.dismissed"),
+            blockedMessage: L10n.tr("ai.changeset.blocked"),
+            onApply: onApply,
+            onDismiss: onDismiss
+        ) {
+            VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xs) {
                 ForEach(Array(pending.changeSet.operations.enumerated()), id: \.offset) { _, operation in
                     Text(operationSummary(operation))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                statusLabel
-
-                if pending.status == .pending || pending.status == .blockedPageMismatch {
-                    HStack(spacing: 8) {
-                        Button(L10n.tr("ai.changeset.apply"), action: onApply)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!canApply)
-
-                        Button(L10n.tr("ai.changeset.dismiss"), action: onDismiss)
-                            .buttonStyle(.bordered)
-                    }
-
-                    if pending.status == .blockedPageMismatch
-                        || (pending.status == .pending && selectedPageID != pending.changeSet.pageID)
-                    {
-                        Text(L10n.tr("ai.changeset.blocked"))
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
             }
         }
-        .frame(maxWidth: 260, alignment: .leading)
     }
 
-    @ViewBuilder
-    private var statusLabel: some View {
+    private var visualState: ChangeSetCardVisualState {
         switch pending.status {
-        case .pending, .blockedPageMismatch:
-            EmptyView()
+        case .pending:
+            .pending
+        case .blockedPageMismatch:
+            .blocked
         case .applied:
-            Label(L10n.tr("ai.changeset.applied"), systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.green)
+            .applied
         case .dismissed:
-            Label(L10n.tr("ai.changeset.dismissed"), systemImage: "xmark.circle")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            .dismissed
         }
     }
 

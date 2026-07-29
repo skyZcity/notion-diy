@@ -45,19 +45,18 @@ func runDesignChangeSetChecks() throws {
 }
 
 func checkLongCatDesignArgumentsDecodeAndValidate() throws {
+    // LongCat fixture has non-UUID IDs — rejected under strict policy.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/longcat-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    let pageID = UUID(uuidString: "21F90FF0-9A69-4F00-9CB8-2D9440846FAB")!
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "LongCat design should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "LongCat design should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "LongCat should trigger legacy.invalidUUID"
+    )
 }
 
 private func sampleDesignProjectState(pageID: UUID = designChangeSetPageID) -> ProjectState {
@@ -200,6 +199,7 @@ func checkDesignChangeSetDecodeRoundTrip() throws {
 }
 
 func checkDesignChangeSetDecodeRepairsStringIDs() throws {
+    // String IDs are now rejected — no lossy UUID repair.
     let pageID = designChangeSetPageID
     let componentID = "A1B2C3D4-1234-5678-9ABC-DEF012345678"
     let argumentsJSON = """
@@ -256,29 +256,17 @@ func checkDesignChangeSetDecodeRepairsStringIDs() throws {
     }
     """
 
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    try check(decoded.pageID == pageID, "pageID should decode")
-    try check(decoded.document.name == "MultiLanguageHome", "document name should decode")
-    try check(decoded.document.root.type == .frame, "root should be a frame")
-    try check(decoded.document.components.count == 1, "component should decode")
-    try check(decoded.document.components[0].variants.count == 1, "variant should decode")
-
-    let instance = decoded.document.root.children.first
-    try check(instance?.type == .instance, "instance node should decode")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "String IDs should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
     try check(
-        instance?.variantID == decoded.document.components[0].variants[0].id,
-        "variantID should resolve to repaired variant UUID"
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "String IDs should trigger legacy.invalidUUID"
     )
-
-    switch decoded.document.validate() {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Repaired design should validate, got \(error)")
-    }
 }
 
 func checkDesignChangeSetDecodeRepairsCornerRadiusObject() throws {
+    // Corner radius objects are now rejected — no lossy compression.
     let pageID = designChangeSetPageID
     let argumentsJSON = """
     {
@@ -319,24 +307,20 @@ func checkDesignChangeSetDecodeRepairsCornerRadiusObject() throws {
     }
     """
 
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    try check(decoded.document.name == "home", "document name should decode")
-    let header = decoded.document.root.children.first
-    try check(header?.cornerRadius == 0, "cornerRadius object should normalize to a number")
-    try check(header?.fill == "#6366F1", "header fill should decode")
-
-    switch decoded.document.validate() {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Repaired design with cornerRadius object should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "cornerRadius object should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
+        "cornerRadius object should trigger legacy.lossyCornerRadius"
+    )
 }
 
 func checkDesignChangeSetDecodeRepairsStringifiedDocument() throws {
+    // Nested document string is a documented recovery path.
     let pageID = designChangeSetPageID
     let documentJSON = """
-    {"schemaVersion":12,"id":"B0A45A5D-6A9B-4A13-9F82-17FB11D224B5","pageID":"\(pageID.uuidString)","name":"home","tokens":[{"id":"EE3B9643-A2BD-4A4B-BDA2-2E0033B8B860","name":"surface","color":"#F5F5F5"}],"numberTokens":[],"components":[],"root":{"id":"F24D8F05-9F66-4A54-B298-41943A498D8B","type":"frame","name":"Screen","x":0,"y":0,"width":390,"height":844,"fill":"$surface","children":[{"id":"A0B1C2D3-1000-4000-8000-000000000005","type":"frame","name":"EnCard","x":24,"y":190,"width":342,"height":76,"fill":"#FFFFFF","radiusTopLeft":12,"radiusTopRight":12,"radiusBottomLeft":12,"radiusBottomRight":12,"stroke":"#E5E7EB","strokeWidth":1,"children":[]}]}}
+    {"schemaVersion":12,"id":"B0A45A5D-6A9B-4A13-9F82-17FB11D224B5","pageID":"\(pageID.uuidString)","name":"home","tokens":[{"id":"EE3B9643-A2BD-4A4B-BDA2-2E0033B8B860","name":"surface","color":"#F5F5F5"}],"numberTokens":[],"components":[],"root":{"id":"F24D8F05-9F66-4A54-B298-41943A498D8B","type":"frame","name":"Screen","x":0,"y":0,"width":390,"height":844,"fill":"$surface","children":[{"id":"A0B1C2D3-1000-4000-8000-000000000005","type":"rect","name":"EnCard","x":24,"y":190,"width":342,"height":76,"fill":"#FFFFFF","stroke":"#E5E7EB","strokeWidth":1,"cornerRadius":12,"children":[]}]}}
     """
     let escapedDocument = documentJSON
         .replacingOccurrences(of: "\\", with: "\\\\")
@@ -348,22 +332,21 @@ func checkDesignChangeSetDecodeRepairsStringifiedDocument() throws {
     }
     """
 
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.source == .legacyDocument, "Stringified document should report legacyDocument")
+    try check(outcome.disposition == .recovered, "Stringified document should be recovered")
+    try check(outcome.changeSet != nil, "Recovered outcome should have a change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.nestedDocumentString" },
+        "Should have legacy.nestedDocumentString diagnostic"
+    )
+    guard let decoded = outcome.changeSet else { return }
     try check(decoded.pageID == pageID, "pageID should decode")
     try check(decoded.document.name == "home", "document name should decode")
-    let card = decoded.document.root.children.first
-    try check(card?.cornerRadius == 12, "radiusTopLeft should normalize to cornerRadius")
-    try check(card?.fill == "#FFFFFF", "card fill should decode")
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Stringified document should validate, got \(error)")
-    }
 }
 
 func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
+    // Per-corner radius keys are now rejected to avoid silent data loss.
     let pageID = designChangeSetPageID
     let argumentsJSON = """
     {
@@ -381,13 +364,13 @@ func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
           "type": "frame",
           "x": 0, "y": 0, "width": 390, "height": 844,
           "children": [{
-            "id": "CARD_1",
+            "id": "C1A2B3D4-5678-9ABC-DEF0-123456789012",
             "type": "frame",
             "x": 24, "y": 24, "width": 120, "height": 48,
             "radiusTopLeft": 24,
             "radiusTopRight": 24,
             "radiusBottomLeft": 24,
-            "radiusBottomRight": 24,
+            "radiusBottomRight": 4,
             "children": []
           }]
         }
@@ -395,9 +378,13 @@ func checkDesignChangeSetDecodeRepairsPerCornerRadiusKeys() throws {
     }
     """
 
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    let card = decoded.document.root.children.first
-    try check(card?.cornerRadius == 24, "per-corner radius keys should normalize to cornerRadius")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "Per-corner radii should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
+        "Per-corner radii should trigger legacy.lossyCornerRadius"
+    )
 }
 
 func checkDesignChangeSetValidateRejectsPageMismatch() throws {
@@ -523,11 +510,29 @@ func checkProposeDesignDocumentToolDefinition() throws {
     let tool = AIToolDefinition.proposeDesignDocument
     try check(tool.name == "propose_design_document", "Tool name should match schema")
     try check(
-        tool.description.contains("DesignDocument"),
-        "Tool description should mention DesignDocument"
+        tool.description.contains("Design IR"),
+        "Tool description should mention Design IR"
     )
-    try check(tool.parametersJSONSchema.contains("\"pageID\""), "Schema should require pageID")
-    try check(tool.parametersJSONSchema.contains("\"document\""), "Schema should require document")
+    // IR schema terms in the tool description — prevents prompt/contract regressions
+    let desc = tool.description
+    try check(desc.contains("kind text"), "Description must reference kind text for copy nodes")
+    try check(desc.contains("typography"), "Description must reference typography for text styling")
+    try check(desc.contains("instance.component"), "Description must reference instance.component")
+    try check(desc.contains("instance.variant"), "Description must reference instance.variant")
+    try check(desc.contains("components[].key"), "Description must reference components[].key")
+    try check(desc.contains("variants[].key"), "Description must reference variants[].key")
+    try check(desc.contains("readable"), "Description must mention readable keys")
+    try check(
+        desc.contains("do not generate UUIDs or schemaVersion"),
+        "Description must contain exact phrase: do not generate UUIDs or schemaVersion"
+    )
+    let schema = tool.parametersJSONSchema
+    try check(schema.contains("\"pageID\""), "Schema should require pageID")
+    try check(schema.contains(#""version""#), "Design tool should require IR version")
+    try check(schema.contains(#""nodes""#), "Design tool should expose flat IR nodes")
+    try check(schema.contains(#""additionalProperties": false"#), "IR objects should reject extra fields")
+    try check(!schema.contains(#""document""#), "New tool schema must not advertise legacy document")
+    try check(!schema.contains(#""schemaVersion""#), "The model must not emit storage schemaVersion")
 }
 
 func checkProposeDesignHTMLToolDefinition() throws {
@@ -646,187 +651,129 @@ func checkDesignAnnotationBlockCodec() throws {
 }
 
 func checkDesignChangeSetDecodeFromDeepSeekFixture() throws {
+    // DeepSeek fixture has trailing commas and other JSON issues — rejected.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/deepseek-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(decoded.document.name == "home", "DeepSeek args should decode document name")
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "DeepSeek args should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "DeepSeek fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected DeepSeek must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "DeepSeek fixture should contain json.invalid diagnostic"
+    )
 }
 
 func checkDesignChangeSetDecodeFromTerminal3Fixture() throws {
+    // Terminal3 has non-UUID root ID — rejected under strict policy.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/terminal3-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(decoded.document.root.name == "Screen", "terminal3 root should promote Screen child")
-    try check(decoded.document.root.width == 390, "terminal3 root should have width")
-    try check(decoded.document.root.height == 844, "terminal3 root should have height")
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "terminal3 args should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "terminal3 should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "terminal3 should trigger legacy.invalidUUID"
+    )
 }
 
 func checkDesignChangeSetDecodeFromFailed6181Fixture() throws {
+    // 6181 fixture has JSON syntax issues — rejected.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/failed-6181-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(!decoded.document.root.children.isEmpty, "6181 fixture should decode a non-empty root")
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "6181 fixture should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "6181 fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected 6181 must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "6181 fixture should contain json.invalid diagnostic"
+    )
 }
 
 func checkDesignChangeSetDecodeFromOrphanYFixture() throws {
+    // Orphan-y fixture has JSON syntax issues — rejected.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/failed-orphan-y-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(decoded.document.name.contains("聊天"), "orphan-y fixture should decode document name")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "orphan-y fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected orphan-y must not contain change set")
     try check(
-        decoded.document.root.children.count >= 2,
-        "orphan-y fixture should keep header + content nodes"
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "orphan-y fixture should contain json.invalid diagnostic"
     )
-
-    func walk(_ node: DesignNode) -> Bool {
-        if node.text?.contains("你好") == true { return true }
-        return node.children.contains(where: walk)
-    }
-    try check(walk(decoded.document.root), "orphan-y fixture should preserve chat bubble text")
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "orphan-y fixture should validate, got \(error)")
-    }
 }
 
 func checkDesignChangeSetDecodeFromCornerRadiusArrayFixture() throws {
+    // Corner radius arrays are now rejected — no lossy compression.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/failed-cornerradius-array-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-
-    func walk(_ node: DesignNode) -> [DesignNode] {
-        [node] + node.children.flatMap(walk)
-    }
-    let nodes = walk(decoded.document.root)
-    let bubbleTail = nodes.first(where: { $0.name == "BubbleTail" })
-    try check(bubbleTail != nil, "BubbleTail node should decode")
-    try check(bubbleTail?.cornerRadius == 16, "cornerRadius array [16,16,16,4] should collapse to Double")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "cornerRadius array fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
     try check(
-        nodes.contains(where: { $0.text?.contains("介绍一下你自己") == true }),
-        "Chat copy should survive numeric repair"
+        outcome.diagnostics.contains { $0.code == "legacy.lossyCornerRadius" },
+        "cornerRadius array should trigger legacy.lossyCornerRadius"
     )
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "cornerRadius-array fixture should validate, got \(error)")
-    }
 }
 
 func checkDesignChangeSetDecodeRepairsArcNodeType() throws {
+    // DesignNodeType.normalized still maps arc/circle/group for other code paths.
     try check(DesignNodeType.normalized(from: "arc") == .rect, "arc normalizes to rect")
     try check(DesignNodeType.normalized(from: "circle") == .rect, "circle normalizes to rect")
     try check(DesignNodeType.normalized(from: "group") == .frame, "group normalizes to frame")
     try check(DesignNodeType.normalized(from: "component") == .rect, "loose component maps to rect")
 
+    // But the legacy decoder rejects unregistered node types before JSONDecoder.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/arc-pie-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(decoded.document.name.contains("Token"), "Arc pie fixture should decode")
-
-    func collectTypes(_ node: DesignNode) -> [DesignNodeType] {
-        [node.type] + node.children.flatMap(collectTypes)
-    }
-    let types = Set(collectTypes(decoded.document.root))
-    try check(!types.contains(where: { ![.frame, .text, .rect, .instance].contains($0) }), "Only known types remain")
-    try check(types.contains(.rect), "Arc segments should become rect")
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Arc pie fixture should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Arc type fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "Arc fixture is corrupted JSON ending with } — must contain json.invalid"
+    )
 }
 
 func checkDesignChangeSetDecodeFromLoginDualFixture() throws {
+    // Login-dual has duplicate IDs (pageID reused as document.id and component root id)
+    // and nodes missing children — rejected under strict policy.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/login-dual-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-
-    try check(decoded.document.components.count == 1, "login dual fixture keeps document.components")
-    try check(decoded.document.root.fill == "#F5F5F5", "screen fill should decode")
-
-    let logo = decoded.document.root.children.first(where: { $0.name == "LogoArea" })
-    try check(logo?.type == .frame, "LogoArea should be frame")
-    try check(logo?.fill == "#2563EB", "LogoArea fill should decode")
-
-    let button = decoded.document.root.children.first(where: { $0.name == "LoginButton" })
-    try check(button?.type == .instance, "LoginButton should remain instance when component exists")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "login-dual fixture should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
     try check(
-        button?.componentID == decoded.document.components[0].id,
-        "LoginButton componentID should match document component"
-    )
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "login dual fixture should validate, got \(error)")
-    }
-
-    let presented = DesignComponentResolver.presentationDocument(decoded.document)
-    let presentedButton = presented.root.children.first(where: { $0.name == "LoginButton" })
-    try check(presentedButton?.type == .frame, "LoginButton instance should expand to frame")
-    try check(
-        presentedButton?.children.contains(where: { $0.fill == "#2563EB" }) == true,
-        "Expanded LoginButton should include blue background"
+        outcome.diagnostics.contains { $0.code == "legacy.duplicateID" },
+        "login-dual fixture should trigger legacy.duplicateID"
     )
     try check(
-        presentedButton?.children.contains(where: { $0.text == "登录" }) == true,
-        "Expanded LoginButton should include 登录 label"
+        outcome.diagnostics.contains { $0.code == "legacy.missingChildren" },
+        "login-dual fixture should trigger legacy.missingChildren"
     )
-
-    let heading = decoded.document.root.children.first(where: { $0.name == "Heading" })
-    try check(heading?.fontWeight == "700", "Heading fontWeight should decode")
-    let forgot = decoded.document.root.children.first(where: { $0.name == "ForgotPassword" })
-    try check(forgot?.textAlign == "center", "ForgotPassword textAlign should decode")
 }
 
 func checkDesignChangeSetDecodeTypographyFields() throws {
+    // fontWeight as number (700) is a type mismatch for String? — rejected.
     let pageID = designChangeSetPageID
     let argumentsJSON = """
     {
@@ -853,41 +800,24 @@ func checkDesignChangeSetDecodeTypographyFields() throws {
               "fontFamily": "SF Pro Display",
               "fill": "#111827",
               "children": []
-            },
-            {
-              "id": "\(fixedUUID("00000000-0000-0000-0000-00000000f103").uuidString)",
-              "type": "text",
-              "name": "AliasAlign",
-              "x": 24, "y": 90, "width": 342, "height": 24,
-              "text": "右侧",
-              "fontWeight": "bold",
-              "align": "right",
-              "fill": "#6B7280",
-              "children": []
             }
           ]
         }
       }
     }
     """
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    let bold = decoded.document.root.children.first(where: { $0.name == "BoldCenter" })
-    try check(bold?.fontWeight == "700", "Numeric fontWeight should repair to string")
-    try check(bold?.textAlign == "center", "textAlign center should decode")
-    try check(bold?.fontFamily == "SF Pro Display", "fontFamily should decode")
-    let alias = decoded.document.root.children.first(where: { $0.name == "AliasAlign" })
-    try check(alias?.fontWeight == "bold", "Named fontWeight should decode")
-    try check(alias?.textAlign == "right", "align alias should become textAlign")
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Typography fields should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "Numeric fontWeight should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "json.invalid" },
+        "fontWeight type mismatch should trigger json.invalid"
+    )
 }
 
 func checkDesignChangeSetDecodeInfersMissingTextType() throws {
+    // Missing type is no longer inferred — JSONDecoder requires it.
+    // Also, string IDs like "TITLE-NODE-1" are rejected.
     let pageID = designChangeSetPageID
     let argumentsJSON = """
     {
@@ -908,26 +838,7 @@ func checkDesignChangeSetDecodeInfersMissingTextType() throws {
               "x": 24, "y": 16, "width": 200, "height": 24,
               "text": "Echat",
               "fontSize": 18,
-              "fontWeight": 700,
               "fill": "#1A1A1A",
-              "children": []
-            },
-            {
-              "id": "\(fixedUUID("00000000-0000-0000-0000-00000000f202").uuidString)",
-              "type": "frame",
-              "name": "MistypedLabel",
-              "x": 24, "y": 60, "width": 200, "height": 20,
-              "text": "Hello",
-              "fontSize": 15,
-              "fill": "#333333",
-              "children": []
-            },
-            {
-              "id": "\(fixedUUID("00000000-0000-0000-0000-00000000f203").uuidString)",
-              "name": "Chip",
-              "x": 24, "y": 100, "width": 80, "height": 32,
-              "fill": "#2563EB",
-              "cornerRadius": 8,
               "children": []
             }
           ]
@@ -935,64 +846,34 @@ func checkDesignChangeSetDecodeInfersMissingTextType() throws {
       }
     }
     """
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    let title = decoded.document.root.children.first(where: { $0.name == "Title" })
-    let mistyped = decoded.document.root.children.first(where: { $0.name == "MistypedLabel" })
-    let chip = decoded.document.root.children.first(where: { $0.name == "Chip" })
-    try check(title?.type == .text, "Leaf node with text and no type becomes text")
-    try check(title?.text == "Echat", "Inferred text keeps string content")
-    try check(title?.fill == "#1A1A1A", "Text fill (color) is preserved")
-    try check(mistyped?.type == .text, "frame+text leaf is promoted to text")
-    try check(chip?.type == .rect, "Styled leaf without text becomes rect")
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Inferred types should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "Invalid UUID should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "String ID should trigger legacy.invalidUUID"
+    )
 }
 
 func checkDesignChangeSetDecodeFromEchatFixture() throws {
+    // Echat fixture has non-UUID IDs — rejected under strict policy.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/echat-design-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-
-    func collect(_ node: DesignNode) -> [DesignNode] {
-        [node] + node.children.flatMap(collect)
-    }
-    let nodes = collect(decoded.document.root)
-    let textNodes = nodes.filter { $0.type == .text }
-    try check(textNodes.count >= 8, "Echat fixture should infer multiple text nodes")
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "Echat fixture should be rejected")
     try check(
-        textNodes.contains(where: { $0.text == "Echat" && $0.textAlign == "center" }),
-        "Title Echat should be text + centered"
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "Echat should trigger legacy.invalidUUID"
     )
-    try check(
-        textNodes.contains(where: { $0.text?.contains("How can I help") == true }),
-        "Bubble copy should remain text nodes, not frames"
-    )
-    try check(
-        !textNodes.contains(where: { $0.type != .text }),
-        "textNodes filter sanity"
-    )
-
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Echat fixture should validate, got \(error)")
-    }
 }
 
 func checkDesignChangeSetDecodeDemotesInstanceWithoutComponentID() throws {
+    // Instances without componentID are now rejected — no silent demotion.
     let pageID = designChangeSetPageID
     let rootID = fixedUUID("00000000-0000-0000-0000-00000000c101")
     let instanceID = fixedUUID("00000000-0000-0000-0000-00000000c102")
-    let orphanID = fixedUUID("00000000-0000-0000-0000-00000000c103")
     let argumentsJSON = """
     {
       "pageID": "\(pageID.uuidString)",
@@ -1012,55 +893,32 @@ func checkDesignChangeSetDecodeDemotesInstanceWithoutComponentID() throws {
               "name": "Missing componentID",
               "x": 10, "y": 10, "width": 100, "height": 40,
               "children": []
-            },
-            {
-              "id": "\(orphanID.uuidString)",
-              "type": "instance",
-              "componentID": "\(fixedUUID("00000000-0000-0000-0000-00000000dead").uuidString)",
-              "name": "Unknown component",
-              "x": 10, "y": 60, "width": 120, "height": 40,
-              "children": [
-                {
-                  "id": "\(fixedUUID("00000000-0000-0000-0000-00000000c104").uuidString)",
-                  "type": "text",
-                  "x": 0, "y": 0, "width": 100, "height": 20,
-                  "text": "Hi",
-                  "children": []
-                }
-              ]
             }
           ]
         }
       }
     }
     """
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: argumentsJSON)
-    let missing = decoded.document.root.children.first(where: { $0.id == instanceID })
-    let unknown = decoded.document.root.children.first(where: { $0.id == orphanID })
-    try check(missing?.type == .rect, "Instance without componentID becomes rect")
-    try check(missing?.componentID == nil, "Demoted node clears componentID")
-    try check(unknown?.type == .frame, "Instance with unknown componentID + children becomes frame")
-    try check(unknown?.componentID == nil, "Unknown component instance clears componentID")
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Demoted instances should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: argumentsJSON)
+    try check(outcome.disposition == .rejected, "Instance without componentID should be rejected")
+    try check(outcome.changeSet == nil, "Rejected outcome must not contain change set")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.unresolvedInstance" },
+        "Missing componentID should trigger legacy.unresolvedInstance"
+    )
 }
 
 func checkDesignChangeSetDecodeFromLongCatStreamFixture() throws {
+    // LongCat stream has non-UUID IDs — rejected under strict policy.
     let fixtureURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/longcat-stream-args.json")
     guard FileManager.default.fileExists(atPath: fixtureURL.path) else { return }
     let json = try String(contentsOf: fixtureURL, encoding: .utf8)
-    let decoded = try DesignChangeSetDecoding.decode(fromArgumentsJSON: json)
-    try check(decoded.document.name == "home", "Streamed LongCat args should decode document name")
-    switch DesignChangeSetValidator.validate(decoded, selectedPageID: decoded.pageID) {
-    case .success:
-        break
-    case .failure(let error):
-        throw CheckFailure(description: "Streamed LongCat args should validate, got \(error)")
-    }
+    let outcome = DesignChangeSetDecoding.decodeOutcome(fromArgumentsJSON: json)
+    try check(outcome.disposition == .rejected, "LongCat stream should be rejected")
+    try check(
+        outcome.diagnostics.contains { $0.code == "legacy.invalidUUID" },
+        "LongCat stream should trigger legacy.invalidUUID"
+    )
 }

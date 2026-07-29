@@ -2,8 +2,16 @@ import AppKit
 import NotionDIYCore
 import SwiftUI
 
+private enum PreviewUtilityGroup: CaseIterable, Hashable {
+    case inspector
+    case colorTokens
+    case numberTokens
+    case components
+    case projectLibrary
+}
+
 @MainActor
-private final class PreviewDeviceState: ObservableObject {
+final class PreviewDeviceState: ObservableObject {
     @Published var previewDevice: DesignPreviewDevice = .phone
     @Published var isAddTokenPresented = false
     @Published var tokenNameDraft = ""
@@ -31,12 +39,15 @@ private final class PreviewDeviceState: ObservableObject {
     @Published var inspectorLinkURL = ""
     @Published var inspectorLinkPageID = ""
     @Published var isInspectorSyncing = false
+    @Published fileprivate var expandedUtilityGroups = Set(PreviewUtilityGroup.allCases)
 }
 
 struct DesignPreviewPane: View {
     @ObservedObject var store: ProjectWorkspaceStore
     @ObservedObject var chatStore: AIChatStore
-    @StateObject private var previewDeviceState = PreviewDeviceState()
+    @ObservedObject var previewDeviceState: PreviewDeviceState
+    @Binding var isUtilityDrawerPresented: Bool
+    @Binding var utilitySection: PreviewUtilitySection
 
     private var previewDevice: DesignPreviewDevice {
         previewDeviceState.previewDevice
@@ -55,16 +66,31 @@ struct DesignPreviewPane: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            previewToolbar
+        ZStack(alignment: .trailing) {
+            VStack(spacing: 0) {
+                PaneHeader(
+                    title: previewTitle,
+                    subtitle: L10n.tr("design.subtitle")
+                ) {
+                    EmptyView()
+                }
 
-            GlassPanel {
-                previewContent
+                previewToolbar
+
+                GlassPanel {
+                    previewContent
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if isUtilityDrawerPresented {
+                previewUtilityDrawer
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: store.selectedPageID) { _, _ in
             clearDesignNodeSelection()
+            isUtilityDrawerPresented = false
         }
         .alert(
             "添加颜色令牌",
@@ -136,20 +162,14 @@ struct DesignPreviewPane: View {
         }
     }
 
-    private var previewToolbar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(
-                    activeProposal != nil && activeHTMLProposal != nil
-                        ? L10n.tr("design.compare.jsonHtml")
-                        : (hasPendingProposal ? L10n.tr("design.pendingTitle") : L10n.tr("design.title"))
-                )
-                    .font(.title2.weight(.semibold))
-                Text(L10n.tr("design.subtitle"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    private var previewTitle: String {
+        activeProposal != nil && activeHTMLProposal != nil
+            ? L10n.tr("design.compare.jsonHtml")
+            : (hasPendingProposal ? L10n.tr("design.pendingTitle") : L10n.tr("design.title"))
+    }
 
+    private var previewToolbar: some View {
+        PaneToolbar {
             if showsDevicePicker {
                 Picker("", selection: $previewDeviceState.previewDevice) {
                     ForEach(DesignPreviewDevice.allCases, id: \.self) { device in
@@ -169,30 +189,74 @@ struct DesignPreviewPane: View {
                 .frame(maxWidth: 160)
             }
 
-            if canExportDesign {
-                Button(L10n.tr("design.export.button")) {
-                    exportDesignHTML()
-                }
-                Button(L10n.tr("design.reviewExport.button")) {
-                    exportDesignReviewPack()
-                }
-                Button("导出 SwiftUI…") {
-                    exportGeneratedSwiftUI()
-                }
-                Button("导出 React…") {
-                    exportGeneratedReact()
-                }
-            }
+            Spacer(minLength: WorkspaceChrome.Spacing.xs)
 
             Button {
-                chatStore.sendDualDesignCompare(pageTitle: store.selectedPageTitle)
+                toggleUtilitySection(.inspector)
             } label: {
-                Label(L10n.tr("ai.dualDesign.button"), systemImage: "rectangle.split.2x1")
+                Label(
+                    L10n.tr("workspace.preview.inspector"),
+                    systemImage: "slider.horizontal.3"
+                )
             }
-            .disabled(chatStore.isSending || store.selectedPageID == nil)
-            .help(L10n.tr("ai.dualDesign.help"))
+            .controlSize(.small)
+            .accessibilityAddTraits(
+                isUtilityDrawerPresented && utilitySection == .inspector
+                    ? .isSelected
+                    : []
+            )
 
-            Spacer()
+            Button {
+                toggleUtilitySection(.resources)
+            } label: {
+                Label(
+                    L10n.tr("workspace.preview.resources"),
+                    systemImage: "square.grid.2x2"
+                )
+            }
+            .controlSize(.small)
+            .accessibilityAddTraits(
+                isUtilityDrawerPresented && utilitySection == .resources
+                    ? .isSelected
+                    : []
+            )
+
+            Menu(L10n.tr("workspace.more")) {
+                if canExportDesign {
+                    Button(L10n.tr("design.export.button")) {
+                        exportDesignHTML()
+                    }
+                    Button(L10n.tr("design.reviewExport.button")) {
+                        exportDesignReviewPack()
+                    }
+                    Button("导出 SwiftUI…") {
+                        exportGeneratedSwiftUI()
+                    }
+                    Button("导出 React…") {
+                        exportGeneratedReact()
+                    }
+                }
+
+                Button {
+                    chatStore.sendDualDesignCompare(pageTitle: store.selectedPageTitle)
+                } label: {
+                    Label(
+                        L10n.tr("ai.dualDesign.button"),
+                        systemImage: "rectangle.split.2x1"
+                    )
+                }
+                .disabled(chatStore.isSending || store.selectedPageID == nil)
+                .help(L10n.tr("ai.dualDesign.help"))
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func toggleUtilitySection(_ section: PreviewUtilitySection) {
+        if isUtilityDrawerPresented, utilitySection == section {
+            isUtilityDrawerPresented = false
+        } else {
+            utilitySection = section
         }
     }
 
@@ -495,21 +559,13 @@ struct DesignPreviewPane: View {
     }
 
     private func designState(_ design: DesignDocument) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(design.name)
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.sm) {
+            Text(design.name)
+                .font(WorkspaceChrome.Typography.paneTitle)
 
-                deviceChrome {
-                    currentDesignWebView(design: design)
-                }
+            deviceChrome {
+                currentDesignWebView(design: design)
             }
-            .padding(.trailing, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            Divider()
-
-            designResourcesSidebar(design)
         }
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
     }
@@ -529,20 +585,56 @@ struct DesignPreviewPane: View {
         .frame(maxWidth: .infinity, minHeight: 240, alignment: .topLeading)
     }
 
-    private func designResourcesSidebar(_ design: DesignDocument) -> some View {
+    private var previewUtilityDrawer: some View {
+        WorkspaceOverlayDrawer(
+            edge: .trailing,
+            width: WorkspaceChrome.previewUtilityWidth
+        ) {
+            VStack(spacing: 0) {
+                Picker("", selection: $utilitySection) {
+                    Text(L10n.tr("workspace.preview.inspector"))
+                        .tag(PreviewUtilitySection.inspector)
+                    Text(L10n.tr("workspace.preview.resources"))
+                        .tag(PreviewUtilitySection.resources)
+                }
+                .pickerStyle(.segmented)
+                .padding(WorkspaceChrome.Spacing.md)
+
+                Divider()
+
+                previewUtilityContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var previewUtilityContent: some View {
+        if let design = store.designForSelectedPage() {
+            switch utilitySection {
+            case .inspector:
+                nodeInspectorSection(design)
+            case .resources:
+                resourcesSections(design)
+            }
+        } else {
+            WorkspaceEmptyState(
+                systemImage: "rectangle.dashed",
+                title: L10n.tr("design.empty")
+            )
+        }
+    }
+
+    private func resourcesSections(_ design: DesignDocument) -> some View {
         WorkspaceScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.sm) {
                 tokensSection(design)
                 numberTokensSection(design)
                 componentsSection(design)
                 projectLibrarySection()
-                nodeInspectorSection(design)
             }
-            .padding(12)
+            .padding(WorkspaceChrome.Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 280)
-        .background(WorkspaceChrome.sidebarBackground)
     }
 
     @ViewBuilder
@@ -550,15 +642,18 @@ struct DesignPreviewPane: View {
         if let nodeID = previewDeviceState.selectedDesignNodeID,
            let node = design.node(id: nodeID)
         {
-            ChromeCard {
-                DisclosureGroup(isExpanded: .constant(true)) {
-                    VStack(alignment: .leading, spacing: 8) {
+            WorkspaceScrollView {
+                InspectorSection(
+                    title: "\(L10n.tr("workspace.preview.inspector")) · \(node.name ?? node.type.rawValue)",
+                    isExpanded: utilityGroupBinding(.inspector)
+                ) {
+                    VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xs) {
                         Text("类型：\(node.type.rawValue)")
-                            .font(.caption)
+                            .font(WorkspaceChrome.Typography.caption)
                             .foregroundStyle(.secondary)
                         if let name = node.name, !name.isEmpty {
                             Text("名称：\(name)")
-                                .font(.caption)
+                                .font(WorkspaceChrome.Typography.caption)
                                 .foregroundStyle(.secondary)
                         }
 
@@ -718,14 +813,34 @@ struct DesignPreviewPane: View {
                             clearDesignNodeSelection()
                         }
                         .buttonStyle(.borderless)
-                        .font(.caption)
+                        .font(WorkspaceChrome.Typography.caption)
                     }
-                } label: {
-                    Text("检查器 · \(node.name ?? node.type.rawValue)")
-                        .font(.subheadline.weight(.medium))
                 }
+                .padding(WorkspaceChrome.Spacing.md)
             }
+        } else {
+            WorkspaceEmptyState(
+                systemImage: "cursorarrow.click",
+                title: L10n.tr("workspace.preview.inspector.empty")
+            )
         }
+    }
+
+    private func utilityGroupBinding(_ group: PreviewUtilityGroup) -> Binding<Bool> {
+        Binding(
+            get: {
+                previewDeviceState.expandedUtilityGroups.contains(group)
+            },
+            set: { isExpanded in
+                var groups = previewDeviceState.expandedUtilityGroups
+                if isExpanded {
+                    groups.insert(group)
+                } else {
+                    groups.remove(group)
+                }
+                previewDeviceState.expandedUtilityGroups = groups
+            }
+        )
     }
 
     private func inspectorNumberField(
@@ -1014,19 +1129,22 @@ struct DesignPreviewPane: View {
 
     @ViewBuilder
     private func tokensSection(_ design: DesignDocument) -> some View {
-        DisclosureGroup {
+        InspectorSection(
+            title: "设计令牌（\(design.tokens.count)）",
+            isExpanded: utilityGroupBinding(.colorTokens)
+        ) {
             if design.tokens.isEmpty {
                 Text("暂无令牌。可用 $accent 等形式引用颜色。")
-                    .font(.caption)
+                    .font(WorkspaceChrome.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(design.tokens) { token in
-                    HStack(spacing: 8) {
+                    HStack(spacing: WorkspaceChrome.Spacing.xs) {
                         RoundedRectangle(cornerRadius: 3, style: .continuous)
                             .fill(tokenSwatchColor(token.color))
                             .frame(width: 14, height: 14)
                         Text("$\(token.name)")
-                            .font(.caption.monospaced())
+                            .font(WorkspaceChrome.Typography.caption.monospaced())
                         Text(token.color)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -1047,25 +1165,25 @@ struct DesignPreviewPane: View {
                 previewDeviceState.isAddTokenPresented = true
             }
             .buttonStyle(.borderless)
-            .font(.caption)
-        } label: {
-            Text("设计令牌（\(design.tokens.count)）")
-                .font(.subheadline.weight(.medium))
+            .font(WorkspaceChrome.Typography.caption)
         }
     }
 
     @ViewBuilder
     private func numberTokensSection(_ design: DesignDocument) -> some View {
-        DisclosureGroup {
+        InspectorSection(
+            title: "数字令牌（\(design.numberTokens.count)）",
+            isExpanded: utilityGroupBinding(.numberTokens)
+        ) {
             if design.numberTokens.isEmpty {
                 Text("暂无数字令牌。可用 $space.md 等形式引用尺寸。")
-                    .font(.caption)
+                    .font(WorkspaceChrome.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(design.numberTokens) { token in
-                    HStack(spacing: 8) {
+                    HStack(spacing: WorkspaceChrome.Spacing.xs) {
                         Text("$\(token.name)")
-                            .font(.caption.monospaced())
+                            .font(WorkspaceChrome.Typography.caption.monospaced())
                         Text(token.value.formatted())
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -1086,28 +1204,28 @@ struct DesignPreviewPane: View {
                 previewDeviceState.isAddNumberTokenPresented = true
             }
             .buttonStyle(.borderless)
-            .font(.caption)
-        } label: {
-            Text("数字令牌（\(design.numberTokens.count)）")
-                .font(.subheadline.weight(.medium))
+            .font(WorkspaceChrome.Typography.caption)
         }
     }
 
     @ViewBuilder
     private func componentsSection(_ design: DesignDocument) -> some View {
-        DisclosureGroup {
+        InspectorSection(
+            title: "设计组件（\(design.components.count)）",
+            isExpanded: utilityGroupBinding(.components)
+        ) {
             if design.components.isEmpty {
                 Text("暂无组件。可添加 PrimaryButton 示例，再插入实例。")
-                    .font(.caption)
+                    .font(WorkspaceChrome.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(design.components) { component in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xxs) {
+                        HStack(spacing: WorkspaceChrome.Spacing.xs) {
                             Image(systemName: "square.on.square")
-                                .font(.caption)
+                                .font(WorkspaceChrome.Typography.caption)
                             Text(component.name)
-                                .font(.caption.monospaced())
+                                .font(WorkspaceChrome.Typography.caption.monospaced())
                             if !component.variants.isEmpty {
                                 Text("+\(component.variants.count)")
                                     .font(.caption2)
@@ -1159,29 +1277,28 @@ struct DesignPreviewPane: View {
                 store.ensureSamplePrimaryButtonComponent()
             }
             .buttonStyle(.borderless)
-            .font(.caption)
-        } label: {
-            Text("设计组件（\(design.components.count)）")
-                .font(.subheadline.weight(.medium))
+            .font(WorkspaceChrome.Typography.caption)
         }
     }
 
-
     @ViewBuilder
     private func projectLibrarySection() -> some View {
-        DisclosureGroup {
+        InspectorSection(
+            title: "项目组件库（\(store.sortedProjectComponents.count)）",
+            isExpanded: utilityGroupBinding(.projectLibrary)
+        ) {
             if store.sortedProjectComponents.isEmpty {
                 Text("项目库为空。可将本页组件发布到库，供其他设计页引用。")
-                    .font(.caption)
+                    .font(WorkspaceChrome.Typography.caption)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(store.sortedProjectComponents) { component in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: WorkspaceChrome.Spacing.xxs) {
+                        HStack(spacing: WorkspaceChrome.Spacing.xs) {
                             Image(systemName: "shippingbox")
-                                .font(.caption)
+                                .font(WorkspaceChrome.Typography.caption)
                             Text(component.name)
-                                .font(.caption.monospaced())
+                                .font(WorkspaceChrome.Typography.caption.monospaced())
                             if !component.variants.isEmpty {
                                 Text("+\(component.variants.count)")
                                     .font(.caption2)
@@ -1216,9 +1333,6 @@ struct DesignPreviewPane: View {
                     }
                 }
             }
-        } label: {
-            Text("项目组件库（\(store.sortedProjectComponents.count)）")
-                .font(.subheadline.weight(.medium))
         }
     }
 

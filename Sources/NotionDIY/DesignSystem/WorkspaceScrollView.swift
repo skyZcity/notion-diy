@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 enum WorkspaceScrollbarAppearance {
     static func applyAppLaunchDefaults() {
         UserDefaults.standard.register(defaults: ["AppleShowScrollBars": "WhenScrolling"])

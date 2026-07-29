@@ -11,10 +11,15 @@ func runAIProviderChecks() async throws {
     checkAIToolArgumentsJSONRepairTruncatedObject()
     try checkAIToolArgumentsJSONRepairDetachedFrameWrapper()
     try checkAIToolArgumentsJSONRepairOrphanTrailingProperties()
+    checkAIToolArgumentsDumpIsOptIn()
+    checkAIToolArgumentsParseReportsStrictInput()
+    checkAIToolArgumentsParseReportsRecovery()
+    checkAIToolArgumentsParseDoesNotRepairStringContents()
     checkSSEParserAcceptsDoubleToolCallIndex()
     checkAIJSONUUIDRepairStableMapping()
     checkAIJSONUUIDRepairAvoidsStableUUIDCollisions()
     checkAIJSONUUIDRepairNormalizesCornerRadiusObject()
+    checkAIJSONUUIDRepairRejectsNonFiniteNumbers()
     checkAIExchangeConsoleLogHonorsExplicitDisable()
     checkMockProviderStreamsFullText()
     checkMockProviderRejectsEmptyAPIKey()
@@ -22,6 +27,240 @@ func runAIProviderChecks() async throws {
     checkMessageBuilderOmitsTitleWhenNil()
     try await checkMockProviderCompleteWithToolsReturnsToolCall()
     try checkToolArgumentsDecodeToBlockChangeSet()
+    try checkProposeDesignDocumentToolDefinition()
+    try checkAIDesignRequestToolPolicy()
+}
+
+private func checkAIDesignRequestToolPolicy() throws {
+    let standard = AIDesignRequestPolicy.mode(
+        userText: "Create an editable dashboard",
+        pageDesignKind: .structured,
+        dualDesignCompare: false
+    )
+    try check(
+        AIDesignRequestPolicy.tools(for: standard).map(\.name)
+            == ["propose_block_changeset", "propose_design_document"],
+        "Ordinary structured requests must not expose the HTML tool"
+    )
+
+    let explicitEnglishHTML = AIDesignRequestPolicy.mode(
+        userText: "Use HTML preview for this design",
+        pageDesignKind: .structured,
+        dualDesignCompare: false
+    )
+    try check(
+        AIDesignRequestPolicy.tools(for: explicitEnglishHTML).map(\.name)
+            == ["propose_block_changeset", "propose_design_html"],
+        "Explicit English HTML requests should expose only the HTML design format"
+    )
+
+    let explicitChineseHTML = AIDesignRequestPolicy.mode(
+        userText: "请改用 HTML 预览",
+        pageDesignKind: .none,
+        dualDesignCompare: false
+    )
+    try check(
+        AIDesignRequestPolicy.tools(for: explicitChineseHTML).map(\.name)
+            == ["propose_block_changeset", "propose_design_html"],
+        "Explicit Chinese HTML requests should expose only the HTML design format"
+    )
+
+    let existingHTML = AIDesignRequestPolicy.mode(
+        userText: "Polish the current design",
+        pageDesignKind: .html,
+        dualDesignCompare: false
+    )
+    try check(
+        AIDesignRequestPolicy.tools(for: existingHTML).map(\.name)
+            == [
+                "propose_block_changeset",
+                "propose_design_html",
+                "propose_design_document",
+            ],
+        "Existing HTML pages should retain HTML editing and explicit structured conversion"
+    )
+
+    let dual = AIDesignRequestPolicy.mode(
+        userText: "Compare both versions",
+        pageDesignKind: .structured,
+        dualDesignCompare: true
+    )
+    try check(
+        AIDesignRequestPolicy.tools(for: dual).map(\.name)
+            == ["propose_design_document", "propose_design_html"],
+        "Dual comparison should expose exactly structured and HTML design tools"
+    )
+
+    try check(
+        AIDesignRequestPolicy.tools(for: .rejectedHTMLFallback).map(\.name)
+            == ["propose_design_html"],
+        "Rejected-card HTML fallback should expose only the HTML tool"
+    )
+
+    for text in [
+        "Create an HTML preview",
+        "Use an HTML preview",
+        "I want an HTML preview",
+        "HTML preview please",
+        "请给我一个 HTML 版本",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .explicitHTML,
+            "Explicit HTML request should be recognized: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.mode(
+            userText: "Do not use HTML; keep it editable",
+            pageDesignKind: .html,
+            dualDesignCompare: false
+        ) == .standard,
+        "Explicit HTML rejection should override the existing-page HTML preference"
+    )
+
+    for text in [
+        "Do not use HTML",
+        "Do not create HTML",
+        "Don't build HTML",
+        "Don’t build HTML",
+        "Don't create an HTML preview",
+        "不要用 HTML",
+        "请不要生成 HTML",
+        "不要制作 HTML",
+        "不要切换到 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .standard,
+            "Negated HTML request must not be reversed: \(text)"
+        )
+    }
+
+    for text in [
+        "不要改文案，请用 HTML 重做",
+        "不需要动画，请用 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .structured,
+                dualDesignCompare: false
+            ) == .explicitHTML,
+            "Negation in another clause must not suppress an HTML request: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.mode(
+            userText: "HTML 当前已使用，但不要再用 HTML",
+            pageDesignKind: .html,
+            dualDesignCompare: false
+        ) == .standard,
+        "The last explicit HTML instruction should control conflicting clauses"
+    )
+
+    try check(
+        AIDesignRequestPolicy.mode(
+            userText: "Do not use HTML. Actually use HTML.",
+            pageDesignKind: .structured,
+            dualDesignCompare: false
+        ) == .explicitHTML,
+        "ASCII sentence boundaries should preserve the last explicit HTML instruction"
+    )
+
+    for text in [
+        "避免使用 HTML",
+        "无需使用 HTML",
+        "不想用 HTML",
+    ] {
+        try check(
+            AIDesignRequestPolicy.mode(
+                userText: text,
+                pageDesignKind: .html,
+                dualDesignCompare: false
+            ) == .standard,
+            "Chinese HTML rejection must not be reversed: \(text)"
+        )
+    }
+
+    try check(
+        AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeDesignDocument.name,
+            in: .standard
+        ),
+        "Standard mode should accept its declared Design IR tool"
+    )
+    try check(
+        !AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeDesignHTML.name,
+            in: .standard
+        ),
+        "Standard mode must reject an undeclared HTML tool call"
+    )
+    try check(
+        !AIDesignRequestPolicy.allows(
+            toolName: AIToolDefinition.proposeBlockChangeSet.name,
+            in: .dualComparison
+        ),
+        "Dual mode must reject an undeclared block tool call"
+    )
+
+    let pageID = "00000000-0000-0000-0000-00000000D201"
+    let standardGuidance = AIDesignRequestPolicy.systemGuidance(
+        for: .standard,
+        pageID: pageID
+    )
+    try check(
+        !standardGuidance.contains(AIToolDefinition.proposeDesignHTML.name),
+        "Standard prompt must not advertise the HTML tool"
+    )
+    let explicitHTMLGuidance = AIDesignRequestPolicy.systemGuidance(
+        for: .explicitHTML,
+        pageID: pageID
+    )
+    try check(
+        explicitHTMLGuidance.contains("MUST call \(AIToolDefinition.proposeDesignHTML.name)"),
+        "Explicit HTML prompt should require the HTML tool"
+    )
+}
+
+func checkAIToolArgumentsDumpIsOptIn() {
+    precondition(!AIToolArgumentsJSONRepair.isFailureDumpEnabled(environment: [:]))
+    precondition(!AIToolArgumentsJSONRepair.isFailureDumpEnabled(
+        environment: ["NOTIONDIY_DUMP_TOOL_ARGS": "0"]
+    ))
+    precondition(AIToolArgumentsJSONRepair.isFailureDumpEnabled(
+        environment: ["NOTIONDIY_DUMP_TOOL_ARGS": "1"]
+    ))
+}
+
+func checkAIToolArgumentsParseReportsStrictInput() {
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000d201","operations":[]}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .strict)
+    precondition(result?.appliedRepairs.isEmpty == true)
+}
+
+func checkAIToolArgumentsParseReportsRecovery() {
+    let json = #"{"pageID":"00000000-0000-0000-0000-00000000d201","operations":[],}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .recovered)
+    precondition(result?.appliedRepairs.contains(.trailingComma) == true)
+}
+
+func checkAIToolArgumentsParseDoesNotRepairStringContents() {
+    let json = #"{"text":"value,}","operations":[]}"#
+    let result = AIToolArgumentsJSONRepair.parse(json)
+    precondition(result?.disposition == .strict)
+    precondition(result?.object["text"] as? String == "value,}")
 }
 
 func checkSSEParserEmitsDeltasAndFinished() {
@@ -234,6 +473,26 @@ func checkAIJSONUUIDRepairNormalizesCornerRadiusObject() {
     ]
     let repaired = AIJSONUUIDRepair.repair(cornerRadiusObject) as? [String: Any]
     precondition(repaired?["cornerRadius"] as? Double == 12)
+}
+
+func checkAIJSONUUIDRepairRejectsNonFiniteNumbers() {
+    let payload: [String: Any] = [
+        "width": "nan",
+        "cornerRadius": ["topLeft": "1e309"] as [String: Any],
+    ]
+    guard let repaired = AIJSONUUIDRepair.repair(payload) as? [String: Any] else {
+        preconditionFailure("Repair should preserve a dictionary payload")
+    }
+    if let width = repaired["width"] as? Double {
+        precondition(width.isFinite, "Repair must not emit non-finite width")
+    }
+    if let cornerRadius = repaired["cornerRadius"] as? Double {
+        precondition(cornerRadius.isFinite, "Repair must not emit non-finite corner radius")
+    }
+    precondition(
+        JSONSerialization.isValidJSONObject(repaired),
+        "Repair output with non-finite numeric strings must remain valid JSON"
+    )
 }
 
 func checkAIExchangeConsoleLogHonorsExplicitDisable() {

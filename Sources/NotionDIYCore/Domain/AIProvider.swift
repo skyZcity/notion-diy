@@ -119,37 +119,13 @@ public struct AIToolDefinition: Equatable, Sendable {
 
     public static let proposeDesignDocument = AIToolDefinition(
         name: "propose_design_document",
-        description: "Propose a full DesignDocument replacement or first design for the current page. Prefer this for editable designs. Pass document as a JSON object, not a string. Every node should include type: frame|text|rect|instance. Critical: any node with visible copy must use type text and put the string in text (do not omit type — missing type on text becomes a filled frame and looks like a black bar). Use round rect for pie/arc/circle shapes. Use type instance only when componentID references document.components; otherwise use frame/rect. For text also set fontSize, optional fontWeight (700/bold), textAlign (left|center|right), and fontFamily when needed.",
-        parametersJSONSchema: """
-        {
-          "type": "object",
-          "properties": {
-            "pageID": { "type": "string", "format": "uuid" },
-            "document": {
-              "oneOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "schemaVersion": { "type": "integer" },
-                    "id": { "type": "string", "format": "uuid" },
-                    "pageID": { "type": "string", "format": "uuid" },
-                    "name": { "type": "string" },
-                    "root": { "type": "object" }
-                  },
-                  "required": ["schemaVersion", "id", "pageID", "name", "root"]
-                },
-                { "type": "string", "description": "Escaped JSON string of the document object (avoid if possible)" }
-              ]
-            }
-          },
-          "required": ["pageID", "document"]
-        }
-        """
+        description: "Propose editable Design IR v1 for the current page. Use readable unique keys, flat nodes; do not generate UUIDs or schemaVersion. node.kind must be frame, text, rect, or instance. Every visible copy node must use kind text with a text string and typography.* (fontSize, fontWeight, textAlign, fontFamily). Use kind instance only with instance.component matching a components[].key; optional instance.variant matches a variant key from that component's variants[].key.",
+        parametersJSONSchema: DesignIRSchema.parametersJSONSchema
     )
 
     public static let proposeDesignHTML = AIToolDefinition(
         name: "propose_design_html",
-        description: "Propose a visual HTML/CSS mockup for preview only. Use when a structured DesignDocument is not practical. The HTML is not editable in the inspector.",
+        description: "Propose a visual HTML/CSS mockup for preview only. Use only when the request explicitly selects HTML, the current page already uses HTML, or a comparison/fallback flow enables this tool. The HTML is not editable in the inspector.",
         parametersJSONSchema: """
         {
           "type": "object",

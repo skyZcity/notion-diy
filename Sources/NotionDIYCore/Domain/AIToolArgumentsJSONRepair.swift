@@ -1,17 +1,58 @@
 import Foundation
 
+public enum AIToolArgumentsRepairKind: String, Equatable, Sendable {
+    case extractedJSONObject
+    case trailingComma
+    case detachedFrameWrapper
+    case unclosedArray
+    case orphanProperties
+    case balancedPrefix
+    case truncatedClosure
+    case nestedJSONString
+}
+
+public enum AIToolArgumentsParseDisposition: String, Equatable, Sendable {
+    case strict
+    case recovered
+}
+
+public struct AIToolArgumentsParseResult: @unchecked Sendable {
+    public let object: [String: Any]
+    public let disposition: AIToolArgumentsParseDisposition
+    public let appliedRepairs: [AIToolArgumentsRepairKind]
+}
+
 /// Parses and repairs streamed AI tool `arguments` JSON before strict decoding.
 public enum AIToolArgumentsJSONRepair {
-    public static func parseObject(_ json: String) -> [String: Any]? {
-        let candidates = candidateStrings(from: json)
-        for candidate in candidates {
+    private struct Candidate {
+        let json: String
+        let repairs: [AIToolArgumentsRepairKind]
+    }
+
+    private struct ParsedJSONObject {
+        let object: [String: Any]
+        let repairs: [AIToolArgumentsRepairKind]
+    }
+
+    public static func parse(_ json: String) -> AIToolArgumentsParseResult? {
+        for candidate in candidates(from: json) {
             for repaired in repairVariants(of: candidate) {
-                if let object = parseJSONObject(repaired) {
-                    return object
+                guard let parsed = parseJSONObjectWithProvenance(repaired.json) else {
+                    continue
                 }
+                let appliedRepairs = repaired.repairs + parsed.repairs
+                return AIToolArgumentsParseResult(
+                    object: parsed.object,
+                    disposition: appliedRepairs.isEmpty ? .strict : .recovered,
+                    appliedRepairs: appliedRepairs
+                )
             }
         }
         return nil
+    }
+
+    public static func parseObject(_ json: String) -> [String: Any]? {
+        parse(json)?.object
     }
 
     public static func failureHint(_ json: String) -> String {
@@ -33,13 +74,17 @@ public enum AIToolArgumentsJSONRepair {
         return "Tool arguments were not valid JSON (\(trimmed.utf8.count) bytes). Tail: …\(tail)"
     }
 
-    /// Writes failing tool-argument payloads for local debugging (`NOTIONDIY_DUMP_TOOL_ARGS=1` or always under `.tmp` when available).
+    public static func isFailureDumpEnabled(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        environment["NOTIONDIY_DUMP_TOOL_ARGS"] == "1"
+    }
+
+    /// Writes failing tool-argument payloads for local debugging when `NOTIONDIY_DUMP_TOOL_ARGS=1`.
     public static func dumpFailedArguments(_ json: String, label: String = "design") {
         let trimmed = sanitize(json)
         guard !trimmed.isEmpty else { return }
-        let env = ProcessInfo.processInfo.environment
-        let shouldDump = env["NOTIONDIY_DUMP_TOOL_ARGS"] != "0"
-        guard shouldDump else { return }
+        guard isFailureDumpEnabled() else { return }
 
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".tmp", isDirectory: true)
@@ -59,81 +104,175 @@ public enum AIToolArgumentsJSONRepair {
         #endif
     }
 
-    private static func repairVariants(of json: String) -> [String] {
-        var variants: [String] = []
-        func append(_ value: String?) {
-            guard let value, !variants.contains(value) else { return }
-            variants.append(value)
+    private static func repairVariants(of candidate: Candidate) -> [Candidate] {
+        var variants: [Candidate] = []
+        func append(_ value: String?, repairs: [AIToolArgumentsRepairKind]) {
+            guard let value, !variants.contains(where: { $0.json == value }) else { return }
+            variants.append(Candidate(json: value, repairs: repairs))
         }
 
-        append(json)
-        append(repairDetachedFrameWrapper(json))
-        append(repairUnclosedArraysBeforeDocumentKeys(json))
-        append(repairOrphanPropertiesAfterObjectClose(json))
-        append(repairBalancedJSONPrefix(json))
-        append(repairTruncatedJSON(json))
-        append(stripTrailingCommas(json))
+        func appendRepair(
+            _ value: String?,
+            kind: AIToolArgumentsRepairKind,
+            to repairs: [AIToolArgumentsRepairKind]
+        ) {
+            append(value, repairs: repairs + [kind])
+        }
+
+        appendRepair(
+            stripTrailingCommas(candidate.json),
+            kind: .trailingComma,
+            to: candidate.repairs
+        )
+        append(candidate.json, repairs: candidate.repairs)
+        appendRepair(
+            repairDetachedFrameWrapper(candidate.json),
+            kind: .detachedFrameWrapper,
+            to: candidate.repairs
+        )
+        appendRepair(
+            repairUnclosedArraysBeforeDocumentKeys(candidate.json),
+            kind: .unclosedArray,
+            to: candidate.repairs
+        )
+        appendRepair(
+            repairOrphanPropertiesAfterObjectClose(candidate.json),
+            kind: .orphanProperties,
+            to: candidate.repairs
+        )
+        appendRepair(
+            repairBalancedJSONPrefix(candidate.json),
+            kind: .balancedPrefix,
+            to: candidate.repairs
+        )
+        appendRepair(
+            repairTruncatedJSON(candidate.json),
+            kind: .truncatedClosure,
+            to: candidate.repairs
+        )
         for base in variants {
-            append(repairDetachedFrameWrapper(base))
-            append(repairUnclosedArraysBeforeDocumentKeys(base))
-            append(repairOrphanPropertiesAfterObjectClose(base))
-            append(repairBalancedJSONPrefix(base))
-            append(repairTruncatedJSON(base))
-            append(stripTrailingCommas(base))
-            if let truncated = repairTruncatedJSON(base) {
-                append(stripTrailingCommas(truncated))
-                append(repairDetachedFrameWrapper(truncated))
-                append(repairUnclosedArraysBeforeDocumentKeys(truncated))
-                append(repairOrphanPropertiesAfterObjectClose(truncated))
+            appendRepair(
+                stripTrailingCommas(base.json),
+                kind: .trailingComma,
+                to: base.repairs
+            )
+            appendRepair(
+                repairDetachedFrameWrapper(base.json),
+                kind: .detachedFrameWrapper,
+                to: base.repairs
+            )
+            appendRepair(
+                repairUnclosedArraysBeforeDocumentKeys(base.json),
+                kind: .unclosedArray,
+                to: base.repairs
+            )
+            appendRepair(
+                repairOrphanPropertiesAfterObjectClose(base.json),
+                kind: .orphanProperties,
+                to: base.repairs
+            )
+            appendRepair(
+                repairBalancedJSONPrefix(base.json),
+                kind: .balancedPrefix,
+                to: base.repairs
+            )
+            appendRepair(
+                repairTruncatedJSON(base.json),
+                kind: .truncatedClosure,
+                to: base.repairs
+            )
+            if let truncated = repairTruncatedJSON(base.json) {
+                let repairs = base.repairs + [.truncatedClosure]
+                appendRepair(stripTrailingCommas(truncated), kind: .trailingComma, to: repairs)
+                appendRepair(repairDetachedFrameWrapper(truncated), kind: .detachedFrameWrapper, to: repairs)
+                appendRepair(
+                    repairUnclosedArraysBeforeDocumentKeys(truncated),
+                    kind: .unclosedArray,
+                    to: repairs
+                )
+                appendRepair(
+                    repairOrphanPropertiesAfterObjectClose(truncated),
+                    kind: .orphanProperties,
+                    to: repairs
+                )
             }
-            if let detached = repairDetachedFrameWrapper(base) {
-                append(stripTrailingCommas(detached))
-                append(repairTruncatedJSON(detached))
-                append(repairUnclosedArraysBeforeDocumentKeys(detached))
-                append(repairOrphanPropertiesAfterObjectClose(detached))
+            if let detached = repairDetachedFrameWrapper(base.json) {
+                let repairs = base.repairs + [.detachedFrameWrapper]
+                appendRepair(stripTrailingCommas(detached), kind: .trailingComma, to: repairs)
+                appendRepair(repairTruncatedJSON(detached), kind: .truncatedClosure, to: repairs)
+                appendRepair(
+                    repairUnclosedArraysBeforeDocumentKeys(detached),
+                    kind: .unclosedArray,
+                    to: repairs
+                )
+                appendRepair(
+                    repairOrphanPropertiesAfterObjectClose(detached),
+                    kind: .orphanProperties,
+                    to: repairs
+                )
             }
-            if let closed = repairUnclosedArraysBeforeDocumentKeys(base) {
-                append(stripTrailingCommas(closed))
-                append(repairDetachedFrameWrapper(closed))
-                append(repairTruncatedJSON(closed))
-                append(repairOrphanPropertiesAfterObjectClose(closed))
+            if let closed = repairUnclosedArraysBeforeDocumentKeys(base.json) {
+                let repairs = base.repairs + [.unclosedArray]
+                appendRepair(stripTrailingCommas(closed), kind: .trailingComma, to: repairs)
+                appendRepair(repairDetachedFrameWrapper(closed), kind: .detachedFrameWrapper, to: repairs)
+                appendRepair(repairTruncatedJSON(closed), kind: .truncatedClosure, to: repairs)
+                appendRepair(
+                    repairOrphanPropertiesAfterObjectClose(closed),
+                    kind: .orphanProperties,
+                    to: repairs
+                )
             }
-            if let orphan = repairOrphanPropertiesAfterObjectClose(base) {
-                append(stripTrailingCommas(orphan))
-                append(repairTruncatedJSON(orphan))
-                append(repairBalancedJSONPrefix(orphan))
+            if let orphan = repairOrphanPropertiesAfterObjectClose(base.json) {
+                let repairs = base.repairs + [.orphanProperties]
+                appendRepair(stripTrailingCommas(orphan), kind: .trailingComma, to: repairs)
+                appendRepair(repairTruncatedJSON(orphan), kind: .truncatedClosure, to: repairs)
+                appendRepair(repairBalancedJSONPrefix(orphan), kind: .balancedPrefix, to: repairs)
             }
-            if let balanced = repairBalancedJSONPrefix(base) {
-                append(stripTrailingCommas(balanced))
-                append(repairOrphanPropertiesAfterObjectClose(balanced))
+            if let balanced = repairBalancedJSONPrefix(base.json) {
+                let repairs = base.repairs + [.balancedPrefix]
+                appendRepair(stripTrailingCommas(balanced), kind: .trailingComma, to: repairs)
+                appendRepair(
+                    repairOrphanPropertiesAfterObjectClose(balanced),
+                    kind: .orphanProperties,
+                    to: repairs
+                )
             }
         }
         return variants
     }
 
     private static func parseJSONObject(_ json: String) -> [String: Any]? {
+        parseJSONObjectWithProvenance(json)?.object
+    }
+
+    private static func parseJSONObjectWithProvenance(_ json: String) -> ParsedJSONObject? {
         guard let data = json.data(using: .utf8) else { return nil }
         guard let value = try? JSONSerialization.jsonObject(with: data) else { return nil }
         if let object = value as? [String: Any] {
-            return object
+            return ParsedJSONObject(object: object, repairs: [])
         }
         if let string = value as? String,
-           let nested = parseObject(string) {
-            return nested
+           let nested = parse(string) {
+            return ParsedJSONObject(
+                object: nested.object,
+                repairs: [.nestedJSONString] + nested.appliedRepairs
+            )
         }
         return nil
     }
 
-    private static func candidateStrings(from json: String) -> [String] {
+    private static func candidates(from json: String) -> [Candidate] {
         let trimmed = sanitize(json)
         guard !trimmed.isEmpty else { return [] }
-        var candidates = [trimmed]
+        var candidates = [Candidate(json: trimmed, repairs: [])]
         if let start = trimmed.firstIndex(of: "{"),
            let end = trimmed.lastIndex(of: "}"),
            start < end {
             let slice = String(trimmed[start ... end])
             if slice != trimmed {
-                candidates.append(slice)
+                candidates.append(
+                    Candidate(json: slice, repairs: [.extractedJSONObject])
+                )
             }
         }
         return candidates
@@ -147,15 +286,53 @@ public enum AIToolArgumentsJSONRepair {
     }
 
     private static func stripTrailingCommas(_ json: String) -> String? {
-        let pattern = #",(\s*[}\]])"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(json.startIndex ..< json.endIndex, in: json)
-        let replaced = regex.stringByReplacingMatches(
-            in: json,
-            range: range,
-            withTemplate: "$1"
-        )
-        return replaced == json ? nil : replaced
+        var result = ""
+        var index = json.startIndex
+        var inString = false
+        var escaped = false
+        var changed = false
+
+        while index < json.endIndex {
+            let character = json[index]
+            if inString {
+                result.append(character)
+                if escaped {
+                    escaped = false
+                } else if character == "\\" {
+                    escaped = true
+                } else if character == "\"" {
+                    inString = false
+                }
+                index = json.index(after: index)
+                continue
+            }
+
+            if character == "\"" {
+                inString = true
+                result.append(character)
+                index = json.index(after: index)
+                continue
+            }
+
+            if character == "," {
+                var lookahead = json.index(after: index)
+                while lookahead < json.endIndex, json[lookahead].isWhitespace {
+                    lookahead = json.index(after: lookahead)
+                }
+                if lookahead < json.endIndex,
+                   json[lookahead] == "}" || json[lookahead] == "]"
+                {
+                    changed = true
+                    index = json.index(after: index)
+                    continue
+                }
+            }
+
+            result.append(character)
+            index = json.index(after: index)
+        }
+
+        return changed ? result : nil
     }
 
     /// Fixes model output where frame metadata appears after `],` without a wrapping object:

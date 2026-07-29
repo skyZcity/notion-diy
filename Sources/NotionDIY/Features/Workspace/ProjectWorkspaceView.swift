@@ -46,7 +46,11 @@ private struct OpenedProjectWorkspaceView: View {
     @StateObject private var store: ProjectWorkspaceStore
     @StateObject private var chatStore = AIChatStore()
     @StateObject private var layout = WorkspaceLayoutStore()
-    @StateObject private var widthTracker = PaneWidthTracker()
+    @StateObject private var compactLayoutState = WorkspaceCompactLayoutState()
+    @StateObject private var editorController = BlockEditorController()
+    @StateObject private var previewDeviceState = PreviewDeviceState()
+    @StateObject private var aiScrollState = AIChatScrollState()
+    @StateObject private var paneResizeState = WorkspacePaneResizeState()
 
     init(appModel: AppWorkspaceModel, session: ProjectSession) {
         self.appModel = appModel
@@ -56,47 +60,34 @@ private struct OpenedProjectWorkspaceView: View {
     }
 
     var body: some View {
-        Group {
-            if let pane = layout.exclusivePane {
-                exclusiveContent(pane)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                HSplitView {
-                    if layout.pageTreeVisible {
-                        PageTreePane(store: store)
-                            .frame(minWidth: 180, idealWidth: layout.pageTreeWidth, maxWidth: 480)
-                            .modifier(PaneWidthReporter { noteWidth(.pageTree, $0) })
-                            .background(WorkspaceChrome.sidebarBackground)
-                    }
-                    if layout.editorVisible {
-                        BlockEditorView(store: store)
-                            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(WorkspaceChrome.spacingS)
-                            .background(WorkspaceChrome.contentBackground)
-                    }
-                    if layout.previewVisible {
-                        DesignPreviewPane(store: store, chatStore: chatStore)
-                            .frame(minWidth: 240, idealWidth: layout.previewWidth, maxWidth: .infinity)
-                            // Measure before padding so persisted idealWidth matches the frame, not frame+24.
-                            .modifier(PaneWidthReporter { noteWidth(.preview, $0) })
-                            .padding(WorkspaceChrome.spacingS)
-                            .background(WorkspaceChrome.canvasBackground)
-                    }
-                    if layout.aiVisible {
-                        AIChatPanel(
-                            store: chatStore,
-                            pageTitle: store.selectedPageTitle,
-                            selectedPageID: store.selectedPageID
-                        )
-                        .frame(minWidth: 180, idealWidth: layout.aiWidth, maxWidth: 480)
-                        .modifier(PaneWidthReporter { noteWidth(.ai, $0) })
-                        .background(WorkspaceChrome.sidebarBackground)
-                    }
+        GeometryReader { geometry in
+            let isCompact = WorkspaceDesktopLayoutPolicy.usesCompactLayout(
+                containerWidth: geometry.size.width
+            )
+            workspaceContent(
+                isCompact: isCompact,
+                containerWidth: geometry.size.width
+            )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                    compactLayoutState.isCompact = isCompact
                 }
-            }
+                .onChange(of: isCompact) { _, value in
+                    compactLayoutState.isCompact = value
+                }
+                .onExitCommand {
+                    handleWorkspaceDrawerExit(isCompact: isCompact)
+                }
         }
-        .background(WorkspaceChrome.windowBackground)
+        .background(WorkspaceChrome.Surface.window)
         .id(languageStore.language)
+        .onChange(of: store.selectedPageID) { _, newPageID in
+            editorController.pageDidChange(to: newPageID)
+            previewDeviceState.selectedDesignNodeID = nil
+            previewDeviceState.selectedDesignNodeIDs = []
+            store.setCanvasSelectedNodeID(nil)
+            layout.closePreviewUtility()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Text(store.projectTitle)
@@ -111,35 +102,62 @@ private struct OpenedProjectWorkspaceView: View {
                         .lineLimit(1)
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Menu(L10n.tr("workspace.panes")) {
-                    Toggle(L10n.tr("workspace.pane.pageTree"), isOn: bindingVisible(.pageTree))
-                    Toggle(L10n.tr("workspace.pane.editor"), isOn: bindingVisible(.editor))
-                    Toggle(L10n.tr("workspace.pane.preview"), isOn: bindingVisible(.preview))
-                    Toggle(L10n.tr("workspace.pane.ai"), isOn: bindingVisible(.ai))
-                    Divider()
-                    ForEach(WorkspacePaneID.allCases) { pane in
+            ToolbarItemGroup(placement: .primaryAction) {
+                Picker("", selection: Binding(
+                    get: { layout.mode },
+                    set: { layout.setMode($0) }
+                )) {
+                    Text(L10n.tr("workspace.mode.prototype")).tag(WorkspaceMode.prototype)
+                    Text(L10n.tr("workspace.mode.content")).tag(WorkspaceMode.content)
+                }
+                .pickerStyle(.segmented)
+
+                if layout.focusTarget == nil {
+                    Button(
+                        layout.isFileTreeVisible
+                            ? L10n.tr("workspace.fileTree.hide")
+                            : L10n.tr("workspace.fileTree.show")
+                    ) {
+                        layout.setFileTreeVisible(!layout.isFileTreeVisible)
+                    }
+
+                    if compactLayoutState.isCompact, layout.mode == .prototype {
+                        Picker("", selection: Binding(
+                            get: { layout.compactPane },
+                            set: { layout.setCompactPane($0) }
+                        )) {
+                            Text(L10n.tr("workspace.compact.ai")).tag(CompactPrototypePane.ai)
+                            Text(L10n.tr("workspace.compact.preview")).tag(CompactPrototypePane.preview)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    if layout.mode == .content {
                         Button(
-                            layout.exclusivePane == pane
-                                ? L10n.tr("workspace.exclusiveExit")
-                                : L10n.tr("workspace.exclusive") + " — " + paneTitle(pane)
+                            layout.isContentAIVisible
+                                ? L10n.tr("workspace.ai.hide")
+                                : L10n.tr("workspace.ai.show")
                         ) {
-                            widthTracker.flush(into: layout)
-                            layout.toggleExclusive(pane)
+                            layout.setContentAIVisible(!layout.isContentAIVisible)
                         }
                     }
                 }
+
+                focusControl
             }
         }
         .onAppear {
+            editorController.attach(to: store)
             let workspaceStore = store
-            appModel.flushHandler = { [weak workspaceStore] in
+            let stableEditorController = editorController
+            appModel.flushHandler = { [weak workspaceStore, weak stableEditorController] in
+                stableEditorController?.flushAllDrafts()
                 guard let workspaceStore else { return true }
                 return await workspaceStore.flush()
             }
         }
         .onDisappear {
-            widthTracker.flush(into: layout)
+            editorController.editorDidDisappear()
             appModel.flushHandler = nil
         }
         .overlay {
@@ -179,54 +197,330 @@ private struct OpenedProjectWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func exclusiveContent(_ pane: WorkspacePaneID) -> some View {
-        switch pane {
+    private func workspaceContent(
+        isCompact: Bool,
+        containerWidth: CGFloat
+    ) -> some View {
+        if let target = layout.focusTarget {
+            focusedWorkspace(target)
+        } else if layout.mode == .prototype {
+            prototypeWorkspace(
+                isCompact: isCompact,
+                containerWidth: containerWidth
+            )
+        } else {
+            contentWorkspace(
+                isCompact: isCompact,
+                containerWidth: containerWidth
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func prototypeWorkspace(
+        isCompact: Bool,
+        containerWidth: CGFloat
+    ) -> some View {
+        ZStack {
+            if isCompact {
+                compactPrototypePane
+            } else {
+                desktopWorkspace(
+                    mode: .prototype,
+                    containerWidth: containerWidth
+                )
+            }
+
+            if isCompact, layout.isFileTreeVisible {
+                pageTreeOverlay
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func contentWorkspace(
+        isCompact: Bool,
+        containerWidth: CGFloat
+    ) -> some View {
+        ZStack {
+            if isCompact {
+                editorPane
+            } else {
+                desktopWorkspace(
+                    mode: .content,
+                    containerWidth: containerWidth
+                )
+            }
+
+            if isCompact, layout.isFileTreeVisible {
+                pageTreeOverlay
+            }
+
+            if layout.isContentAIVisible {
+                aiDrawer
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func desktopWorkspace(
+        mode: WorkspaceMode,
+        containerWidth: CGFloat
+    ) -> some View {
+        let allocation = WorkspaceDesktopLayoutPolicy.allocation(
+            containerWidth: containerWidth,
+            mode: mode,
+            isFileTreeVisible: layout.isFileTreeVisible,
+            pageTreeWidth: paneResizeState.effectiveWidth(
+                for: .pageTree,
+                savedWidth: layout.pageTreeWidth
+            ),
+            aiWidth: paneResizeState.effectiveWidth(
+                for: .ai,
+                savedWidth: layout.aiWidth
+            )
+        )
+
+        HStack(spacing: 0) {
+            if let pageTreeWidth = allocation.pageTreeWidth {
+                pageTreePane
+                    .frame(width: pageTreeWidth)
+                pageTreeDivider
+            }
+
+            if let aiWidth = allocation.aiWidth {
+                aiPane
+                    .frame(width: aiWidth)
+                aiDivider
+            }
+
+            if mode == .prototype {
+                previewPane
+                    .frame(
+                        minWidth: WorkspaceDesktopLayoutPolicy.minimumMainWidth,
+                        maxWidth: .infinity
+                    )
+            } else {
+                editorPane
+                    .frame(
+                        minWidth: WorkspaceDesktopLayoutPolicy.minimumMainWidth,
+                        maxWidth: .infinity
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func focusedWorkspace(_ target: WorkspaceFocusTarget) -> some View {
+        switch target {
         case .pageTree:
-            PageTreePane(store: store)
-                .background(WorkspaceChrome.sidebarBackground)
-        case .editor:
-            BlockEditorView(store: store)
-                .padding(WorkspaceChrome.spacingS)
-                .background(WorkspaceChrome.contentBackground)
-        case .preview:
-            DesignPreviewPane(store: store, chatStore: chatStore)
-                .padding(WorkspaceChrome.spacingS)
-                .background(WorkspaceChrome.canvasBackground)
+            WorkspacePane(surface: .sidebar) {
+                PageTreePane(store: store)
+            }
         case .ai:
+            WorkspacePane(surface: .sidebar) {
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID,
+                    scrollState: aiScrollState
+                )
+            }
+        case .preview:
+            previewPane
+        case .editor:
+            editorPane
+        }
+    }
+
+    @ViewBuilder
+    private var compactPrototypePane: some View {
+        switch layout.compactPane {
+        case .ai:
+            WorkspacePane(surface: .sidebar) {
+                AIChatPanel(
+                    store: chatStore,
+                    pageTitle: store.selectedPageTitle,
+                    selectedPageID: store.selectedPageID,
+                    scrollState: aiScrollState
+                )
+            }
+        case .preview:
+            previewPane
+        }
+    }
+
+    private var pageTreePane: some View {
+        WorkspacePane(surface: .sidebar) {
+            PageTreePane(store: store)
+        }
+    }
+
+    private var pageTreeOverlay: some View {
+        WorkspaceOverlayDrawer(
+            edge: .leading,
+            width: CGFloat(layout.pageTreeWidth)
+        ) {
+            PageTreePane(store: store)
+        }
+    }
+
+    private var editorPane: some View {
+        BlockEditorView(store: store, controller: editorController)
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var previewPane: some View {
+        WorkspacePane(surface: .canvas) {
+            DesignPreviewPane(
+                store: store,
+                chatStore: chatStore,
+                previewDeviceState: previewDeviceState,
+                isUtilityDrawerPresented: Binding(
+                    get: { layout.isPreviewUtilityVisible },
+                    set: { presented in
+                        if presented {
+                            layout.showPreviewUtility(layout.previewUtilitySection)
+                        } else {
+                            layout.closePreviewUtility()
+                        }
+                    }
+                ),
+                utilitySection: Binding(
+                    get: { layout.previewUtilitySection },
+                    set: { layout.showPreviewUtility($0) }
+                )
+            )
+            .frame(minWidth: 240, maxWidth: .infinity, maxHeight: .infinity)
+            .padding(WorkspaceChrome.Spacing.sm)
+        }
+    }
+
+    private var aiPane: some View {
+        WorkspacePane(surface: .sidebar) {
             AIChatPanel(
                 store: chatStore,
                 pageTitle: store.selectedPageTitle,
-                selectedPageID: store.selectedPageID
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
             )
-            .background(WorkspaceChrome.sidebarBackground)
         }
     }
 
-    private func bindingVisible(_ pane: WorkspacePaneID) -> Binding<Bool> {
-        Binding(
-            get: {
-                switch pane {
-                case .pageTree: layout.pageTreeVisible
-                case .editor: layout.editorVisible
-                case .preview: layout.previewVisible
-                case .ai: layout.aiVisible
+    private var pageTreeDivider: some View {
+        WorkspaceSplitDivider(
+            pane: .pageTree,
+            width: paneResizeState.effectiveWidth(
+                for: .pageTree,
+                savedWidth: layout.pageTreeWidth
+            ),
+            accessibilityLabel: L10n.tr("workspace.pane.pageTree"),
+            onResize: { paneResizeState.update(.pageTree, width: $0) },
+            onCommit: {
+                paneResizeState.update(.pageTree, width: $0)
+                if let width = paneResizeState.commit(.pageTree) {
+                    persistDividerWidth(.pageTree, proposedWidth: width)
                 }
             },
-            set: { layout.setVisible(pane, $0) }
+            onCancel: { paneResizeState.cancel(.pageTree) }
         )
     }
 
-    private func paneTitle(_ pane: WorkspacePaneID) -> String {
-        switch pane {
-        case .pageTree: L10n.tr("workspace.pane.pageTree")
-        case .editor: L10n.tr("workspace.pane.editor")
-        case .preview: L10n.tr("workspace.pane.preview")
-        case .ai: L10n.tr("workspace.pane.ai")
+    private var aiDivider: some View {
+        WorkspaceSplitDivider(
+            pane: .ai,
+            width: paneResizeState.effectiveWidth(
+                for: .ai,
+                savedWidth: layout.aiWidth
+            ),
+            accessibilityLabel: L10n.tr("workspace.pane.ai"),
+            onResize: { paneResizeState.update(.ai, width: $0) },
+            onCommit: {
+                paneResizeState.update(.ai, width: $0)
+                if let width = paneResizeState.commit(.ai) {
+                    persistDividerWidth(.ai, proposedWidth: width)
+                }
+            },
+            onCancel: { paneResizeState.cancel(.ai) }
+        )
+    }
+
+    private var aiDrawer: some View {
+        WorkspaceOverlayDrawer(
+            edge: .trailing,
+            width: WorkspaceChrome.aiDrawerWidth
+        ) {
+            AIChatPanel(
+                store: chatStore,
+                pageTitle: store.selectedPageTitle,
+                selectedPageID: store.selectedPageID,
+                scrollState: aiScrollState
+            )
         }
     }
 
-    private func noteWidth(_ pane: PaneWidthTracker.Pane, _ width: CGFloat) {
-        widthTracker.note(pane, width, layout: layout)
+    @ViewBuilder
+    private var focusControl: some View {
+        if layout.focusTarget != nil {
+            Button(L10n.tr("workspace.focus.exit")) {
+                layout.clearFocus()
+            }
+        } else {
+            Menu(L10n.tr("workspace.focus")) {
+                ForEach(focusTargets, id: \.rawValue) { target in
+                    Button(focusTitle(target)) {
+                        layout.toggleFocus(target)
+                    }
+                }
+            }
+        }
+    }
+
+    private var focusTargets: [WorkspaceFocusTarget] {
+        switch layout.mode {
+        case .prototype:
+            [.ai, .preview]
+        case .content:
+            layout.isContentAIVisible ? [.editor, .ai] : [.editor]
+        }
+    }
+
+    private func focusTitle(_ target: WorkspaceFocusTarget) -> String {
+        switch target {
+        case .pageTree:
+            L10n.tr("workspace.pane.pageTree")
+        case .ai:
+            L10n.tr("workspace.pane.ai")
+        case .preview:
+            L10n.tr("workspace.pane.preview")
+        case .editor:
+            L10n.tr("workspace.pane.editor")
+        }
+    }
+
+    private func persistDividerWidth(
+        _ pane: WorkspaceDesktopLayoutPolicy.Pane,
+        proposedWidth: Double
+    ) {
+        guard let width = WorkspaceDesktopLayoutPolicy.persistedWidth(
+            pane: pane,
+            proposedWidth: proposedWidth,
+            origin: .dividerInteraction
+        ) else {
+            return
+        }
+
+        switch pane {
+        case .pageTree:
+            layout.updatePageTreeWidth(width)
+        case .ai:
+            layout.updateAIWidth(width)
+        }
+    }
+
+    private func handleWorkspaceDrawerExit(isCompact: Bool) {
+        guard !store.isSearchPalettePresented else { return }
+        layout.dismissTopmostVisibleDrawer(isCompact: isCompact)
     }
 
     private var saveStatusText: String {
@@ -247,82 +541,118 @@ private struct OpenedProjectWorkspaceView: View {
         case .saving:
             return .secondary
         case .failed:
-            return .red
+            return WorkspaceChrome.Status.destructive
         }
     }
 }
 
-/// Debounced width write-back for HSplitView side panes (avoids @State; CLT lacks SwiftUIMacros).
 @MainActor
-private final class PaneWidthTracker: ObservableObject {
-    enum Pane {
-        case pageTree, preview, ai
+private final class WorkspaceCompactLayoutState: ObservableObject {
+    @Published var isCompact = false
+}
+
+@MainActor
+private final class WorkspacePaneResizeState: ObservableObject {
+    @Published private var session = WorkspacePaneResizeSession()
+
+    func update(_ pane: WorkspaceDesktopLayoutPolicy.Pane, width: Double) {
+        session.update(pane, width: width)
     }
 
-    private var pendingPageTreeWidth: Double?
-    private var pendingPreviewWidth: Double?
-    private var pendingAIWidth: Double?
-    private var persistTask: Task<Void, Never>?
-
-    func note(_ pane: Pane, _ width: CGFloat, layout: WorkspaceLayoutStore) {
-        let value = Double(width)
-        let current: Double
-        switch pane {
-        case .pageTree: current = layout.pageTreeWidth
-        case .preview: current = layout.previewWidth
-        case .ai: current = layout.aiWidth
-        }
-        // Ignore noise / first-layout jitter within ~2pt of the stored ideal.
-        guard abs(value - current) > 2 else { return }
-
-        switch pane {
-        case .pageTree: pendingPageTreeWidth = value
-        case .preview: pendingPreviewWidth = value
-        case .ai: pendingAIWidth = value
-        }
-        persistTask?.cancel()
-        persistTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            applyPending(into: layout)
-            layout.persistWidths()
-        }
+    func cancel(_ pane: WorkspaceDesktopLayoutPolicy.Pane) {
+        session.cancel(pane)
     }
 
-    func flush(into layout: WorkspaceLayoutStore) {
-        persistTask?.cancel()
-        persistTask = nil
-        applyPending(into: layout)
-        layout.persistWidths()
+    func commit(_ pane: WorkspaceDesktopLayoutPolicy.Pane) -> Double? {
+        session.commit(pane)
     }
 
-    private func applyPending(into layout: WorkspaceLayoutStore) {
-        if let pendingPageTreeWidth {
-            layout.pageTreeWidth = pendingPageTreeWidth
-        }
-        if let pendingPreviewWidth {
-            layout.previewWidth = pendingPreviewWidth
-        }
-        if let pendingAIWidth {
-            layout.aiWidth = pendingAIWidth
-        }
+    func effectiveWidth(
+        for pane: WorkspaceDesktopLayoutPolicy.Pane,
+        savedWidth: Double
+    ) -> Double {
+        session.effectiveWidth(for: pane, savedWidth: savedWidth)
     }
 }
 
-private struct PaneWidthReporter: ViewModifier {
-    let onWidth: (CGFloat) -> Void
+private struct WorkspaceSplitDivider: View {
+    let pane: WorkspaceDesktopLayoutPolicy.Pane
+    let width: Double
+    let accessibilityLabel: String
+    let onResize: (Double) -> Void
+    let onCommit: (Double) -> Void
+    let onCancel: () -> Void
+    @StateObject private var dragState = WorkspaceDividerDragState()
 
-    func body(content: Content) -> some View {
-        content.background(
-            GeometryReader { geo in
-                Color.clear
-                    // Skip onAppear so first-layout / constraint widths do not overwrite prefs.
-                    .onChange(of: geo.size.width) { _, newWidth in
-                        onWidth(newWidth)
+    var body: some View {
+        Divider()
+            .frame(width: WorkspaceDesktopLayoutPolicy.dividerWidth)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        onResize(resizedWidth(translation: value.translation.width))
                     }
+                    .onEnded { value in
+                        let finalWidth = resizedWidth(translation: value.translation.width)
+                        dragState.startingWidth = nil
+                        onCommit(finalWidth)
+                    }
+            )
+            .focusable()
+            .onKeyPress(.leftArrow) {
+                adjust(by: -10)
+                return .handled
             }
+            .onKeyPress(.rightArrow) {
+                adjust(by: 10)
+                return .handled
+            }
+            .accessibilityElement()
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(Text("\(Int(width.rounded()))"))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    adjust(by: 10)
+                case .decrement:
+                    adjust(by: -10)
+                @unknown default:
+                    break
+                }
+            }
+            .onDisappear {
+                dragState.startingWidth = nil
+                onCancel()
+            }
+    }
+
+    private func resizedWidth(translation: CGFloat) -> Double {
+        let startingWidth = dragState.startingWidth ?? width
+        if dragState.startingWidth == nil {
+            dragState.startingWidth = startingWidth
+        }
+        return WorkspaceDesktopLayoutPolicy.resizedWidth(
+            pane: pane,
+            startingWidth: startingWidth,
+            translation: translation
         )
     }
+
+    private func adjust(by amount: Double) {
+        onCommit(
+            WorkspaceDesktopLayoutPolicy.resizedWidth(
+                pane: pane,
+                startingWidth: width,
+                translation: amount
+            )
+        )
+    }
+}
+
+@MainActor
+private final class WorkspaceDividerDragState: ObservableObject {
+    var startingWidth: Double?
 }
 
 // MARK: - Empty state
@@ -397,7 +727,7 @@ private struct EmptyProjectWorkspaceView: View {
         .id(languageStore.language)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(40)
-        .background(WorkspaceChrome.windowBackground)
+        .background(WorkspaceChrome.Surface.window)
     }
 
     private func displayName(for url: URL) -> String {

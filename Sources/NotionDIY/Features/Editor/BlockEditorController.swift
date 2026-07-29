@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import NotionDIYCore
+import NotionDIYEditor
 
 struct SlashMenuState: Equatable {
     var blockID: UUID
@@ -22,9 +23,13 @@ struct MentionMenuState: Equatable {
 final class BlockEditorController: ObservableObject {
     private static let textCommitNanoseconds: UInt64 = 300_000_000
 
-    @Published var focusedBlockID: UUID?
-    @Published var draftText: [UUID: String] = [:]
-    @Published var draftRichText: [UUID: RichText] = [:]
+    @Published var focusedBlockID: UUID? {
+        didSet {
+            guard !isActivatingPage, let activePageID else { return }
+            restorationState.setFocusedBlockID(focusedBlockID, pageID: activePageID)
+        }
+    }
+    @Published private(set) var drafts = BlockEditorDraftBuffer()
     @Published var slash: SlashMenuState?
     @Published var mention: MentionMenuState?
     @Published var draggingBlockID: UUID?
@@ -38,10 +43,12 @@ final class BlockEditorController: ObservableObject {
     var textFieldFrameByBlockID: [UUID: CGRect] = [:]
     var overlayContainerSize: CGSize = .zero
 
-    weak var store: ProjectWorkspaceStore?
-    private var textCommitTask: Task<Void, Never>?
+    private(set) weak var store: ProjectWorkspaceStore?
+    private var activePageID: UUID?
+    private var isActivatingPage = false
+    private var restorationState = BlockEditorRestorationState()
+    private var textCommitTasks: [BlockEditorDraftKey: Task<Void, Never>] = [:]
     private var abandonDragTask: Task<Void, Never>?
-    private var selectionByBlockID: [UUID: NSRange] = [:]
     private var selectionAnchorByBlockID: [UUID: CGRect] = [:]
     private var rawSelectionAnchorByBlockID: [UUID: CGRect] = [:]
 
@@ -65,36 +72,81 @@ final class BlockEditorController: ObservableObject {
             .map { MentionPageItem(id: $0.id, title: $0.title) }
     }
 
+    func attach(to store: ProjectWorkspaceStore) {
+        self.store = store
+        if activePageID == nil {
+            activatePage(store.selectedPageID)
+        } else if activePageID != store.selectedPageID {
+            pageDidChange(to: store.selectedPageID)
+        }
+    }
+
+    /// Runs from the stable workspace parent, including while the editor pane
+    /// is absent from the current layout branch.
+    func pageDidChange(to pageID: UUID?) {
+        guard activePageID != pageID else { return }
+        flushAllDrafts()
+        cancelEditorTransients()
+        activatePage(pageID)
+    }
+
+    /// Commits origin-keyed drafts and drops view-bound menus/drag state while
+    /// retaining the current page's focus, selection, and scroll restoration.
+    func editorDidDisappear() {
+        flushAllDrafts()
+        cancelEditorTransients()
+    }
+
+    func editorScrollOffset(pageID: UUID) -> CGPoint {
+        restorationState.scrollOffset(pageID: pageID)
+    }
+
+    func updateEditorScrollOffset(_ offset: CGPoint, pageID: UUID) {
+        guard restorationState.scrollOffset(pageID: pageID) != offset else {
+            return
+        }
+        restorationState.setScrollOffset(offset, pageID: pageID)
+    }
+
     func richText(for block: Block) -> RichText {
-        if let draft = draftRichText[block.id] {
+        if let activePageID,
+           let draft = drafts.richText(pageID: activePageID, blockID: block.id)
+        {
             return draft
         }
         return block.content.richText ?? .plain(Self.plainText(from: block.content))
     }
 
     func text(for block: Block) -> String {
-        if let draft = draftText[block.id] {
+        if let activePageID,
+           let draft = drafts.text(pageID: activePageID, blockID: block.id)
+        {
             return draft
         }
         return richText(for: block).plain
     }
 
     func setRichText(_ rich: RichText, for blockID: UUID) {
-        draftRichText[blockID] = rich
-        draftText[blockID] = rich.plain
+        guard let activePageID else { return }
+        drafts.setRichText(rich, pageID: activePageID, blockID: blockID)
         focusedBlockID = blockID
-        scheduleTextCommit(for: blockID)
+        scheduleTextCommit(pageID: activePageID, blockID: blockID)
     }
 
     func setText(_ text: String, for blockID: UUID) {
-        draftText[blockID] = text
-        draftRichText.removeValue(forKey: blockID)
+        guard let activePageID else { return }
+        drafts.setText(text, pageID: activePageID, blockID: blockID)
         focusedBlockID = blockID
-        scheduleTextCommit(for: blockID)
+        scheduleTextCommit(pageID: activePageID, blockID: blockID)
     }
 
     func updateSelection(_ range: NSRange, for blockID: UUID) {
-        selectionByBlockID[blockID] = range
+        guard let activePageID,
+              restorationState.selection(blockID: blockID, pageID: activePageID) != range
+        else {
+            return
+        }
+        restorationState.setSelection(range, blockID: blockID, pageID: activePageID)
         if range.length == 0 {
             syncTypingMarksFromCursor(for: blockID)
         }
@@ -102,6 +154,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        guard selectionAnchorByBlockID[blockID] != anchor else { return }
         if let anchor {
             selectionAnchorByBlockID[blockID] = anchor
         } else {
@@ -112,6 +165,7 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateRawSelectionAnchor(_ anchor: CGRect?, for blockID: UUID) {
+        guard rawSelectionAnchorByBlockID[blockID] != anchor else { return }
         if let anchor {
             rawSelectionAnchorByBlockID[blockID] = anchor
         } else {
@@ -121,12 +175,14 @@ final class BlockEditorController: ObservableObject {
     }
 
     func updateTextFieldFrame(_ frame: CGRect, for blockID: UUID) {
+        guard textFieldFrameByBlockID[blockID] != frame else { return }
         textFieldFrameByBlockID[blockID] = frame
         reconcileSelectionAnchor(for: blockID)
     }
 
     func selectionRange(for blockID: UUID) -> NSRange {
-        selectionByBlockID[blockID] ?? NSRange(location: 0, length: 0)
+        guard let activePageID else { return NSRange() }
+        return restorationState.selection(blockID: blockID, pageID: activePageID)
     }
 
     func typingMarks(for blockID: UUID) -> Set<TextMarkType> {
@@ -269,31 +325,21 @@ final class BlockEditorController: ObservableObject {
     }
 
     func flushDraft(for blockID: UUID?) {
-        textCommitTask?.cancel()
-        textCommitTask = nil
-        guard let blockID else { return }
+        guard let blockID, let activePageID else { return }
+        flushDraft(pageID: activePageID, blockID: blockID)
+    }
 
-        if let rich = draftRichText.removeValue(forKey: blockID) {
-            draftText.removeValue(forKey: blockID)
-            guard let store else { return }
-            if let block = findBlock(id: blockID),
-               block.content.richText == rich
-            {
-                return
-            }
-            store.updateBlockRichText(blockID, richText: rich)
-            return
+    func flushAllDrafts() {
+        cancelAllTextCommitTasks()
+        var pending = drafts
+        pending.flushAll { [weak self] pageID, blockID, richText in
+            self?.commitDraft(
+                pageID: pageID,
+                blockID: blockID,
+                richText: richText
+            ) ?? false
         }
-
-        guard let text = draftText.removeValue(forKey: blockID) else { return }
-
-        guard let store else { return }
-        if let block = findBlock(id: blockID),
-           Self.plainText(from: block.content) == text
-        {
-            return
-        }
-        store.updateBlockText(blockID, text: text)
+        drafts = pending
     }
 
     func handleReturn(blockID: UUID) {
@@ -319,12 +365,10 @@ final class BlockEditorController: ObservableObject {
                 focusedBlockID = blockID
             } else if let newID = insertSibling(after: block) {
                 focusedBlockID = newID
-                draftText[newID] = ""
             }
         default:
             if let newID = store.insertParagraph(after: blockID) {
                 focusedBlockID = newID
-                draftText[newID] = ""
             }
         }
     }
@@ -351,7 +395,6 @@ final class BlockEditorController: ObservableObject {
         } else {
             store.mergeWithPrevious(blockID)
         }
-        draftText.removeValue(forKey: blockID)
         focusedBlockID = previousID
     }
 
@@ -393,23 +436,24 @@ final class BlockEditorController: ObservableObject {
 
         let kind = items[slash.selectedIndex].kind
         let blockID = slash.blockID
-        let rawRich = draftRichText[blockID]
+        let pageID = activePageID
+        let rawRich = pageID.flatMap {
+            drafts.richText(pageID: $0, blockID: blockID)
+        }
             ?? findBlock(id: blockID).map { $0.content.richText ?? .plain(Self.plainText(from: $0.content)) }
             ?? .plain("")
         let rawText = rawRich.plain
         let shouldConvert = isSlashOnlyContent(rawText, filter: slash.filter)
         let preservedRichText = stripSlashFromRichText(rawRich, filter: slash.filter)
 
-        textCommitTask?.cancel()
-        textCommitTask = nil
-        draftText.removeValue(forKey: blockID)
-        draftRichText.removeValue(forKey: blockID)
+        if let pageID {
+            cancelTextCommit(pageID: pageID, blockID: blockID)
+        }
         self.slash = nil
 
         if shouldConvert {
-            let pageID = store.selectedPageID
             guard let pageID else { return }
-            store.applyBlockCommand { state in
+            let result = store.applyBlockCommand { state in
                 BlockCommands.convertBlockType(
                     pageID: pageID,
                     blockID: blockID,
@@ -418,12 +462,15 @@ final class BlockEditorController: ObservableObject {
                     in: &state
                 )
             }
+            if result.succeeded {
+                drafts.remove(pageID: pageID, blockID: blockID)
+            }
             focusedBlockID = blockID
             return
         }
 
-        guard let pageID = store.selectedPageID,
-              let document = store.selectedPageDocument,
+        guard let pageID,
+              let document = store.session.state.pageDocuments[pageID],
               let location = Self.locate(blockID, in: document.blocks)
         else {
             return
@@ -448,8 +495,8 @@ final class BlockEditorController: ObservableObject {
             )
         }
         if result.succeeded {
+            drafts.remove(pageID: pageID, blockID: blockID)
             focusedBlockID = newID
-            draftText[newID] = ""
         }
     }
 
@@ -500,14 +547,18 @@ final class BlockEditorController: ObservableObject {
             title: page.title
         )
 
-        textCommitTask?.cancel()
-        textCommitTask = nil
+        if let activePageID {
+            cancelTextCommit(pageID: activePageID, blockID: blockID)
+        }
         self.mention = nil
 
         setRichText(rich, for: blockID)
-        selectionByBlockID[blockID] = NSRange(
-            location: atLocation + (page.title as NSString).length,
-            length: 0
+        updateSelection(
+            NSRange(
+                location: atLocation + (page.title as NSString).length,
+                length: 0
+            ),
+            for: blockID
         )
         requestTextFocusRestore()
     }
@@ -524,7 +575,10 @@ final class BlockEditorController: ObservableObject {
             let deleteLength = 1 + (mention.filter as NSString).length
             let updated = deleteRange(from: rich, start: mention.atUTF16Location, length: deleteLength)
             setRichText(updated, for: blockID)
-            selectionByBlockID[blockID] = NSRange(location: mention.atUTF16Location, length: 0)
+            updateSelection(
+                NSRange(location: mention.atUTF16Location, length: 0),
+                for: blockID
+            )
             requestTextFocusRestore()
         }
         self.mention = nil
@@ -682,7 +736,9 @@ final class BlockEditorController: ObservableObject {
         guard let block = findBlock(id: blockID) else { return }
         let location = selectionRange(for: blockID).location
         let rich = richText(for: block)
-        typingMarks[blockID] = markTypesAtCursor(in: rich, location: location)
+        let resolvedMarks = markTypesAtCursor(in: rich, location: location)
+        guard typingMarks[blockID] != resolvedMarks else { return }
+        typingMarks[blockID] = resolvedMarks
     }
 
     private func activeMarks(in rich: RichText, start: Int, end: Int) -> Set<TextMarkType> {
@@ -748,19 +804,95 @@ final class BlockEditorController: ObservableObject {
         return merged
     }
 
-    private func scheduleTextCommit(for blockID: UUID) {
-        textCommitTask?.cancel()
-        textCommitTask = Task { @MainActor [weak self] in
+    private func scheduleTextCommit(pageID: UUID, blockID: UUID) {
+        let key = BlockEditorDraftKey(pageID: pageID, blockID: blockID)
+        textCommitTasks[key]?.cancel()
+        textCommitTasks[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: Self.textCommitNanoseconds)
             guard !Task.isCancelled else { return }
-            self?.flushDraft(for: blockID)
+            self?.textCommitTasks[key] = nil
+            self?.flushDraft(pageID: pageID, blockID: blockID)
         }
+    }
+
+    private func flushDraft(pageID: UUID, blockID: UUID) {
+        cancelTextCommit(pageID: pageID, blockID: blockID)
+        var pending = drafts
+        pending.flush(pageID: pageID, blockID: blockID) { [weak self] pageID, blockID, richText in
+            self?.commitDraft(
+                pageID: pageID,
+                blockID: blockID,
+                richText: richText
+            ) ?? false
+        }
+        drafts = pending
+    }
+
+    private func commitDraft(
+        pageID: UUID,
+        blockID: UUID,
+        richText: RichText
+    ) -> Bool {
+        guard let store,
+              let block = findBlock(id: blockID, pageID: pageID)
+        else {
+            return false
+        }
+        let stored = block.content.richText
+            ?? .plain(Self.plainText(from: block.content))
+        if stored == richText {
+            return true
+        }
+        return store.updateBlockRichText(
+            pageID: pageID,
+            blockID: blockID,
+            richText: richText
+        )
+    }
+
+    private func cancelTextCommit(pageID: UUID, blockID: UUID) {
+        let key = BlockEditorDraftKey(pageID: pageID, blockID: blockID)
+        textCommitTasks[key]?.cancel()
+        textCommitTasks[key] = nil
+    }
+
+    private func cancelAllTextCommitTasks() {
+        textCommitTasks.values.forEach { $0.cancel() }
+        textCommitTasks = [:]
+    }
+
+    private func activatePage(_ pageID: UUID?) {
+        guard activePageID != pageID else { return }
+        activePageID = pageID
+        isActivatingPage = true
+        focusedBlockID = pageID.flatMap {
+            restorationState.focusedBlockID(pageID: $0)
+        }
+        isActivatingPage = false
+        rowFrames = [:]
+        textFieldFrameByBlockID = [:]
+        selectionAnchorByBlockID = [:]
+        rawSelectionAnchorByBlockID = [:]
+    }
+
+    private func cancelEditorTransients() {
+        cancelPendingDragAbandon()
+        slash = nil
+        mention = nil
+        draggingBlockID = nil
+        dropProposal = nil
+        formatBar = nil
+        linkEditor = nil
+        rowFrames = [:]
+        textFieldFrameByBlockID = [:]
+        selectionAnchorByBlockID = [:]
+        rawSelectionAnchorByBlockID = [:]
     }
 
     private func insertSibling(after block: Block) -> UUID? {
         guard let store,
-              let pageID = store.selectedPageID,
-              let document = store.selectedPageDocument,
+              let pageID = activePageID,
+              let document = store.session.state.pageDocuments[pageID],
               let location = Self.locate(block.id, in: document.blocks)
         else {
             return nil
@@ -795,12 +927,23 @@ final class BlockEditorController: ObservableObject {
     }
 
     private func findBlock(id: UUID) -> Block? {
-        guard let document = store?.selectedPageDocument else { return nil }
+        guard let activePageID else { return nil }
+        return findBlock(id: id, pageID: activePageID)
+    }
+
+    private func findBlock(id: UUID, pageID: UUID) -> Block? {
+        guard let document = store?.session.state.pageDocuments[pageID] else {
+            return nil
+        }
         return Self.findBlock(id: id, in: document.blocks)
     }
 
     private func previousBlockID(before blockID: UUID) -> UUID? {
-        guard let blocks = store?.selectedPageDocument?.flattenedBlocks else { return nil }
+        guard let activePageID,
+              let blocks = store?.session.state.pageDocuments[activePageID]?.flattenedBlocks
+        else {
+            return nil
+        }
         guard let index = blocks.firstIndex(where: { $0.id == blockID }), index > 0 else {
             return nil
         }
