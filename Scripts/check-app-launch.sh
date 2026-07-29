@@ -98,8 +98,10 @@ for _ in {1..50}; do
         exit 1
     fi
 
-    accessibility_result="$(
-        osascript - "$app_pid" 2>&1 <<'APPLESCRIPT'
+    readiness="$("$window_probe_executable" "$app_pid")" || readiness="not-ready"
+    if [[ "$readiness" != "ready" ]]; then
+        accessibility_result="$(
+            osascript - "$app_pid" 2>&1 <<'APPLESCRIPT'
 on booleanAttribute(theWindow, attributeName)
     tell application "System Events"
         try
@@ -134,13 +136,8 @@ on run argv
     return "not-ready"
 end run
 APPLESCRIPT
-    )" && readiness="$accessibility_result" || {
-        if [[ "$accessibility_result" == *"-25211"* ]]; then
-            readiness="$("$window_probe_executable" "$app_pid")" || readiness="not-ready"
-        else
-            readiness="not-ready"
-        fi
-    }
+        )" && readiness="$accessibility_result" || readiness="not-ready"
+    fi
 
     if [[ "$readiness" == "ready" ]]; then
         print "PASS: NotionDIY is visible and frontmost."
