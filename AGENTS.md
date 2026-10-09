@@ -41,3 +41,7 @@ This repository is intended for an AI-driven macOS design prototyping tool. Trea
 - Build the macOS SwiftUI app and model-check target: `swift build`
 - Run local model checks: `swift run NotionDIYModelChecks`
 - `swift test` is not currently reliable in this Command Line Tools environment because XCTest and Swift Testing runtime dependencies are unavailable.
+
+## Cursor Cloud specific instructions
+
+Cloud Agent VMs for this multi-repo environment are Linux. This app targets macOS 15 and links SwiftUI plus AppKit (`NotionDIY` and `NotionDIYEditor`). `swift build`, `swift run NotionDIY`, and `swift run NotionDIYModelChecks` cannot run on that Linux image. Use a Mac with a matching Xcode toolchain for those commands. The Linux environment starts the sibling Python app in `crossborder` instead.
